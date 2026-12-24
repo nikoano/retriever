@@ -1,5 +1,6 @@
 mod cache;
 mod config;
+mod metrics;
 mod mirror;
 mod net;
 mod oci;
@@ -85,6 +86,9 @@ struct Settings {
 	cache_max_size: Option<String>,
 	#[arg(long)]
 	cache_ttl: Option<String>,
+	/// Start a separate Prometheus listener, e.g. 127.0.0.1:9090
+	#[arg(long)]
+	metrics_listen: Option<std::net::SocketAddr>,
 	/// Time to drain active transfers on SIGTERM or Ctrl+C (default 30s)
 	#[arg(long)]
 	shutdown_timeout: Option<String>,
@@ -99,6 +103,9 @@ impl Settings {
 		}
 		if let Some(ttl) = self.cache_ttl {
 			self.set.push(format!("cache.ttl={ttl}"))
+		}
+		if let Some(addr) = self.metrics_listen {
+			self.set.push(format!("metrics.listen={addr}"));
 		}
 		if let Some(timeout) = self.shutdown_timeout {
 			self.set.push(format!("shutdownTimeout={timeout}"));
@@ -150,7 +157,7 @@ async fn health(cfg: Config) -> Result<()> {
 	if let Some(s) = cfg.mirror {
 		addrs.push(s.listen)
 	}
-	for l in [cfg.socks, cfg.http].into_iter().flatten() {
+	for l in [cfg.socks, cfg.http, cfg.metrics].into_iter().flatten() {
 		addrs.push(l.listen)
 	}
 	ensure!(
@@ -176,12 +183,12 @@ async fn launch(mut cfg: Config, check: bool, doctor: Option<url::Url>) -> Resul
 			}
 		}
 	}
-	let net = net::Network::new(cfg.upstreams)?;
+	let net = net::Network::new(cfg.upstreams, cfg.metrics.is_some())?;
 	if let Some(m) = &cfg.mirror {
 		proxy::tls_check(&m.tls)?;
 	}
-	if let Some(http) = &cfg.http {
-		proxy::tls_check(&http.tls)?;
+	for l in [&cfg.http, &cfg.metrics].into_iter().flatten() {
+		proxy::tls_check(&l.tls)?;
 	}
 	if check {
 		println!("configuration OK");
@@ -191,12 +198,20 @@ async fn launch(mut cfg: Config, check: bool, doctor: Option<url::Url>) -> Resul
 		return Ok(());
 	}
 	let mut jobs = JoinSet::new();
+	let cache = cfg
+		.cache
+		.filter(|c| c.enabled)
+		.map(cache::Cache::open)
+		.transpose()?;
+	if let Some(l) = cfg.metrics {
+		jobs.spawn(proxy::listener(
+			l.listen,
+			l.tls,
+			proxy::App::Metrics(l.auth, cache.clone()),
+			net.clone(),
+		));
+	}
 	if let Some(m) = cfg.mirror {
-		let cache = cfg
-			.cache
-			.filter(|c| c.enabled)
-			.map(cache::Cache::open)
-			.transpose()?;
 		jobs.spawn(proxy::listener(
 			m.listen,
 			m.tls.clone(),
@@ -205,7 +220,7 @@ async fn launch(mut cfg: Config, check: bool, doctor: Option<url::Url>) -> Resul
 		));
 	}
 	if let Some(s) = cfg.server {
-		jobs.spawn(ssh::serve(s, net.shutdown.clone()));
+		jobs.spawn(ssh::serve(s, net.shutdown.clone(), net.metrics.clone()));
 	}
 	if let Some(s) = cfg.socks {
 		jobs.spawn(proxy::socks(s, net.clone()));

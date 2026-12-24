@@ -316,13 +316,16 @@ impl Gateway {
 		if let Some(c) = cache
 			&& let Some(hit) = c.hit(&key).await
 		{
+			net.metrics.cache(true);
 			return Ok(hit);
 		}
 		let guard = if let Some(c) = cache {
 			let guard = c.reserve(&key).await;
 			if let Some(hit) = c.hit(&key).await {
+				net.metrics.cache(true);
 				return Ok(hit);
 			}
+			net.metrics.cache(false);
 			guard
 		} else {
 			None
@@ -450,7 +453,7 @@ mod tests {
 		auth: Option<&str>,
 	) -> Result<Response<Incoming>> {
 		let (client, server) = tokio::io::duplex(8192);
-		let net = Network::new(vec![])?;
+		let net = Network::new(vec![], false)?;
 		tokio::spawn(async move {
 			let handler = hyper::service::service_fn(move |req| {
 				let g = gateway.clone();

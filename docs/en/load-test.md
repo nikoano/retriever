@@ -23,6 +23,12 @@ To run just the SSH control, use `python3 tests/load.py --profile ssh-only`. The
 
 The generator seeds the cache with a synthetic OCI layer and pins Retriever to one logical CPU. It sets no memory limit. The historical measurements below came from a separate Docker setup with explicit resource limits. For a meaningful comparison, run both versions under the same conditions.
 
+### Version 0.3.0 reference run
+
+The Linux amd64 release binary completed the full test on loopback with CPU affinity set to one logical CPU. The 16,000 short requests ran at 3,887 requests/s, and a single 1 GiB transfer took 6.84 s. The mixed workload delivered 309.3 MiB/s. P95 latency was 425 ms for 4,096 SSH transfers and 512 ms for 80 cached reads. Peak process RSS was 15.30 MiB. All four SSH sessions closed after eight seconds of inactivity with a five-second test idle timeout. In the SSH-only run, throughput was 201.8 MiB/s and P95 was 100 ms.
+
+The generator verified every payload. Metrics and UDP were disabled during this benchmark and tested separately. The [SSH pool test](ssh.md#testing-pool-settings) covers cold connections and repeated bursts. Large package indexes can require much more memory, as shown in the [metadata measurements](#memory-use-when-rewriting-metadata).
+
 ### Version 0.1.3 reference run
 
 A single [full test](../../tests/load.en.md) completed 16,000 short requests at 3,737 requests/s, a 1 GiB transfer in 6.97 s, and a mixed workload at 308.7 MiB/s without errors. In the mixed workload, 16 clients completed 4,096 transfers of 1 MiB each over SSH, while four clients completed 80 cached layer reads. P95 latency was 404 ms and 536 ms respectively. Peak process RSS reached 15.39 MiB. All four SSH connections closed after eight seconds of inactivity. The SSH-only control run delivered 207.6 MiB/s with a P95 of 96.6 ms. The [metadata tests](#memory-use-when-rewriting-metadata) measure memory use separately.

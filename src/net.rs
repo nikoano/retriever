@@ -53,10 +53,12 @@ pub struct Shutdown {
 }
 
 pub struct Network {
+	pub metrics: Arc<crate::metrics::Metrics>,
 	exits: Vec<Exit>,
 	pub shutdown: Shutdown,
 }
 struct Exit {
+	stats: crate::metrics::Upstream,
 	kind: Kind,
 	retry: Mutex<Option<Instant>>,
 }
@@ -191,7 +193,7 @@ impl Exit {
 	}
 }
 impl Network {
-	pub fn new(list: Vec<Upstream>) -> Result<Arc<Self>> {
+	pub fn new(list: Vec<Upstream>, export_metrics: bool) -> Result<Arc<Self>> {
 		let mut out = Vec::new();
 		let shutdown = Shutdown::default();
 		for upstream in list {
@@ -203,14 +205,41 @@ impl Network {
 				Upstream::Socks5(p) => Kind::Socks(p),
 			};
 			out.push(Exit {
+				stats: Default::default(),
 				kind,
 				retry: Mutex::new(None),
 			});
 		}
 		Ok(Arc::new(Self {
+			metrics: Arc::new(crate::metrics::Metrics::new(export_metrics)),
 			exits: out,
 			shutdown,
 		}))
+	}
+	pub fn upstream_stats(
+		&self,
+	) -> impl Iterator<Item = (&'static str, &crate::metrics::Upstream, Option<&ssh::Pool>)> {
+		self.exits.iter().map(|exit| match &exit.kind {
+			Kind::Direct => ("direct", &exit.stats, None),
+			Kind::Socks(_) => ("socks5", &exit.stats, None),
+			Kind::Http(_, secure) => (if *secure { "https" } else { "http" }, &exit.stats, None),
+			Kind::Ssh(pool) => ("ssh", &exit.stats, Some(pool)),
+		})
+	}
+	pub fn in_backoff(&self, index: usize) -> bool {
+		index + 1 < self.exits.len()
+			&& self.exits[index]
+				.retry
+				.lock()
+				.unwrap()
+				.is_some_and(|t| t > Instant::now())
+	}
+	pub fn udp_exits(&self) -> impl Iterator<Item = (Option<&Proxy>, &crate::metrics::Upstream)> {
+		self.exits.iter().filter_map(|exit| match &exit.kind {
+			Kind::Direct => Some((None, &exit.stats)),
+			Kind::Socks(p) => Some((Some(p), &exit.stats)),
+			_ => None,
+		})
 	}
 	pub fn start(&self) {
 		for exit in &self.exits {
@@ -231,13 +260,7 @@ impl Network {
 		ensure!(port > 0 && !host.is_empty(), "invalid address");
 		let mut last = None;
 		for (i, exit) in self.exits.iter().enumerate() {
-			if i + 1 < self.exits.len()
-				&& exit
-					.retry
-					.lock()
-					.unwrap()
-					.is_some_and(|t| t > Instant::now())
-			{
+			if self.in_backoff(i) {
 				continue;
 			}
 			let result = exit.dial(host, port).await;
@@ -245,6 +268,9 @@ impl Network {
 				(Ok(io), Some(name)) => tls(io, name).await,
 				(result, _) => result,
 			};
+			if self.metrics.enabled {
+				exit.stats.record(result.is_ok());
+			}
 			match result {
 				Ok(io) => return Ok(io),
 				Err(e) => {

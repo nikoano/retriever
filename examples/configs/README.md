@@ -56,6 +56,7 @@ retriever run -c examples/configs/mirror-local.yaml
 | Сценарий | Конфигурация | Переменные окружения |
 |---|---|---|
 | Локальный SOCKS5 на 1080 с прямым выходом | [socks.yaml](socks.yaml) · [.env](socks.env) | — |
+| Локальный SOCKS5 на 1080 с [UDP ASSOCIATE](../../docs/udp.md) и прямым выходом | [socks-udp.yaml](socks-udp.yaml) · [.env](socks-udp.env) | — |
 | Локальный HTTP-прокси с CONNECT на 3128 | [http.yaml](http.yaml) · [.env](http.env) | — |
 | SOCKS5 и HTTP на loopback с логином `proxy` и паролем | [proxy-auth.yaml](proxy-auth.yaml) · [.env](proxy-auth.env) | `PROXY_PASSWORD` |
 | Входящий HTTPS-прокси на порту 8443 с логином `proxy` и сертификатом из PEM-файла | [proxy-tls.yaml](proxy-tls.yaml) · [.env](proxy-tls.env) | `PROXY_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
@@ -115,6 +116,7 @@ environment:
 | Сценарий | Конфигурация | Переменные окружения |
 |---|---|---|
 | Локальное зеркало на 8080 с паролем и прямым выходом | [mirror-local.yaml](mirror-local.yaml) · [.env](mirror-local.env) | `MIRROR_PASSWORD` |
+| Локальное зеркало на 8080 и метрики Prometheus на 9090 с разными паролями | [metrics.yaml](metrics.yaml) · [.env](metrics.env) | `MIRROR_PASSWORD`, `METRICS_PASSWORD` |
 | Зеркало в контейнере или за обратным прокси с источниками Helm Argo и Node.js | [mirror.yaml](mirror.yaml) · [.env](mirror.env) | `MIRROR_URL`, `MIRROR_PASSWORD` |
 | Локальное зеркало без авторизации, только на 127.0.0.1 | [mirror-no-auth.yaml](mirror-no-auth.yaml) · [.env](mirror-no-auth.env) | — |
 | HTTPS-зеркало на порту 8443. Сертификат и ключ загружаются из файлов | [mirror-tls.yaml](mirror-tls.yaml) · [.env](mirror-tls.env) | `MIRROR_DOMAIN`, `MIRROR_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
@@ -142,6 +144,7 @@ environment:
 - **Обратный туннель** — конфигурация клиента `ssh-reverse` работает в паре с `server-reverse`. Чтобы открыть порт за пределами loopback, нужны `ssh-gateway` и `server-gateway`. Переменная `REVERSE_LISTEN` задаёт IP-адрес и порт на сервере. При значении `0.0.0.0:18080` к локальному сервису клиента сможет обратиться любой, кому доступен этот порт сервера.
 - **Прокси** — `PROXY_PASSWORD` защищает вход в Retriever. Для подключения к внешнему прокси с авторизацией в примерах используются логин `upstream` и пароль `UPSTREAM_PASSWORD`. Для HTTPS-прокси переменная `UPSTREAM_ADDRESS` задаёт адрес без схемы, например `proxy.example.org:443`. Примеры с адресами `127.0.0.1:1081` и `127.0.0.1:3129` предполагают, что на этих портах уже работают прокси.
 - **Зеркало** — `MIRROR_PASSWORD` задаёт отдельный пароль. Для конфигурации `mirror` нужен `MIRROR_URL` с протоколом и без завершающего слеша. В этом варианте зеркало принимает HTTP-запросы на `0.0.0.0:8080`. Важно ограничить доступ к порту на хосте или разместить зеркало за обратным HTTPS-прокси. Для работы на одной машине подходит `mirror-local`.
+- **Метрики** — в примере `metrics` используются логин `prometheus` и отдельный пароль `METRICS_PASSWORD`. Проверка выполняется командой `curl -fu prometheus http://127.0.0.1:9090/metrics`. Для адресов вне loopback авторизация обязательна.
 - **TLS** — `TLS_CERT` и `TLS_KEY` задают пути к PEM-файлам. В `MIRROR_DOMAIN` и `PROXY_DOMAIN` указываются доменные имена без схемы и порта. Для ACME сервер должен принимать внешние подключения на TCP-порту 443. Процессу Retriever нужно право на запись в `./acme`. Для тестовой выдачи сертификата используются `staging: true` и отдельный каталог. Подробности в [настройках TLS](../../docs/configuration.md#зеркало-и-tls).
 
 Списки `upstreams` и `tunnels` задаются целиком в `RETR_UPSTREAMS` и `RETR_TUNNELS`. В файлах `.env` значения переменных внутри списков обычно подставляет оболочка или Compose. Исключение составляют [ключи SSH из окружения](#ключи-ssh-из-окружения). Для других значений с апострофом или переводом строки лучше выбрать YAML-файл того же сценария. В этом случае Retriever подставляет значения после разбора YAML. Реальные пароли и ключи нельзя сохранять в репозитории.

@@ -60,6 +60,32 @@ Retriever supports `/<owner>/<repo>/releases/download/<tag>/<file>` and `/<owner
 
 For other static file hosts, set `mirror.sources.fixed.<name>` to an HTTPS directory URL. Retriever appends the remaining request path to this URL. Clients cannot change the destination, supply a query string, or follow redirects outside the directory. Retriever passes files through unchanged. All mirror users can access this directory, so keep private data out of it.
 
+## Multiple usernames on one host
+
+For a single mirror host, use `reader`, the shared password and explicit paths such as `/npm/`, `/pypi/simple/`, `/maven/` and `/gradle/`. A source-specific username is useful when a client only accepts a root URL and uses it for one source.
+
+The Basic username helps select a source. It does not restrict access to a particular repository. The `reader` and `admin` accounts have the same permissions. Bearer and Cargo tokens carry only the password, so the path determines the source. Use a shared username for OCI. If a source-specific username conflicts with an explicit path, Retriever returns HTTP 400. A source-specific username on `/v2/` results in 403. A wrong password or unknown username results in 401.
+
+The following observations apply to the client versions and credential stores tested against one host and port.
+
+| Client | Observation | Recommendation |
+|---|---|---|
+| curl 8.5.0 and pip 25.1 | With two `machine` entries for the same host in a shared `.netrc`, curl chose the first and pip chose the last. Reversing the entries changed the username for both clients. | Keep one `machine` entry for `reader`. Specify the source in the URL. |
+| npm 11.19.1 | In `.npmrc`, Basic credentials for `/npm/` took precedence over the root credentials. The last duplicate `_auth` setting won. With `_authToken`, npm sent Bearer. | Scope the token to `//mirror.example.com/npm/`. |
+| Maven 3.8.7 | Changing the repository ID between runs changed the username from `settings.xml` for the same parent POM at the same URL. | Use distinct `server` IDs. For a mirror, match its mirror ID. |
+| Gradle 9.7.1 | Two repositories with the same URL used different usernames for HEAD in one build, but one username was used for both GET requests. With distinct path prefixes, each request used the expected username. | Use separate URLs with `/maven/` and `/gradle/` for dependencies and plugins. |
+| Helm 3.19.0 | Two HTTP repository names for the same URL retained separate logins. During `helm repo update`, both usernames appeared on the same `/index.yaml` path. | Assign each repository its own name. OCI uses registry settings instead. |
+| Docker CLI 29.10.0 | In a fresh profile without a credential helper, logging in as `admin` replaced the `reader` entry in `auths` for the same address. | Use one `docker login` with a shared username. Select the registry [in the image name](containers.md). |
+
+The [local test](../../tests/logins.py) requires Linux, Python 3 and an isolated network. It uses `unshare` and `ip` if needed, following the [same isolation rules](../../tests/load.en.md#isolation) as the load test. Run these commands from the repository root.
+
+```sh
+cargo build --release --locked
+python3 tests/logins.py --binary target/release/retriever
+```
+
+By default the test runs the clients it finds in `PATH`. Select clients explicitly with `--clients curl pip npm helm mvn gradle docker`. Docker CLI requires `openssl`. Maven and Gradle require a JDK. The test uses temporary profiles and a random password. Retriever serves two preloaded objects at the same path based on the username, checks rejection cases and accepts Docker logins over HTTPS. The other clients contact a local mock repository that checks the `Authorization` header and reports only the method, path and test username or Bearer scheme. For duplicate entries the test reports the actual choice, which may change between versions.
+
 ## Client configuration
 
 ### Maven and Gradle

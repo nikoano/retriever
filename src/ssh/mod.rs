@@ -14,7 +14,7 @@ use russh::{
 	keys::{self, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate},
 };
 use serde::{Deserialize, Deserializer};
-use tokio::{io::copy_bidirectional, net::TcpStream, sync::Semaphore, time::timeout};
+use tokio::{io::copy_bidirectional, net::TcpStream, time::timeout};
 use zeroize::Zeroizing;
 
 pub use pool::Pool;
@@ -271,7 +271,7 @@ impl Identity {
 	async fn login(
 		self: Arc<Self>,
 		reverse: bool,
-		slots: Arc<Semaphore>,
+		link: Arc<pool::Link>,
 	) -> Result<client::Handle<Client>> {
 		let cfg = &self.cfg;
 		let mut options = client::Config::default();
@@ -279,7 +279,7 @@ impl Identity {
 		options.keepalive_interval = Some(Duration::from_secs(30));
 		options.max_channels = cfg.pool.max_channels_per_connection;
 		let handler = Client {
-			slots,
+			link,
 			identity: self.clone(),
 			reverse,
 		};
@@ -313,7 +313,7 @@ impl Identity {
 }
 
 struct Client {
-	slots: Arc<Semaphore>,
+	link: Arc<pool::Link>,
 	identity: Arc<Identity>,
 	reverse: bool,
 }
@@ -348,17 +348,19 @@ impl client::Handler for Client {
 		else {
 			return Ok(());
 		};
-		let Ok(permit) = self.slots.clone().try_acquire_owned() else {
+		let Ok(permit) = self.link.slots.clone().try_acquire_owned() else {
 			reply.reject(ChannelOpenFailure::ResourceShortage).await;
 			return Ok(());
 		};
 		let target = rule.target.clone();
+		let link = self.link.clone();
 		let deadline = cfg.pool.timeout;
 		shutdown.active.spawn(async move {
 			let _permit = permit;
 			if let Ok(Ok(mut socket)) = timeout(deadline, TcpStream::connect(target)).await {
 				reply.accept().await;
-				let _ = copy_bidirectional(&mut socket, &mut channel.into_stream()).await;
+				let _ =
+					copy_bidirectional(&mut socket, &mut link.tracked(channel.into_stream())).await;
 			} else {
 				reply.reject(ChannelOpenFailure::ConnectFailed).await;
 			}

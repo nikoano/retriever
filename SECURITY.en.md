@@ -12,11 +12,11 @@ In the private report, include the Retriever version, operating system, CPU arch
 
 For tags matching `vX.Y.Z`, the [release workflow](.github/workflows/build.yml) signs both binaries, `install.sh`, and `SHA256SUMS` using [Cosign and GitHub OIDC](https://docs.sigstore.dev/quickstart/quickstart-ci/). GitHub Releases includes a separate `.sigstore.json` bundle for each signed file. For the image on GHCR, the workflow signs the digest of the image index covering amd64 and arm64.
 
-The following example requires [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/) and applies to Linux amd64 once version 0.1.4 is published. Set `tag` to the exact release you expect. For arm64, use `asset=retriever-linux-arm64`. Run the commands in an empty directory.
+The following example requires [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/) and applies to Linux amd64 once version 0.3.0 is published. Set `tag` to the exact release you expect. For arm64, use `asset=retriever-linux-arm64`. Run the commands in an empty directory.
 
 ```sh
 set -eu
-tag=v0.1.4
+tag=v0.3.0
 asset=retriever-linux-amd64
 url="https://github.com/nikoano/retriever/releases/download/$tag"
 identity="https://github.com/nikoano/retriever/.github/workflows/build.yml@refs/tags/$tag"
@@ -50,3 +50,6 @@ Since version 0.1.2, the [installer](docs/en/install.md) checks the SHA-256 chec
 - The [SSH client](docs/en/ssh.md#verifying-the-host-key) checks the server key against `knownHosts`, `knownHostsContent`, or `serverHostKey`. If all three are absent, it uses the process account’s `~/.ssh/known_hosts` file. Retriever rejects `known_hosts` lists containing OpenSSH markers.
 - The service account must have no write access to `authorizedKeys`, `knownHosts`, configuration files, or their parent directories. Keep private keys out of command-line arguments. A public reverse tunnel exposes the client’s service to everyone who can reach the forwarded port.
 - Restrict access to private keys, the ACME directory, the cache, and configuration files containing passwords to the service account and administrators.
+
+- [Prometheus metrics](docs/en/metrics.md) use a separate listener. Non-loopback addresses require separate credentials. Restrict access to the monitoring network and use TLS for remote scrapes.
+- Enabling [UDP](docs/en/udp.md) gives clients access to UDP endpoints reachable from the selected upstream. Restrict this feature to trusted clients.

@@ -15,6 +15,7 @@ pub struct Config {
 	pub socks: Option<Listener>,
 	pub http: Option<Listener>,
 	pub mirror: Option<Mirror>,
+	pub metrics: Option<Listener>,
 	pub server: Option<ssh::Server>,
 	pub tunnels: Vec<Tunnel>,
 	pub upstreams: Vec<Upstream>,
@@ -29,6 +30,8 @@ pub struct Tunnel {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Listener {
+	#[serde(default)]
+	pub udp: bool,
 	pub listen: SocketAddr,
 	#[serde(default)]
 	pub auth: Option<Login>,
@@ -226,7 +229,8 @@ pub fn read(path: Option<&std::path::Path>, overrides: &[String], no_auth: bool)
 		*cursor = if matches!(
 			path.rsplit('.').next(),
 			Some("password" | "username" | "hostKeyContent" | "authorizedKeysContent")
-		) {
+		) || (path.ends_with(".listen") && value.parse::<SocketAddr>().is_ok())
+		{
 			Value::String(value.into())
 		} else {
 			let mut parsed = noyalib::from_str(value)
@@ -270,21 +274,57 @@ impl Config {
 			ensure!(listeners.insert(addr), "duplicate listener {addr}");
 			Ok::<(), anyhow::Error>(())
 		};
-		for l in [&self.http, &self.socks].into_iter().flatten() {
+		for l in [&self.http, &self.socks, &self.metrics]
+			.into_iter()
+			.flatten()
+		{
 			listen(l.listen)?;
 			ensure!(
 				l.auth.is_some() || l.listen.ip().is_loopback(),
-				"non-loopback proxy requires authentication"
+				"non-loopback proxy or metrics listener requires authentication"
 			);
 			if let Some(a) = &l.auth {
 				a.validate()?;
 			}
 		}
+		ensure!(
+			![&self.http, &self.metrics]
+				.into_iter()
+				.flatten()
+				.any(|l| l.udp),
+			"UDP is only available on the SOCKS5 listener"
+		);
 		if let Some(l) = &self.socks {
+			ensure!(
+				!l.udp
+					|| self
+						.upstreams
+						.iter()
+						.any(|u| matches!(u, Upstream::Direct | Upstream::Socks5(_))),
+				"SOCKS5 UDP requires a direct or SOCKS5 upstream"
+			);
 			ensure!(
 				matches!(l.tls, Tls::Off),
 				"tls on SOCKS listener is unsupported"
 			)
+		}
+		if let Some(Tls::Auto { domain, .. }) = self.metrics.as_ref().map(|l| &l.tls) {
+			for other in [
+				self.http.as_ref().map(|l| &l.tls),
+				self.mirror.as_ref().map(|l| &l.tls),
+			]
+			.into_iter()
+			.flatten()
+			{
+				if let Tls::Auto { domain: other, .. } = other {
+					ensure!(
+						!domain
+							.trim_end_matches('.')
+							.eq_ignore_ascii_case(other.trim_end_matches('.')),
+						"metrics need a separate ACME domain"
+					);
+				}
+			}
 		}
 		if let Some(m) = &self.mirror {
 			listen(m.listen)?;

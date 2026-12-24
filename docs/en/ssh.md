@@ -198,6 +198,43 @@ pool:
 - The pool closes unused connections above `minConnections` after a continuous idle period of `idleTimeout`. A channel with an open TCP stream stays active even while no data flows. With a minimum of zero and no remote forwards, the first request after the pool empties waits for a new connection and authentication.
 - SSH keepalives run every 30 seconds to detect disconnects on idle connections. After a connection failure, retries use a delay of 1 to 32 seconds. Retries continue only while there is demand or the pool needs to maintain its minimum.
 
+### Choosing a connection under load
+
+For connections with the same number of channels, the pool prefers lower latency. It compares the higher of two measurements in milliseconds — successful channel opening time and RTT to the SSH server. Ties favor the connection with less throughput in the previous interval and fewer bytes since the start of the current interval. Both directions and remote forwards count. Bytes are measured before encryption and after decryption.
+
+- RTT is measured with an SSH keepalive and its reply. The extra probe runs at most once every 15 seconds, only on connections with open channels and traffic in the latest sampling interval. It never opens a new connection. Channel opening time and RTT are smoothed separately, with each new measurement given 25% weight. Both metrics start at zero until measured.
+- If the smoothed RTT on a busy connection exceeds twice its best observed RTT by more than 5 ms, queued requests can trigger one extra connection within `maxConnections`. Existing streams stay on their original connection.
+- When connections have reached their target load and another session is authenticating, a request can wait up to twice the measured latency, including time already spent in the queue. The threshold is clamped to 25–100 ms and capped at a quarter of `timeout`. After that, a request can take a spare channel above the target, subject to `maxChannelsPerConnection`.
+- The first unexpected disconnect allows immediate recovery. Another disconnect within a minute adds a one-second pause. Further disconnects double it up to 32 seconds. Connections lost in the same dispatch cycle count as one incident. Normal `idleTimeout` closures do not count.
+
+### Testing pool settings
+
+The [pool test](../../tests/ssh_pool.py) has the [same isolation requirements](../../tests/load.en.md#isolation) as the load generator. It runs the SSH client, SSH server, HTTP proxy and mirror in one process. One client opens the first channel. Then 32 clients open HTTP CONNECT tunnels and hold them until the last tunnel opens. Each transfer checks the local mirror’s response to `GET /v2/`. The burst repeats after a pause.
+
+```sh
+cargo build --release --locked
+for target in 4 8 16; do
+  python3 tests/ssh_pool.py --target "$target"
+done
+python3 tests/ssh_pool.py --pause 60
+python3 tests/ssh_pool.py --idle 2
+```
+
+The table shows medians across three runs on Linux amd64 over loopback with a one-second pause. Burst latency is the time to the slowest CONNECT confirmation. Peak RSS covers the whole process. The comparison uses 0.1.4 and a local build with adaptive connection selection.
+
+| Build | Target | Sessions on repeat | First channel, ms | 32 channels, ms | Repeat, ms | Peak RSS, MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| 0.1.4 | 4 | 8 | 1.59 | 20.40 | 5.82 | 11.53 |
+| 0.1.4 | 8 | 4 | 1.48 | 19.07 | 5.84 | 11.15 |
+| 0.1.4 | 16 | 2 | 1.59 | 16.06 | 5.66 | 10.92 |
+| Adaptive | 4 | 8 | 1.64 | 20.11 | 5.81 | 11.84 |
+| Adaptive | 8 | 4 | 1.53 | 20.25 | 5.99 | 11.41 |
+| Adaptive | 16 | 2 | 1.83 | 19.49 | 5.56 | 11.00 |
+
+In a separate run with default settings, all four sessions remained available after a 60-second pause. With `idleTimeout: 2s`, they served another burst a second later and closed within four seconds of inactivity. The defaults remain a zero minimum, a five-minute idle timeout and a target of eight channels. These settings reuse connections across short bursts and distribute 32 channels over four sessions. A target of 16 had shorter waits in this test, but losing one of two sessions would interrupt more streams. A short loopback test does not measure the effect of adaptation on a congested remote network.
+
+A separate 0.3.0 release run with defaults opened its first channel in 1.55 ms. The last of 32 parallel channels opened in 15.67 ms. After 60 seconds all four sessions remained available, and the next burst took 7.99 ms. With `--idle 2` the pool reached zero after four seconds without requests.
+
 ### SSH library version
 
 In `russh` 0.67.1, closing a channel locally left its state in memory until the SSH connection ended. Reusing connections requires the library to handle the peer’s `CHANNEL_CLOSE` reply correctly. For this reason, Cargo pins revision `f176bac20df1784bd44affed9a9d2d268a4dea88` from [PR 887](https://github.com/Eugeny/russh/pull/887). Cargo downloads the dependency from GitHub on the first build. The binary requires no access to GitHub at runtime.

@@ -99,7 +99,7 @@ async fn trusted_user_can_only_forward_tcp() -> Result<()> {
 	let identity = Arc::new(Identity::load(cfg.clone(), Default::default())?);
 	let handle = timeout(
 		Duration::from_secs(5),
-		identity.login(false, Arc::new(Semaphore::new(1))),
+		identity.login(false, pool::Link::new(1)),
 	)
 	.await??;
 	assert!(handle.channel_open_session().await.is_err());
@@ -129,7 +129,7 @@ async fn reject_changed_host_key_and_unknown_user() -> Result<()> {
 	wrong.username = "unknown".to_owned();
 	assert!(
 		Arc::new(Identity::load(wrong, Default::default())?)
-			.login(false, Arc::new(Semaphore::new(1)))
+			.login(false, pool::Link::new(1))
 			.await
 			.is_err()
 	);
@@ -140,7 +140,7 @@ async fn reject_changed_host_key_and_unknown_user() -> Result<()> {
 	)?;
 	assert!(
 		Arc::new(Identity::load(cfg, Default::default())?)
-			.login(false, Arc::new(Semaphore::new(1)))
+			.login(false, pool::Link::new(1))
 			.await
 			.is_err()
 	);
@@ -156,7 +156,7 @@ async fn locally_closed_channels_finish_on_one_connection() -> Result<()> {
 	let port = destination.local_addr()?.port();
 	timeout(Duration::from_secs(8), async {
 		let client = Arc::new(Identity::load(cfg, Default::default())?)
-			.login(false, Arc::new(Semaphore::new(1)))
+			.login(false, pool::Link::new(1))
 			.await?;
 		for _ in 0..32 {
 			let mut channel = client
@@ -267,7 +267,7 @@ async fn trusted_server_pin_is_checked_during_handshake() -> Result<()> {
 	cfg.server_host_key = Some(fs::read_to_string(dir.path().join("client.pub"))?);
 	let login = |cfg| async move {
 		Arc::new(Identity::load(cfg, Default::default())?)
-			.login(false, Arc::new(Semaphore::new(1)))
+			.login(false, pool::Link::new(1))
 			.await
 	};
 	assert!(
@@ -305,4 +305,104 @@ async fn known_hosts_matches_address_and_supports_mixed_sources() -> Result<()> 
 		assert!(Identity::load(cfg.clone(), Default::default()).is_err());
 	}
 	Ok(())
+}
+
+#[tokio::test]
+async fn pool_measures_active_channel_and_recovers_after_disconnect() -> Result<()> {
+	use std::sync::atomic::Ordering::Relaxed;
+
+	timeout(Duration::from_secs(10), async {
+		let (_dir, mut cfg, server, listener) = setup().await?;
+		cfg.pool.min_connections = 1;
+		let addr = listener.local_addr()?;
+		let task = tokio::spawn(server::run(server.clone(), listener, Default::default()));
+		let target = TcpListener::bind("127.0.0.1:0").await?;
+		let port = target.local_addr()?.port();
+		let pool = Pool::new(cfg, Default::default())?;
+		pool.start();
+		while pool.stats().connections.load(Relaxed) == 0 {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+		}
+		tokio::time::sleep(Duration::from_millis(1100)).await;
+		assert_eq!(pool.stats().rtt_us.load(Relaxed), 0);
+		let mut channel = pool.connect("127.0.0.1", port).await?;
+		let (mut remote, _) = target.accept().await?;
+		channel.write_all(b"active").await?;
+		let mut data = [0; 6];
+		remote.read_exact(&mut data).await?;
+		while pool.stats().rtt_us.load(Relaxed) == 0 {
+			tokio::time::sleep(Duration::from_millis(20)).await;
+		}
+		assert_eq!(pool.stats().channels.load(Relaxed), 1);
+		assert!(pool.stats().open_us.load(Relaxed) > 0);
+		task.abort();
+		let _ = task.await;
+		let listener = TcpListener::bind(addr).await?;
+		let replacement = tokio::spawn(server::run(server, listener, Default::default()));
+		while pool.stats().disconnects.load(Relaxed) == 0
+			|| pool.stats().connections.load(Relaxed) == 0
+		{
+			tokio::time::sleep(Duration::from_millis(20)).await;
+		}
+		let mut channel = pool.connect("127.0.0.1", port).await?;
+		let (mut remote, _) = target.accept().await?;
+		channel.write_all(b"return").await?;
+		remote.read_exact(&mut data).await?;
+		assert_eq!(&data, b"return");
+		replacement.abort();
+		Ok(())
+	})
+	.await?
+}
+
+#[tokio::test]
+async fn busy_pool_uses_spare_channel_during_slow_ssh_handshake() -> Result<()> {
+	timeout(Duration::from_secs(8), async {
+		let (dir, mut cfg, server, listener) = setup().await?;
+		let bridge = TcpListener::bind("127.0.0.1:0").await?;
+		let server_addr = listener.local_addr()?;
+		cfg.port = bridge.local_addr()?.port();
+		cfg.pool.target_channels_per_connection = 1;
+		cfg.pool.max_connections = 2;
+		cfg.known_hosts = None;
+		cfg.server_host_key = Some(fs::read_to_string(dir.path().join("host.pub"))?);
+		let server = tokio::spawn(server::run(server, listener, Default::default()));
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		let relay = tokio::spawn(async move {
+			let (mut client, _) = bridge.accept().await.unwrap();
+			let mut server = TcpStream::connect(server_addr).await.unwrap();
+			// Только первое соединение проходит рукопожатие, следующее зависает.
+			let stall = async {
+				let (_held, _) = bridge.accept().await.unwrap();
+				let _ = tx.send(());
+				std::future::pending::<()>().await;
+			};
+			tokio::select! {
+				_ = stall => {},
+				_ = copy_bidirectional(&mut client, &mut server) => {},
+			}
+		});
+		let target = TcpListener::bind("127.0.0.1:0").await?;
+		let port = target.local_addr()?.port();
+		let pool = Pool::new(cfg, Default::default())?;
+		let _first = pool.connect("127.0.0.1", port).await?;
+		let (_first_remote, _) = target.accept().await?;
+		let mut second = pool.connect("127.0.0.1", port).await?;
+		rx.await?;
+		let (mut remote, _) = target.accept().await?;
+		second.write_all(b"ok").await?;
+		let mut data = [0; 2];
+		remote.read_exact(&mut data).await?;
+		assert_eq!(&data, b"ok");
+		assert_eq!(
+			pool.stats()
+				.channels
+				.load(std::sync::atomic::Ordering::Relaxed),
+			2
+		);
+		relay.abort();
+		server.abort();
+		Ok(())
+	})
+	.await?
 }

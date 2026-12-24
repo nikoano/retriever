@@ -108,6 +108,8 @@ upstreams:
 
 [SSH keys](docs/en/ssh.md#keys-in-yaml-and-environment-variables) can be supplied as file paths or text in YAML and environment variables. To verify the server, set `serverHostKey` to its public key from a `.pub` file, or use `knownHosts` or `knownHostsContent`. If all three are omitted, the client checks the service user’s `~/.ssh/known_hosts`. Unknown keys are rejected.
 
+To enable [SOCKS5 UDP](docs/en/udp.md), set `socks.udp: true`. It requires a `direct` or `socks5` upstream and access to a dynamic UDP port. Enable [Prometheus metrics](docs/en/metrics.md) separately, for example with `--metrics-listen 127.0.0.1:9091`. Both features are off by default.
+
 ### Settings and cache
 
 CLI options override `RETR_` environment variables, which override YAML. For example, `--set cache.maxSize=2GiB` and `RETR_CACHE__MAX_SIZE=2GiB` set the same field. With caching enabled, at least one limit is required. Only eligible, complete mirror downloads are cached.
@@ -143,6 +145,9 @@ Guides are available in English and [Russian](README.ru.md#инструкции-
 - [Docker, Compose, Podman, Kubernetes](docs/en/deploy.md)
 - [Docker Engine, containerd, k3s, k0s, CRI-O](docs/en/containers.md)
 - [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/en/sources.md)
+- [Multiple usernames on one host](docs/en/sources.md#multiple-usernames-on-one-host)
+- [SSH connection selection and benchmarks](docs/en/ssh.md#choosing-a-connection-under-load)
+- [UDP](docs/en/udp.md) · [Prometheus](docs/en/metrics.md) · [FRP compatibility](docs/en/frp.md) · [VLESS tests](docs/en/vless.md)
 - [Configuration examples · YAML and environment variables](examples/configs/README.en.md)
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)

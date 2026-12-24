@@ -108,6 +108,8 @@ upstreams:
 
 [SSH 密钥](docs/en/ssh.md#keys-in-yaml-and-environment-variables)可通过文件路径、YAML 文本或环境变量提供。可以用 `serverHostKey` 指定服务器的 `.pub` 公钥，也可以用 `knownHosts` 或 `knownHostsContent` 验证服务器身份。若三者都未设置，客户端会读取运行用户的 `~/.ssh/known_hosts`，并拒绝未知密钥。
 
+设置 `socks.udp: true` 可启用 [SOCKS5 UDP](docs/en/udp.md)。此功能需要 `direct` 或 `socks5` 出口，客户端还需能够访问动态分配的 UDP 端口。可使用 `--metrics-listen 127.0.0.1:9091` 单独启用 [Prometheus 指标](docs/en/metrics.md)。两项功能默认均关闭。
+
 ### 配置优先级与缓存
 
 配置优先级从高到低为命令行、`RETR_` 环境变量、YAML。例如 `--set cache.maxSize=2GiB` 和 `RETR_CACHE__MAX_SIZE=2GiB` 设置相同的字段。启用缓存时必须指定至少一个限制。只有镜像服务中符合条件且下载完整的文件才会被缓存。
@@ -143,6 +145,9 @@ cargo build --release --locked
 - [Docker, Compose, Podman, Kubernetes](docs/en/deploy.md)
 - [Docker Engine, containerd, k3s, k0s, CRI-O](docs/en/containers.md)
 - [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/en/sources.md)
+- [同一主机上的多个用户名](docs/en/sources.md#multiple-usernames-on-one-host)
+- [SSH 连接选择与测试](docs/en/ssh.md#choosing-a-connection-under-load)
+- [UDP](docs/en/udp.md) · [Prometheus](docs/en/metrics.md) · [FRP 兼容性](docs/en/frp.md) · [VLESS 测试](docs/en/vless.md)
 - [配置示例 · YAML 和环境变量](examples/configs/README.en.md)
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)

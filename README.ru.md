@@ -110,6 +110,8 @@ upstreams:
 
 [Ключи SSH](docs/ssh.md#ключи-из-yaml-и-окружения) можно передавать путями к файлам или текстом в YAML и ENV. Для проверки сервера можно указать `serverHostKey` из файла `.pub`, `knownHosts` или `knownHostsContent`. Без этих полей клиент ищет запись в `~/.ssh/known_hosts` пользователя процесса. Неизвестный ключ отклоняется.
 
+В [SOCKS5](docs/udp.md) можно дополнительно включить UDP через `socks.udp: true`. Для этого нужен выход `direct` или `socks5` и доступ к динамическому порту. [Метрики Prometheus](docs/metrics.md) включаются отдельно, например аргументом `--metrics-listen 127.0.0.1:9091`. По умолчанию обе возможности выключены.
+
 ### Приоритет настроек и кеш
 
 Приоритет настроек от высшего к низшему — CLI, переменные `RETR_`, YAML. Например, `--set cache.maxSize=2GiB` и `RETR_CACHE__MAX_SIZE=2GiB` задают одно поле. Для включения кеша нужно ограничить его размер или срок хранения файлов. В кеш попадают только полностью загруженные файлы, для которых разрешено кеширование.
@@ -145,6 +147,9 @@ cargo build --release --locked
 - [Docker, Compose, Podman, Kubernetes](docs/deploy.md)
 - [Docker Engine, containerd, k3s, k0s, CRI-O](docs/containers.md)
 - [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/sources.md)
+- [Несколько логинов на одном домене](docs/sources.md#несколько-логинов-на-одном-домене)
+- [Выбор SSH-соединения и замеры](docs/ssh.md#выбор-соединения-под-нагрузкой)
+- [UDP](docs/udp.md) · [Prometheus](docs/metrics.md) · [Совместимость с FRP](docs/frp.md) · [Проверка VLESS](docs/vless.md)
 - [Примеры конфигураций · YAML и переменные окружения](examples/configs/README.md)
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)

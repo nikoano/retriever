@@ -67,7 +67,7 @@ upstreams:
     address: backup.example.org:443
 ```
 
-`listen` specifies an IP address and a port. SOCKS5 and HTTP listeners bound to non-loopback addresses require a username and password. SOCKS5 supports TCP CONNECT. The HTTP proxy accepts requests with an absolute HTTP URL and supports CONNECT tunnels.
+`listen` specifies an IP address and a port. SOCKS5 and HTTP listeners bound to non-loopback addresses require a username and password. SOCKS5 supports TCP CONNECT and optional [UDP ASSOCIATE](udp.md). The `socks.udp` setting defaults to false. The HTTP proxy accepts requests with an absolute HTTP URL and supports CONNECT tunnels.
 
 A client of either proxy can connect to any address the selected upstream can reach. Limit access to trusted clients. Restrict access to plain SOCKS5 and unencrypted HTTP at the network level. Anyone who can reach the listening port of a local TCP tunnel can connect to its fixed destination.
 
@@ -76,6 +76,10 @@ Retriever tries upstreams in the order listed. The `socks5`, `http`, and `https`
 If a connection fails, Retriever tries the next upstream. If the TCP connection to an HTTP or SOCKS5 proxy itself fails, Retriever skips that upstream for five seconds when there is another option. Failure to connect to a specific destination leaves the order unchanged for other requests. The SSH pool manages its own reconnections.
 
 Retriever retries on a new request. Repository responses such as 401 and 404 do not trigger failover. Existing streams stay on their original upstream. The client must retry interrupted downloads.
+
+## Monitoring
+
+The metrics listener is disabled by default. Set `--metrics-listen 127.0.0.1:9091`, `metrics.listen` or `RETR_METRICS__LISTEN` to enable the [Prometheus endpoint](metrics.md) on a separate port at `/metrics`. Non-loopback addresses require `metrics.auth.username` and `metrics.auth.password`. The `metrics.tls` settings match those of the HTTP proxy. Each listener with automatic TLS needs its own domain.
 
 ## Mirror and TLS
 

@@ -56,6 +56,7 @@ Unless otherwise specified, SOCKS5 and HTTP listen on loopback ports 1080 and 31
 | Scenario | Configuration | Environment variables |
 |---|---|---|
 | Local SOCKS5 on port 1080 with direct outbound connections | [socks.yaml](socks.yaml) · [.env](socks.env) | — |
+| Local SOCKS5 on port 1080 with [UDP ASSOCIATE](../../docs/en/udp.md) and direct outbound connections | [socks-udp.yaml](socks-udp.yaml) · [.env](socks-udp.env) | — |
 | Local HTTP proxy with CONNECT on port 3128 | [http.yaml](http.yaml) · [.env](http.env) | — |
 | SOCKS5 and HTTP on loopback with username `proxy` and a password | [proxy-auth.yaml](proxy-auth.yaml) · [.env](proxy-auth.env) | `PROXY_PASSWORD` |
 | HTTPS proxy listening on port 8443 with username `proxy` and a certificate from a PEM file | [proxy-tls.yaml](proxy-tls.yaml) · [.env](proxy-tls.env) | `PROXY_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
@@ -115,6 +116,7 @@ All mirror configurations support the built-in sources. Docker, Maven, npm, PyPI
 | Scenario | Configuration | Environment variables |
 |---|---|---|
 | Local mirror on port 8080 with password authentication and direct outbound connections | [mirror-local.yaml](mirror-local.yaml) · [.env](mirror-local.env) | `MIRROR_PASSWORD` |
+| Local mirror on port 8080 and Prometheus metrics on port 9090 with separate passwords | [metrics.yaml](metrics.yaml) · [.env](metrics.env) | `MIRROR_PASSWORD`, `METRICS_PASSWORD` |
 | Mirror in a container or behind a reverse proxy with the Argo Helm repository and Node.js downloads | [mirror.yaml](mirror.yaml) · [.env](mirror.env) | `MIRROR_URL`, `MIRROR_PASSWORD` |
 | Local mirror without authentication, bound only to 127.0.0.1 | [mirror-no-auth.yaml](mirror-no-auth.yaml) · [.env](mirror-no-auth.env) | — |
 | HTTPS mirror on port 8443 with a certificate and key loaded from files | [mirror-tls.yaml](mirror-tls.yaml) · [.env](mirror-tls.env) | `MIRROR_DOMAIN`, `MIRROR_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
@@ -142,6 +144,7 @@ In each example, the local mirror stores files in `./cache`. Without a `cache` s
 - **Reverse tunnel.** Pair `ssh-reverse` on the client with `server-reverse` on the server. To expose a port beyond loopback, use `ssh-gateway` and `server-gateway`. Set `REVERSE_LISTEN` to the IP address and port on the server. With `0.0.0.0:18080`, anyone who can reach that server port can access the client’s local service.
 - **Proxy.** The `PROXY_PASSWORD` variable protects access to Retriever. For an authenticated upstream proxy, the examples use the username `upstream` and the password in `UPSTREAM_PASSWORD`. For an HTTPS proxy, set `UPSTREAM_ADDRESS` to an address without a scheme, such as `proxy.example.org:443`. Examples that use `127.0.0.1:1081` and `127.0.0.1:3129` assume proxies are already listening on those ports.
 - **Mirror.** Set `MIRROR_PASSWORD` to a dedicated password. The `mirror` configuration requires a `MIRROR_URL` with a scheme and no trailing slash. This configuration accepts HTTP requests on `0.0.0.0:8080`. Restrict access to the port on the host or put the mirror behind an HTTPS reverse proxy. Use `mirror-local` for access from the same machine.
+- **Metrics.** The `metrics` example uses the username `prometheus` and a dedicated password in `METRICS_PASSWORD`. Run `curl -fu prometheus http://127.0.0.1:9090/metrics` to check the endpoint. Authentication is mandatory outside loopback.
 - **TLS.** Set `TLS_CERT` and `TLS_KEY` to the paths to the PEM files. Set `MIRROR_DOMAIN` and `PROXY_DOMAIN` to domain names without a scheme or port. For ACME, the server must accept external connections on TCP port 443 and the Retriever process must have write access to `./acme`. To test certificate issuance, use `staging: true` and a separate directory. See [TLS settings](../../docs/en/configuration.md#mirror-and-tls) for details.
 
 Set the complete `upstreams` and `tunnels` lists in `RETR_UPSTREAMS` and `RETR_TUNNELS`, respectively. In `.env` files, the shell or Compose expands variables inside the lists, except for [SSH keys from the environment](#ssh-keys-from-the-environment). For other values containing a single quote or newline, use the YAML file for the same example. Retriever expands variables after parsing the YAML. Keep real passwords and keys out of the repository.

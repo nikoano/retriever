@@ -96,15 +96,29 @@ impl Drop for Peer {
 	}
 }
 
-pub async fn serve(cfg: Server, shutdown: crate::net::Shutdown) -> Result<()> {
+pub async fn serve(
+	cfg: Server,
+	shutdown: crate::net::Shutdown,
+	metrics: Arc<crate::metrics::Metrics>,
+) -> Result<()> {
 	let socket = TcpListener::bind(cfg.listen).await.context("SSH listen")?;
-	run(cfg, socket, shutdown).await
+	run_inner(cfg, socket, shutdown, metrics).await
 }
 
+#[cfg(test)]
 pub(super) async fn run(
+	cfg: Server,
+	socket: TcpListener,
+	shutdown: crate::net::Shutdown,
+) -> Result<()> {
+	run_inner(cfg, socket, shutdown, Default::default()).await
+}
+
+async fn run_inner(
 	mut cfg: Server,
 	socket: TcpListener,
 	shutdown: crate::net::Shutdown,
+	metrics: Arc<crate::metrics::Metrics>,
 ) -> Result<()> {
 	let (key, authorized) = cfg.keys()?;
 	cfg.host_key_content = None;
@@ -147,20 +161,28 @@ pub(super) async fn run(
 			forwards: HashMap::new(),
 		};
 		let options = options.clone();
+		let metrics = metrics.clone();
 		clients.spawn(async move {
+			let stream = metrics.measure(stream, crate::metrics::Service::Ssh);
 			let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
 			let Ok(Ok((_handle, session))) =
 				tokio::time::timeout_at(deadline, server::start_stream(options, stream, peer))
 					.await
 			else {
+				metrics.fail(crate::metrics::Service::Ssh);
 				return;
 			};
 			tokio::pin!(session);
-			tokio::select! {
-				_ = &mut session => return,
-				_ = tokio::time::sleep_until(deadline) => return,
-				_ = rx => drop(permit),
+			let ready = tokio::select! {
+				_ = &mut session => false,
+				_ = tokio::time::sleep_until(deadline) => false,
+				result = rx => result.is_ok(),
+			};
+			if !ready {
+				metrics.fail(crate::metrics::Service::Ssh);
+				return;
 			}
+			drop(permit);
 			let _ = session.await;
 		});
 	}

@@ -1,3 +1,4 @@
+use crate::metrics::Service;
 use crate::{
 	BoxIo,
 	config::{Listener, Login, Tls, Tunnel, authority},
@@ -31,6 +32,8 @@ use tokio_rustls::{
 	},
 };
 use tokio_rustls_acme::{AcmeAcceptor, AcmeConfig, CertCache, caches::DirCache};
+
+mod udp;
 
 pub type Reply = Response<Body>;
 pub fn error(code: StatusCode) -> Reply {
@@ -173,9 +176,10 @@ impl Accept {
 }
 
 pub enum App {
+	Metrics(Option<Login>, Option<Arc<crate::cache::Cache>>),
 	Mirror(Gateway),
 	Http(Option<Login>),
-	Socks(Option<Login>),
+	Socks(Option<Login>, bool),
 	Tunnel(String, u16),
 }
 pub async fn listener(addr: SocketAddr, tls: Tls, app: App, net: Arc<Network>) -> Result<()> {
@@ -183,6 +187,14 @@ pub async fn listener(addr: SocketAddr, tls: Tls, app: App, net: Arc<Network>) -
 		.await
 		.with_context(|| format!("bind {addr}"))?;
 	let accept = Accept::new(&tls)?;
+	let service = match &app {
+		App::Metrics(..) => None,
+		App::Http(_) => Some(Service::Http),
+		App::Mirror(_) => Some(Service::Mirror),
+		App::Tunnel(..) => Some(Service::Tunnel),
+		App::Socks(..) => Some(Service::Socks),
+	}
+	.filter(|_| net.metrics.enabled);
 	let app = Arc::new(app);
 	let permits = Arc::new(tokio::sync::Semaphore::new(4096));
 	tracing::info!("listening on {addr}");
@@ -201,9 +213,27 @@ pub async fn listener(addr: SocketAddr, tls: Tls, app: App, net: Arc<Network>) -
 		let accept = accept.clone();
 		net.shutdown.active.clone().spawn(async move {
 			let slot = Arc::new(slot);
-			if let Ok(Ok(Some(io))) = timeout(CONNECT_TIMEOUT, accept.accept(io)).await
-				&& serve(io, app, net, slot).await.is_err()
-			{
+			let endpoints = if matches!(app.as_ref(), App::Socks(_, true)) {
+				udp::Endpoints::new(&io).ok()
+			} else {
+				None
+			};
+			let metrics = net.metrics.clone();
+			let failed = match timeout(CONNECT_TIMEOUT, accept.accept(io)).await {
+				Ok(Ok(Some(io))) => {
+					let stream: BoxIo = match service {
+						Some(kind) => Box::new(metrics.measure(io, kind)),
+						None => io,
+					};
+					serve(stream, app, net, slot, endpoints).await.is_err()
+				}
+				Ok(Ok(None)) => false,
+				_ => true,
+			};
+			if failed {
+				if let Some(kind) = service {
+					metrics.fail(kind);
+				}
 				tracing::debug!("client connection closed");
 			}
 		});
@@ -214,11 +244,19 @@ async fn serve(
 	app: Arc<App>,
 	net: Arc<Network>,
 	slot: Arc<tokio::sync::OwnedSemaphorePermit>,
+	endpoints: Option<udp::Endpoints>,
 ) -> Result<()> {
 	match app.as_ref() {
-		App::Socks(auth) => {
-			let (host, port) =
-				timeout(CONNECT_TIMEOUT, socks_request(&mut io, auth.as_ref())).await??;
+		App::Socks(auth, udp) => {
+			let command =
+				timeout(CONNECT_TIMEOUT, socks_request(&mut io, auth.as_ref(), *udp)).await??;
+			let (host, port) = match command {
+				SocksCommand::Connect(host, port) => (host, port),
+				SocksCommand::Associate(hint) => {
+					return udp::associate(io, endpoints.context("missing UDP peer")?, hint, &net)
+						.await;
+				}
+			};
 			let result = net.connect(&host, port).await;
 			io.write_all(&[
 				5,
@@ -245,12 +283,26 @@ async fn serve(
 				let app = app.clone();
 				let net = net.clone();
 				async move {
-					let r = match app.as_ref() {
-						App::Http(auth) => forward(req, auth.as_ref(), net, slot).await,
-						App::Mirror(gateway) => gateway.serve(req, &net).await,
+					let metrics = net.metrics.clone();
+					let (service, result) = match app.as_ref() {
+						App::Metrics(auth, cache) => {
+							return Ok::<_, Infallible>(crate::metrics::serve(
+								&req,
+								&net,
+								cache.as_deref(),
+								auth.as_ref(),
+							));
+						}
+						App::Http(auth) => {
+							(Service::Http, forward(req, auth.as_ref(), net, slot).await)
+						}
+						App::Mirror(gateway) => (Service::Mirror, gateway.serve(req, &net).await),
 						_ => unreachable!(),
+					};
+					let r = result.unwrap_or_else(|_| error(StatusCode::BAD_GATEWAY));
+					if metrics.enabled {
+						metrics.response(service, r.status());
 					}
-					.unwrap_or_else(|_| error(StatusCode::BAD_GATEWAY));
 					Ok::<_, Infallible>(r)
 				}
 			});
@@ -273,7 +325,7 @@ async fn serve(
 }
 
 pub async fn socks(l: Listener, n: Arc<Network>) -> Result<()> {
-	listener(l.listen, l.tls, App::Socks(l.auth), n).await
+	listener(l.listen, l.tls, App::Socks(l.auth, l.udp), n).await
 }
 pub async fn tunnel(t: Tunnel, n: Arc<Network>) -> Result<()> {
 	let (h, p) = authority(&t.target)?;
@@ -284,7 +336,11 @@ async fn field(io: &mut BoxIo) -> Result<Vec<u8>> {
 	io.read_exact(&mut buf).await?;
 	Ok(buf)
 }
-async fn socks_request(io: &mut BoxIo, auth: Option<&Login>) -> Result<(String, u16)> {
+enum SocksCommand {
+	Connect(String, u16),
+	Associate(SocketAddr),
+}
+async fn socks_request(io: &mut BoxIo, auth: Option<&Login>, udp: bool) -> Result<SocksCommand> {
 	ensure!(io.read_u8().await? == 5, "only SOCKS5");
 	let methods = field(io).await?;
 	let method = if auth.is_some() { 2 } else { 0 };
@@ -307,17 +363,29 @@ async fn socks_request(io: &mut BoxIo, auth: Option<&Login>) -> Result<(String, 
 	}
 	let mut header = [0; 4];
 	io.read_exact(&mut header).await?;
-	if header[..3] != [5, 1, 0] {
+	let associate = udp && header[..3] == [5, 3, 0];
+	if header[..3] != [5, 1, 0] && !associate {
 		io.write_all(&[5, 7, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
-		bail!("only CONNECT supported")
+		bail!("unsupported SOCKS5 command")
 	}
 	let host = match header[3] {
 		1 => IpAddr::from(io.read_u32().await?.to_be_bytes()).to_string(),
 		4 => IpAddr::from(io.read_u128().await?.to_be_bytes()).to_string(),
-		3 => String::from_utf8(field(io).await?)?,
-		_ => bail!("invalid address type"),
+		3 if !associate => String::from_utf8(field(io).await?)?,
+		_ => {
+			io.write_all(&[5, 8, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
+			bail!("unsupported address type");
+		}
 	};
-	Ok((host, io.read_u16().await?))
+	let port = io.read_u16().await?;
+	if associate {
+		Ok(SocksCommand::Associate(SocketAddr::new(
+			host.parse()?,
+			port,
+		)))
+	} else {
+		Ok(SocksCommand::Connect(host, port))
+	}
 }
 fn strip(h: &mut header::HeaderMap) {
 	let names: Vec<_> = h

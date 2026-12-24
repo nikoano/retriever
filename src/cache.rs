@@ -144,6 +144,11 @@ fn age(headers: &header::HeaderMap, created: SystemTime) -> Option<u64> {
 }
 
 impl Cache {
+	pub fn stats(&self) -> (usize, u64, usize) {
+		let index = self.index.lock().unwrap();
+		(index.files.len(), index.used, index.pending.len())
+	}
+
 	pub fn open(cfg: Config) -> Result<Arc<Self>> {
 		cfg.validate()?;
 		let root = cfg

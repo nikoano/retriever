@@ -46,6 +46,7 @@ def fixtures(root):
 		"MIRROR_URL": "https://mirror.example.org", "MIRROR_DOMAIN": "mirror.example.org",
 		"PROXY_DOMAIN": "proxy.example.org", "UPSTREAM_ADDRESS": "upstream.example.org:443",
 		"REVERSE_LISTEN": "127.0.0.1:18080", "MIRROR_PASSWORD": "mock-mirror+=_",
+		"METRICS_PASSWORD": "mock-metrics+=_",
 		"UPSTREAM_PASSWORD": "mock-upstream+=_", "PROXY_PASSWORD": "mock-proxy+=_",
 	}
 
