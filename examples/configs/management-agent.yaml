@@ -1,0 +1,13 @@
+socks:
+  listen: 127.0.0.1:1080
+upstreams:
+  - name: local
+    type: direct
+management:
+  agent:
+    url: ${HUB_URL}
+    token: ${DESKTOP_TOKEN}
+    via: [local]
+    interval: 1m
+    idleInterval: 10m
+    allowControl: false

@@ -1,0 +1,54 @@
+upstreams:
+  - name: local
+    type: direct
+  - name: relay
+    type: ssh
+    host: ${SSH_HOST}
+    username: ${SSH_USER}
+    privateKey: ${SSH_KEY}
+    knownHosts: ${SSH_KNOWN_HOSTS}
+listeners:
+  - name: socks-local
+    type: socks5
+    listen: 127.0.0.1:1080
+    via: [local]
+    udp: true
+    auth:
+      enabled: false
+  - name: mixed-relay
+    type: mixed
+    listen: 127.0.0.1:1081
+    via: [relay]
+    auth:
+      username: proxy
+      password: ${PROXY_PASSWORD}
+  - name: http-relay
+    type: http
+    listen: 127.0.0.1:3128
+    via: [relay]
+  - name: https-relay
+    type: http
+    listen: 0.0.0.0:8443
+    via: [relay]
+    auth:
+      username: proxy
+      password: ${PROXY_PASSWORD}
+    tls:
+      mode: manual
+      cert: ${TLS_CERT}
+      key: ${TLS_KEY}
+  - name: db
+    type: tunnel
+    listen: 127.0.0.1:15432
+    target: ${TUNNEL_TARGET}
+    via: [relay]
+metrics:
+  listen: 127.0.0.1:9090
+dashboard:
+  listen: 0.0.0.0:9091
+  auth:
+    password: ${DASHBOARD_PASSWORD}
+  tls:
+    mode: manual
+    cert: ${TLS_CERT}
+    key: ${TLS_KEY}

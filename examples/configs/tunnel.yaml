@@ -1,0 +1,5 @@
+tunnels:
+  - listen: 127.0.0.1:15432
+    target: db.example.org:5432
+upstreams:
+  - type: direct

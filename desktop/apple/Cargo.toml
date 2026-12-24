@@ -1,0 +1,34 @@
+[package]
+name = "retriever-apple"
+version = "1.0.1"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[[bin]]
+name = "retriever-packet-tunnel"
+path = "src/main.rs"
+required-features = ["provider"]
+
+[features]
+provider = ["dep:retriever-core", "dep:tokio-util", "dep:serde_json", "dep:anyhow", "tokio/rt-multi-thread"]
+
+[dependencies]
+anyhow = { version = "1", optional = true }
+serde_json = { version = "1", optional = true }
+tokio = { version = "1", optional = true }
+tokio-util = { version = "0.7", optional = true }
+retriever-core = { package = "retriever", path = "../..", optional = true }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+tokio = { version = "1", features = ["io-util", "sync"] }
+block2 = "0.6"
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSObject", "NSString", "NSValue"] }
+objc2-network-extension = "0.3.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+anyhow = "1"
+dispatch2 = "0.3"
+objc2-system-extensions = "0.3.2"

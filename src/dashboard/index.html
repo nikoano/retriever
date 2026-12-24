@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Retriever</title>
+<link rel="icon" href="data:,">
+<style>@style@</style>
+</head>
+<body>
+<header>
+	<div class="wrap bar">
+		<div class="brand">
+			<svg viewBox="0 0 42 42" width="38" height="38" aria-hidden="true">
+				<path fill="#f3b04d" d="M5 35 9 23 6 13 14 5Q21 2 28 7L31 15 40 19Q40 28 32 29L27 29 24 37Z"/>
+				<path fill="#c77325" d="M5 13Q5 7 15 6Q22 6 18 15L12 26Q8 31 5 26Z"/>
+				<path fill="#ffe3a2" d="M28 17 38 19Q39 28 30 28H26L22 24Z"/>
+				<path d="M35 18 41 19 39 23Q35 24 35 18" fill="#222739"/>
+				<circle cx="25" cy="13" r="2" fill="#222739"/>
+				<path d="M9 29 26 34" stroke="#27beb1" stroke-width="4"/>
+			</svg>
+			Retriever <span id="version"></span>
+		</div>
+		<div class="tools">
+			<small class="readonly"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span data-i="readonly"></span></small>
+			<select id="locale" aria-label="Language"><option value="en">English</option><option value="ru">Русский</option><option value="zh-CN">简体中文</option></select>
+			<button id="theme" class="icon" data-title="theme"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg></button>
+		</div>
+	</div>
+</header>
+<main class="wrap">
+	<div id="trial" hidden data-i="trial"></div>
+	<div class="title">
+		<h1 data-i="title"></h1>
+		<div class="uptime" id="uptime"></div>
+		<div class="live" role="status"><i></i><span id="fresh"></span></div>
+		<button class="icon" id="refresh" data-title="refresh"><svg viewBox="0 0 24 24"><path d="M20 5V11H14M20 10A8.3 8.3 0 1 0 19 17"/></svg></button>
+	</div>
+	<details id="fleet" class="panel" hidden>
+		<summary>
+			<span class="selected">
+				<small data-i="instance"></small>
+				<strong id="instanceName"></strong>
+			</span>
+			<span id="instanceInfo"></span>
+			<span class="expand">
+				<span data-i="agents"></span>
+				<b id="agentCount"></b>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+			</span>
+		</summary>
+		<div id="instances"></div>
+	</details>
+	<div id="message" class="panel empty" hidden role="status"></div>
+	<noscript>JavaScript · <a href="/stats.json">JSON</a></noscript>
+	<div id="content" hidden>
+		<div class="metrics panel">
+			<div><small data-i="active"></small><strong id="active"></strong><small id="total"></small></div>
+			<div><small class="rx" data-i="rx"></small><strong id="rx"></strong><small id="rxTotal"></small></div>
+			<div><small class="tx" data-i="tx"></small><strong id="tx"></strong><small id="txTotal"></small></div>
+			<div><small data-i="errors"></small><strong id="errors"></strong><small id="ratio"></small></div>
+			<div><small data-i="resources"></small><strong id="process"></strong><small id="memory"></small></div>
+		</div>
+		<section class="chart panel" id="history">
+			<div class="line">
+				<div class="modes" id="modes">
+					<button data-key="traffic" data-i="traffic"></button><button data-key="active" data-i="connections"></button><button data-key="cpuPercent">CPU</button><button data-key="rssBytes">RSS</button>
+				</div>
+				<div class="ranges" id="ranges">
+					<button data-key="1m" data-i="one"></button><button data-key="5m" data-i="five"></button><button data-key="1h" data-i="hour"></button><button data-key="24h" data-i="day"></button>
+				</div>
+			</div>
+			<canvas id="graph" role="img"></canvas>
+			<div class="legend" id="legend"></div>
+		</section>
+		<section id="listeners"></section>
+		<section id="upstreams"></section>
+		<section id="ssh"></section>
+		<section id="sessions"></section>
+		<div id="extra"></div>
+		<section id="certs"></section>
+	</div>
+	<footer><span data-i="readonly"></span><span id="smallVersion"></span><a id="json" href="/stats.json">JSON ↗</a></footer>
+</main>
+<script>@script@</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+telegram:
+  token: ${TELEGRAM_TOKEN}
+  admins: ['${TELEGRAM_ADMIN_ID}']
+  instanceName: ${INSTANCE_NAME}
+  serverIp: ${SERVER_IP}
+  transport: upstreams
+  notifications: true
+  doctorUrl: https://registry-1.docker.io/v2/
+  rollbackTimeout: 5m
+socks:
+  listen: 127.0.0.1:1080
+upstreams:
+  - type: direct

@@ -1,0 +1,301 @@
+{
+	"brand": "Grain Index",
+	"icon": "<path fill=\"#f3c21c\" d=\"M1 1h38v38H1z\"/><path d=\"M5 31 16 9l8 14 4-9 8 17Z\"/>",
+	"subject": [
+		"Material library · Groundwork",
+		"Библиотека материалов · Грунт",
+		"材料图鉴 · 地面铺装"
+	],
+	"title": [
+		"Sand, stone, gravel",
+		"Песок, камень, гравий",
+		"砂、石与砾"
+	],
+	"lead": [
+		"A small field guide to loose surfaces. Read the marks on a sample bag and compare four grades in the sample tray.",
+		"Полевой справочник по сыпучим материалам. Читаем маркировку на мешке и сравниваем четыре фракции на подносе.",
+		"一份散装铺地材料的野外手册。读懂样品袋上的标记，把四种粒级放在样品盘里比较。"
+	],
+	"alt": [
+		"Conveyor beside the separate piles of sand and stone",
+		"Конвейер рядом со штабелями песка и камня",
+		"输送机与分堆存放的砂石"
+	],
+	"collection": [
+		"Sample tray",
+		"Образцы",
+		"样品盘"
+	],
+	"intro": [
+		"Two numbers on a grade label describe a range of sieve openings in millimetres. Our drawings show the shape of the grains. For dimensions, use the label beside each drawing.",
+		"На фракцию указывают два размера ячеек сита в миллиметрах. На рисунках показана форма зерна. Размеры ищите под ними.",
+		"粒级标签上的两个数字是筛孔尺寸，单位为毫米。插图呈现颗粒外形，实际尺寸见图下标注。"
+	],
+	"items": [
+		{
+			"slug": "sand",
+			"title": [
+				"Washed sand",
+				"Мытый песок",
+				"水洗砂"
+			],
+			"tag": [
+				"0–2 mm · Fine",
+				"0–2 мм · Мелкий",
+				"0–2 毫米 · 细粒"
+			],
+			"lead": [
+				"Loose grains fill small gaps between larger particles.",
+				"Мелкие зёрна заполняют зазоры между крупными частицами.",
+				"细砂能填充较大颗粒间的缝隙。"
+			],
+			"notes": [
+				"Washing removes much of the loose dust. A pale sand can darken considerably after rain. Colour alone tells you very little about its grading.",
+				"При промывке уходит значительная часть пыли. Светлый песок может сильно потемнеть от дождя. По одному цвету трудно судить о крупности.",
+				"水洗能去除大部分浮尘。浅色砂在雨后颜色会变深，单看颜色很难判断粒级。"
+			],
+			"trial": [
+				"Spread a teaspoon over black card. Slide a ruler into the frame and photograph the edges where individual grains separate.",
+				"Рассыпьте чайную ложку песка на чёрном картоне. Положите рядом линейку и снимите край россыпи, где видны отдельные зёрна.",
+				"把一小匙砂摊在黑卡纸上。将直尺放入画面，拍摄颗粒分散的边缘。"
+			],
+			"art": "<ellipse cx=\"64\" cy=\"42\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"78\" cy=\"43\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"94\" cy=\"41\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"108\" cy=\"43\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"125\" cy=\"40\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"137\" cy=\"39\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"153\" cy=\"43\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"166\" cy=\"41\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"180\" cy=\"41\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"199\" cy=\"39\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"213\" cy=\"41\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"226\" cy=\"43\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"243\" cy=\"43\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"255\" cy=\"43\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"61\" cy=\"56\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"80\" cy=\"56\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"92\" cy=\"55\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"107\" cy=\"57\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"122\" cy=\"54\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"139\" cy=\"53\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"153\" cy=\"57\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"165\" cy=\"55\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"182\" cy=\"53\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"197\" cy=\"57\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"214\" cy=\"57\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"227\" cy=\"56\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"244\" cy=\"56\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"259\" cy=\"54\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"62\" cy=\"68\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"76\" cy=\"71\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"94\" cy=\"67\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"107\" cy=\"68\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"121\" cy=\"71\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"140\" cy=\"69\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"152\" cy=\"68\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"168\" cy=\"71\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"183\" cy=\"70\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"195\" cy=\"69\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"210\" cy=\"70\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"227\" cy=\"68\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"240\" cy=\"69\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"256\" cy=\"69\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"63\" cy=\"84\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"76\" cy=\"82\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"91\" cy=\"85\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"110\" cy=\"81\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"121\" cy=\"82\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"140\" cy=\"81\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"151\" cy=\"83\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"165\" cy=\"85\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"181\" cy=\"82\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"198\" cy=\"82\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"210\" cy=\"85\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"229\" cy=\"81\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"240\" cy=\"82\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"257\" cy=\"83\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"62\" cy=\"95\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"79\" cy=\"95\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"91\" cy=\"98\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"108\" cy=\"97\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"125\" cy=\"96\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"136\" cy=\"96\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"153\" cy=\"99\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"165\" cy=\"99\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"181\" cy=\"95\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"198\" cy=\"99\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"212\" cy=\"97\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"227\" cy=\"96\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"240\" cy=\"98\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"257\" cy=\"95\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"63\" cy=\"111\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"79\" cy=\"112\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"93\" cy=\"112\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"110\" cy=\"111\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"124\" cy=\"113\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"136\" cy=\"114\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"153\" cy=\"111\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"166\" cy=\"113\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"184\" cy=\"113\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"198\" cy=\"114\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"210\" cy=\"111\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"225\" cy=\"112\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"243\" cy=\"114\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"259\" cy=\"114\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"61\" cy=\"127\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"78\" cy=\"127\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"94\" cy=\"125\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"106\" cy=\"125\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"124\" cy=\"127\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"136\" cy=\"125\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"151\" cy=\"128\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"165\" cy=\"125\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"184\" cy=\"125\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"197\" cy=\"125\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"213\" cy=\"127\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"225\" cy=\"126\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"240\" cy=\"126\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"259\" cy=\"126\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"62\" cy=\"140\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"76\" cy=\"138\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"93\" cy=\"142\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"108\" cy=\"142\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"125\" cy=\"141\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"139\" cy=\"140\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"152\" cy=\"139\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"169\" cy=\"140\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"181\" cy=\"139\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"197\" cy=\"140\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"210\" cy=\"140\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"225\" cy=\"138\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"241\" cy=\"139\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"257\" cy=\"140\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"65\" cy=\"153\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"76\" cy=\"155\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"91\" cy=\"154\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"110\" cy=\"152\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"124\" cy=\"154\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"139\" cy=\"152\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"155\" cy=\"155\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"167\" cy=\"154\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"183\" cy=\"152\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"198\" cy=\"152\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"212\" cy=\"153\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"229\" cy=\"155\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"240\" cy=\"152\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"256\" cy=\"152\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"61\" cy=\"166\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"80\" cy=\"170\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"94\" cy=\"169\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"107\" cy=\"169\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"123\" cy=\"167\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"140\" cy=\"167\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"152\" cy=\"168\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"165\" cy=\"166\" rx=\"6\" ry=\"5\" fill=\"#49362c\"/><ellipse cx=\"183\" cy=\"167\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"198\" cy=\"169\" rx=\"6\" ry=\"5\" fill=\"#d99735\"/><ellipse cx=\"211\" cy=\"166\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/><ellipse cx=\"229\" cy=\"167\" rx=\"6\" ry=\"5\" fill=\"#392e26\"/><ellipse cx=\"241\" cy=\"169\" rx=\"6\" ry=\"5\" fill=\"#856552\"/><ellipse cx=\"257\" cy=\"170\" rx=\"6\" ry=\"5\" fill=\"#9c744b\"/>"
+		},
+		{
+			"slug": "grit",
+			"title": [
+				"Crushed grit",
+				"Каменная крошка",
+				"碎石屑"
+			],
+			"tag": [
+				"2–6 mm · Angular",
+				"2–6 мм · Угловатая",
+				"2–6 毫米 · 棱角状"
+			],
+			"lead": [
+				"Broken faces catch the light when the surface is raked.",
+				"После разравнивания граблями на гранях играют блики.",
+				"耙平后，破碎面会呈现点点反光。"
+			],
+			"notes": [
+				"Look for a mixture of short chips and flat flakes. Two samples from different quarries can share a sieve range and still feel quite different underfoot.",
+				"Среди коротких осколков попадаются плоские пластинки. При одной и той же фракции крошка из разных карьеров по-разному ощущается под ногами.",
+				"观察短石片和扁平薄片的比例。即使筛分范围相同，不同采石场的石屑踩起来也会有所不同。"
+			],
+			"trial": [
+				"Turn a handful on a tray in side light. Count how many pieces come to rest on a broad face.",
+				"Переверните горсть на подносе при боковом свете. Посчитайте, сколько осколков легло широкой гранью вниз.",
+				"让光线从侧面照来，在托盘上翻动一把石屑，数一数有多少以宽面着地。"
+			],
+			"art": "<path d=\"M57 50l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#392e26\"/><path d=\"M84 46l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M111 49l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M135 46l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M160 49l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M190 46l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M214 47l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#49362c\"/><path d=\"M238 48l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#392e26\"/><path d=\"M56 74l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#49362c\"/><path d=\"M82 77l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#9c744b\"/><path d=\"M111 74l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#49362c\"/><path d=\"M135 77l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M164 75l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#d99735\"/><path d=\"M187 75l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M214 74l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M242 74l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#9c744b\"/><path d=\"M58 102l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#d99735\"/><path d=\"M86 106l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#49362c\"/><path d=\"M109 104l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#d99735\"/><path d=\"M138 106l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#49362c\"/><path d=\"M163 106l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#392e26\"/><path d=\"M189 104l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M215 104l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#d99735\"/><path d=\"M242 104l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#392e26\"/><path d=\"M59 135l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#392e26\"/><path d=\"M83 135l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M110 134l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#392e26\"/><path d=\"M137 131l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#d99735\"/><path d=\"M164 135l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#49362c\"/><path d=\"M189 132l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#9c744b\"/><path d=\"M216 132l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#392e26\"/><path d=\"M239 135l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#49362c\"/><path d=\"M57 162l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#49362c\"/><path d=\"M84 163l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#d99735\"/><path d=\"M111 161l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#49362c\"/><path d=\"M138 159l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M164 160l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#49362c\"/><path d=\"M190 160l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#856552\"/><path d=\"M212 162l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#d99735\"/><path d=\"M242 163l11 -11 11 11 -3 11 -16 -6Z\" fill=\"#9c744b\"/>"
+		},
+		{
+			"slug": "gravel",
+			"title": [
+				"Rounded gravel",
+				"Окатанный гравий",
+				"圆砾"
+			],
+			"tag": [
+				"6–12 mm · Rounded",
+				"6–12 мм · Окатанный",
+				"6–12 毫米 · 圆粒"
+			],
+			"lead": [
+				"Soft edges and a mixture of tones make a varied surface.",
+				"Мягкие очертания и разный цвет камешков дают пёструю поверхность.",
+				"柔和的边缘和丰富的色调形成斑驳的表面。"
+			],
+			"notes": [
+				"Rounded stones roll past each other easily. Spread a small patch and watch how much of the colour comes from the gaps between stones.",
+				"Гладкие камешки легко перекатываются. На небольшой пробной площадке видно, как сильно тёмные промежутки влияют на общий оттенок.",
+				"圆润的石子容易滚动。试铺一小块地面，看看颗粒之间的暗缝如何影响整体色调。"
+			],
+			"trial": [
+				"Photograph the same patch dry and damp. Keep the camera and exposure fixed to compare the two states.",
+				"Снимите сухой и влажный образец с одной точки и с одинаковой экспозицией.",
+				"分别拍摄干燥和湿润的样地。保持机位与曝光一致，再比较两张照片。"
+			],
+			"art": "<ellipse cx=\"71\" cy=\"50\" rx=\"15\" ry=\"13\" fill=\"#392e26\"/><ellipse cx=\"108\" cy=\"51\" rx=\"15\" ry=\"13\" fill=\"#d99735\"/><ellipse cx=\"143\" cy=\"54\" rx=\"15\" ry=\"13\" fill=\"#9c744b\"/><ellipse cx=\"179\" cy=\"50\" rx=\"15\" ry=\"13\" fill=\"#49362c\"/><ellipse cx=\"211\" cy=\"53\" rx=\"15\" ry=\"13\" fill=\"#856552\"/><ellipse cx=\"249\" cy=\"52\" rx=\"15\" ry=\"13\" fill=\"#49362c\"/><ellipse cx=\"74\" cy=\"89\" rx=\"15\" ry=\"13\" fill=\"#d99735\"/><ellipse cx=\"106\" cy=\"85\" rx=\"15\" ry=\"13\" fill=\"#d99735\"/><ellipse cx=\"144\" cy=\"87\" rx=\"15\" ry=\"13\" fill=\"#856552\"/><ellipse cx=\"178\" cy=\"89\" rx=\"15\" ry=\"13\" fill=\"#9c744b\"/><ellipse cx=\"214\" cy=\"86\" rx=\"15\" ry=\"13\" fill=\"#9c744b\"/><ellipse cx=\"246\" cy=\"85\" rx=\"15\" ry=\"13\" fill=\"#9c744b\"/><ellipse cx=\"73\" cy=\"121\" rx=\"15\" ry=\"13\" fill=\"#9c744b\"/><ellipse cx=\"110\" cy=\"124\" rx=\"15\" ry=\"13\" fill=\"#d99735\"/><ellipse cx=\"145\" cy=\"124\" rx=\"15\" ry=\"13\" fill=\"#9c744b\"/><ellipse cx=\"178\" cy=\"123\" rx=\"15\" ry=\"13\" fill=\"#49362c\"/><ellipse cx=\"212\" cy=\"124\" rx=\"15\" ry=\"13\" fill=\"#d99735\"/><ellipse cx=\"247\" cy=\"123\" rx=\"15\" ry=\"13\" fill=\"#9c744b\"/><ellipse cx=\"74\" cy=\"158\" rx=\"15\" ry=\"13\" fill=\"#49362c\"/><ellipse cx=\"107\" cy=\"158\" rx=\"15\" ry=\"13\" fill=\"#d99735\"/><ellipse cx=\"144\" cy=\"159\" rx=\"15\" ry=\"13\" fill=\"#49362c\"/><ellipse cx=\"177\" cy=\"158\" rx=\"15\" ry=\"13\" fill=\"#856552\"/><ellipse cx=\"212\" cy=\"159\" rx=\"15\" ry=\"13\" fill=\"#49362c\"/><ellipse cx=\"248\" cy=\"158\" rx=\"15\" ry=\"13\" fill=\"#9c744b\"/>"
+		},
+		{
+			"slug": "stone",
+			"title": [
+				"Coarse stone",
+				"Крупный щебень",
+				"粗碎石"
+			],
+			"tag": [
+				"16–32 mm · Fractured",
+				"16–32 мм · Дроблёный",
+				"16–32 毫米 · 破碎面"
+			],
+			"lead": [
+				"Distinct facets cast visible shadows across a loose layer.",
+				"Рельефные грани бросают заметные тени на соседние зёрна.",
+				"清晰的棱面在相邻石块上投下阴影。"
+			],
+			"notes": [
+				"The long axis of a chip can exceed the nominal top sieve opening. A flat stone may still pass at an angle. A ruler and a sieve answer different questions.",
+				"Длина осколка бывает больше верхней границы фракции. Плоский камень проходит сквозь сито под углом. Поэтому замер линейкой и просев дают разные результаты.",
+				"碎石的长轴可能大于标称筛孔。扁石可以倾斜穿过筛孔，因此用尺量和过筛的结果可能不同。"
+			],
+			"trial": [
+				"Choose ten pieces and note the longest and shortest dimension of each. Keep both columns in your sample record.",
+				"Выберите десять камней и запишите в две колонки самый большой и самый маленький размер каждого.",
+				"选十块石头，分别记录每块的最大尺寸和最小尺寸。"
+			],
+			"art": "<path d=\"M58 60l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#49362c\"/><path d=\"M110 58l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#49362c\"/><path d=\"M164 60l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#392e26\"/><path d=\"M218 56l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#856552\"/><path d=\"M60 106l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#9c744b\"/><path d=\"M110 106l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#49362c\"/><path d=\"M166 106l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#856552\"/><path d=\"M214 104l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#9c744b\"/><path d=\"M62 152l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#392e26\"/><path d=\"M110 150l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#49362c\"/><path d=\"M162 152l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#392e26\"/><path d=\"M216 152l22 -22 22 22 -7 22 -31 -11Z\" fill=\"#49362c\"/>"
+		}
+	],
+	"journal": [
+		"Field notes",
+		"Полевые заметки",
+		"现场笔记"
+	],
+	"articles": [
+		{
+			"slug": "labels",
+			"title": [
+				"Reading a sample label",
+				"Как читать этикетку",
+				"如何读样品标签"
+			],
+			"lead": [
+				"Keep three details when a supplier hands you a sample.",
+				"Какие три детали сохранить, когда поставщик передаёт пробу.",
+				"收到供应商交来的样品时，先记下三个信息。"
+			],
+			"steps": [
+				[
+					[
+						"Origin",
+						"Происхождение",
+						"来源"
+					],
+					[
+						"Copy the quarry and stockpile reference. A trade name can follow material from more than one pit.",
+						"Перепишите название карьера и номер штабеля. Под одним торговым названием бывает материал из нескольких мест.",
+						"记下采石场名称和料堆编号。同一商品名称可能对应多个产地。"
+					]
+				],
+				[
+					[
+						"Range",
+						"Фракция",
+						"粒级"
+					],
+					[
+						"Record both sieve sizes and the units. Keep the actual test sheet with the sample if one is supplied.",
+						"Запишите оба размера сит и единицы измерения. Приложите к пробе результаты рассева, если они есть.",
+						"写下两个筛孔尺寸及单位。如果有筛分报告，和样品一起保存。"
+					]
+				],
+				[
+					[
+						"Date",
+						"Дата",
+						"日期"
+					],
+					[
+						"Date the sample and mark whether it arrived wet. Check a fresh batch alongside it under the same light.",
+						"Поставьте дату и отметьте влажность на момент получения. Новую партию сравнивайте с образцом при том же освещении.",
+						"标出取样日期和收样时的干湿状态。在同样的光照下比较新批次。"
+					]
+				]
+			]
+		},
+		{
+			"slug": "outline",
+			"title": [
+				"Measuring an irregular patch",
+				"Как обмерить участок с изгибом",
+				"测量不规则区域"
+			],
+			"lead": [
+				"A curved edge is easier to estimate in a series of short strips.",
+				"Кривую границу удобно обмерять короткими полосами.",
+				"把曲边区域分成若干窄条，更容易估算面积。"
+			],
+			"steps": [
+				[
+					[
+						"Baseline",
+						"Базовая линия",
+						"基线"
+					],
+					[
+						"Draw a straight line along the long edge of your sketch. Mark equal intervals along it.",
+						"Проведите прямую вдоль длинной стороны эскиза. Разделите её на равные отрезки.",
+						"沿草图长边画一条直线，按相同间距作标记。"
+					]
+				],
+				[
+					[
+						"Offsets",
+						"Ширина",
+						"宽度"
+					],
+					[
+						"Measure the width at the centre of each interval. For a tight curve, halve the interval and measure again.",
+						"Замерьте ширину посередине каждого отрезка. На крутом повороте уменьшите шаг вдвое и повторите замер.",
+						"测量每一段中点的宽度。曲线变化较快时，把间距减半再测。"
+					]
+				],
+				[
+					[
+						"Total",
+						"Сумма",
+						"合计"
+					],
+					[
+						"Multiply each width by its interval length and add the rectangles. Use this area in the volume calculator.",
+						"Умножьте ширину каждой полосы на длину отрезка и сложите площади. Подставьте сумму в форму расчёта объёма.",
+						"用每段宽度乘以间距，将矩形面积相加，再代入体积计算器。"
+					]
+				]
+			]
+		}
+	],
+	"tool": {
+		"title": [
+			"Layer volume",
+			"Объём слоя",
+			"铺层体积"
+		],
+		"lead": [
+			"Multiply area by depth in metres. This geometric estimate excludes compaction and loss.",
+			"Умножаем площадь на толщину слоя в метрах. Получаем геометрический объём без поправок на уплотнение и потери.",
+			"面积乘以换算成米的厚度。结果是几何体积，未考虑压实和损耗。"
+		],
+		"inputs": [
+			[
+				[
+					"Area, m²",
+					"Площадь, м²",
+					"面积，平方米"
+				],
+				24.0
+			],
+			[
+				[
+					"Depth, mm",
+					"Толщина, мм",
+					"厚度，毫米"
+				],
+				50.0
+			]
+		],
+		"result": [
+			"Volume, m³",
+			"Объём, м³",
+			"体积，立方米"
+		],
+		"example": [
+			"A 24 m² patch at 50 mm depth takes up 24 × 0.05 = 1.2 m³.",
+			"На 24 м² при толщине 50 мм получится 24 × 0,05 = 1,2 м³.",
+			"面积 24 平方米、厚度 50 毫米，对应 24 × 0.05 = 1.2 立方米。"
+		]
+	}
+}

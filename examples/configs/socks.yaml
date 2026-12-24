@@ -1,0 +1,4 @@
+socks:
+  listen: 127.0.0.1:1080
+upstreams:
+  - type: direct

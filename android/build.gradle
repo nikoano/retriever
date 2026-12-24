@@ -1,0 +1,106 @@
+plugins {
+	id 'com.android.application' version '9.1.0'
+}
+
+def releaseVersion = (file('../Cargo.toml').text =~ /(?m)^version = "([^"]+)"/)[0][1]
+def (major, minor, patch) = releaseVersion.tokenize('.').collect { it.toInteger() }
+def architectures = ['arm64-v8a': 'aarch64-linux-android', 'x86_64': 'x86_64-linux-android']
+def abis = providers.gradleProperty('abis').getOrElse('arm64-v8a,x86_64').split(',')
+def ndkHome = System.getenv('ANDROID_NDK_HOME')
+def cargoTarget = new File(System.getenv('CARGO_TARGET_DIR') ?: 'target')
+if (!cargoTarget.isAbsolute()) cargoTarget = file("../$cargoTarget")
+
+def signingKey = file('../packaging/retriever.p12')
+def signingEnv = file('../packaging/android.env')
+def signingValues = new Properties()
+if (signingEnv.isFile()) {
+	signingEnv.withReader('UTF-8') { signingValues.load(it) }
+}
+def encodedKey = signingValues.getProperty('ANDROID_KEYSTORE_BASE64')
+def localSigning = signingKey.exists() || (signingEnv.exists() && !encodedKey)
+
+android {
+	namespace = 'com.nikoano.retriever'
+	compileSdk = 35
+	ndkPath = ndkHome
+	defaultConfig {
+		minSdk = 29
+		targetSdk = 35
+		versionCode = major * 1000000 + minor * 100 + patch
+		versionName = releaseVersion
+	}
+	if (localSigning) {
+		signingConfigs {
+			release {
+				storeType = 'PKCS12'
+				storeFile = signingKey
+				storePassword = signingValues.getProperty('ANDROID_KEYSTORE_PASSWORD')
+				keyAlias = signingValues.getProperty('ANDROID_KEY_ALIAS')
+				keyPassword = signingValues.getProperty('ANDROID_KEY_PASSWORD')
+			}
+		}
+		buildTypes.release.signingConfig = signingConfigs.release
+	}
+	compileOptions {
+		sourceCompatibility = JavaVersion.VERSION_17
+		targetCompatibility = JavaVersion.VERSION_17
+	}
+}
+
+if (localSigning) {
+	// При неполных реквизитах Android Gradle Plugin может не создать validateSigningRelease.
+	tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+		doFirst {
+			if (encodedKey) throw new GradleException('Одновременно заданы retriever.p12 и ANDROID_KEYSTORE_BASE64')
+			if (!signingKey.isFile() || !signingEnv.isFile() ||
+					!['ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD'].every { signingValues.getProperty(it) }) {
+				throw new GradleException('Для подписи нужны packaging/retriever.p12 и заполненный packaging/android.env')
+			}
+		}
+	}
+}
+
+dependencies {
+	implementation 'androidx.core:core:1.15.0'
+	implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+	implementation 'com.google.zxing:core:3.5.4'
+}
+
+['debug', 'release'].each { variant ->
+	def outDir = layout.buildDirectory.dir("jni/$variant")
+	android.sourceSets[variant].jniLibs.srcDir(outDir.get().asFile)
+	def nativeBuild = tasks.register("buildRust${variant.capitalize()}", Sync) { into(outDir) }
+	abis.each { abi ->
+		def target = architectures[abi]
+		if (!target) throw new GradleException("Unknown ABI $abi")
+		def library = new File(cargoTarget, "$target/$variant/libretriever_android.so")
+		def build = tasks.register("cargo${variant.capitalize()}${abi}", Exec) {
+			workingDir '..'
+			def host = System.getProperty('os.name').toLowerCase()
+			def windows = host.contains('windows')
+			def os = windows ? 'windows' : (host.contains('mac') ? 'darwin' : 'linux')
+			def bin = "$ndkHome/toolchains/llvm/prebuilt/$os-x86_64/bin"
+			def compiler = "$bin/${target}29-clang" + (windows ? '.cmd' : '')
+			def id = target.replace('-', '_')
+			environment "CC_$id", compiler
+			environment "AR_$id", "$bin/llvm-ar" + (windows ? '.exe' : '')
+			environment "CARGO_TARGET_${id.toUpperCase(Locale.ROOT)}_LINKER", compiler
+			environment 'CARGO_PROFILE_DEV_DEBUG', '0'
+			commandLine 'cargo', 'build', '--locked', '-p', 'retriever-android', '--target', target
+			if (variant == 'release') args '--release'
+			doFirst {
+				if (!ndkHome) throw new GradleException('ANDROID_NDK_HOME')
+			}
+			doLast {
+				if (!library.isFile()) throw new GradleException("Не найдена библиотека $library")
+			}
+		}
+		nativeBuild.configure {
+			dependsOn(build)
+			from(library) { into(abi) }
+		}
+	}
+	tasks.configureEach { task ->
+		if (task.name == "merge${variant.capitalize()}JniLibFolders") task.dependsOn(nativeBuild)
+	}
+}

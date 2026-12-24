@@ -1,0 +1,148 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: retriever-multi
+data:
+  RETR_UPSTREAMS: |-
+    - name: de
+      type: ssh
+      host: ssh-de.example.org
+      username: relay
+      privateKey: /ssh/id_ed25519
+      knownHosts: /ssh/known_hosts
+    - name: fi
+      type: ssh
+      host: ssh-fi.example.org
+      username: relay
+      privateKey: /ssh/id_ed25519
+      knownHosts: /ssh/known_hosts
+    - name: nl
+      type: ssh
+      host: ssh-nl.example.org
+      username: relay
+      privateKey: /ssh/id_ed25519
+      knownHosts: /ssh/known_hosts
+    - name: us
+      type: ssh
+      host: ssh-us.example.org
+      username: relay
+      privateKey: /ssh/id_ed25519
+      knownHosts: /ssh/known_hosts
+  RETR_LISTENERS: |-
+    - name: socks-de
+      type: socks5
+      listen: 0.0.0.0:1081
+      via: [de]
+      auth:
+        username: proxy
+        password: ${SOCKS_PASSWORD}
+    - name: socks-fi
+      type: socks5
+      listen: 0.0.0.0:1082
+      via: [fi]
+      auth:
+        username: proxy
+        password: ${SOCKS_PASSWORD}
+    - name: socks-nl
+      type: socks5
+      listen: 0.0.0.0:1083
+      via: [nl]
+      auth:
+        username: proxy
+        password: ${SOCKS_PASSWORD}
+    - name: socks-us
+      type: socks5
+      listen: 0.0.0.0:1084
+      via: [us]
+      auth:
+        username: proxy
+        password: ${SOCKS_PASSWORD}
+  RETR_DASHBOARD__LISTEN: "0.0.0.0:9091"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: retriever-multi
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: retriever-multi}
+  template:
+    metadata:
+      labels: {app: retriever-multi}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: retriever
+          image: ghcr.io/nikoano/retriever:0.15.1
+          args: [run]
+          ports:
+            - {name: socks-de, containerPort: 1081, protocol: TCP}
+            - {name: socks-fi, containerPort: 1082, protocol: TCP}
+            - {name: socks-nl, containerPort: 1083, protocol: TCP}
+            - {name: socks-us, containerPort: 1084, protocol: TCP}
+            - {name: dashboard, containerPort: 9091, protocol: TCP}
+          envFrom:
+            - configMapRef: {name: retriever-multi}
+          env:
+            - name: SOCKS_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: retriever-multi-auth, key: socks-password}
+            - name: RETR_DASHBOARD__AUTH__PASSWORD
+              valueFrom:
+                secretKeyRef: {name: retriever-multi-auth, key: dashboard-password}
+            - name: RETR_TELEGRAM__TOKEN
+              valueFrom:
+                secretKeyRef: {name: retriever-multi-telegram, key: token, optional: true}
+            - name: RETR_TELEGRAM__ADMINS
+              valueFrom:
+                secretKeyRef: {name: retriever-multi-telegram, key: admins, optional: true}
+            - name: RETR_TELEGRAM__VIA
+              valueFrom:
+                secretKeyRef: {name: retriever-multi-telegram, key: via, optional: true}
+          readinessProbe:
+            tcpSocket: {port: dashboard}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: ssh, mountPath: /ssh, readOnly: true}
+      volumes:
+        - name: ssh
+          secret:
+            secretName: retriever-multi-ssh
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: retriever-multi
+spec:
+  type: NodePort
+  selector: {app: retriever-multi}
+  ports:
+    - {name: socks-de, port: 1081, targetPort: socks-de, nodePort: 30081, protocol: TCP}
+    - {name: socks-fi, port: 1082, targetPort: socks-fi, nodePort: 30082, protocol: TCP}
+    - {name: socks-nl, port: 1083, targetPort: socks-nl, nodePort: 30083, protocol: TCP}
+    - {name: socks-us, port: 1084, targetPort: socks-us, nodePort: 30084, protocol: TCP}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: retriever-multi-stats
+spec:
+  type: ClusterIP
+  selector: {app: retriever-multi}
+  ports:
+    - {name: dashboard, port: 9091, targetPort: dashboard, protocol: TCP}

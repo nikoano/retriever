@@ -1,0 +1,9 @@
+socks:
+  listen: 127.0.0.1:1080
+upstreams:
+  - type: ssh
+    host: ${SSH_HOST}
+    port: 2222
+    username: ${SSH_USER}
+    privateKeyContent: ${SSH_CLIENT_KEY}
+    serverHostKey: ${SSH_SERVER_HOST_KEY}

@@ -1,0 +1,25 @@
+socks:
+  name: apps
+  listen: 127.0.0.1:1080
+upstreams:
+  - name: local
+    type: direct
+management:
+  agent:
+    url: ${HUB_URL}
+    token: ${DESKTOP_TOKEN}
+    via: [local]
+    role: admin
+    pollInterval: 15s
+    rollbackTimeout: 5m
+    profiles:
+      with-http:
+        upstreams:
+          - name: local
+            type: direct
+        socks:
+          name: apps
+          listen: 127.0.0.1:1080
+        http:
+          name: build
+          listen: 127.0.0.1:3128

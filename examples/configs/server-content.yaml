@@ -1,0 +1,7 @@
+server:
+  listen: 0.0.0.0:2222
+  username: relay
+  hostKeyContent: ${SSH_HOST_KEY_CONTENT}
+  authorizedKeysContent: ${SSH_AUTHORIZED_KEYS_CONTENT}
+  allowReverse: false
+  gatewayPorts: false

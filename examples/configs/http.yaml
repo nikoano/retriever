@@ -1,0 +1,4 @@
+http:
+  listen: 127.0.0.1:3128
+upstreams:
+  - type: direct

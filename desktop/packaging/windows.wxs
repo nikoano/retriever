@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+	<Product Id="$(var.ProductCode)" Name="Retriever Desktop" Codepage="1251" Manufacturer="nikoano" Language="1033"
+		Version="$(var.Version)" UpgradeCode="ADF9C08C-7977-41D8-AEAE-0A803F93ACB9">
+		<Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
+		<Media Id="1" Cabinet="retriever.cab" EmbedCab="yes"/>
+		<MajorUpgrade Schedule="afterInstallInitialize"
+			DowngradeErrorMessage="Уже установлена более новая версия Retriever Desktop."/>
+		<Icon Id="Retriever.ico" SourceFile="desktop/assets/retriever.ico"/>
+		<Property Id="ARPPRODUCTICON" Value="Retriever.ico"/>
+		<Property Id="LEGACY_VERSION">
+			<RegistrySearch Id="LegacyVersion" Root="HKCU" Win64="yes"
+				Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\RetrieverDesktop"
+				Name="DisplayVersion" Type="raw"/>
+		</Property>
+		<Condition Message="Сначала удалите старую версию Retriever Desktop через приложения Windows. Выберите «Нет», чтобы сохранить данные.">Installed OR NOT LEGACY_VERSION</Condition>
+
+		<Property Id="CURRENT_VERSION" Value="0.16.1">
+			<RegistrySearch Id="CurrentVersion" Root="HKCU" Key="Software\Retriever\Desktop" Name="Version" Type="raw" Win64="yes"/>
+		</Property>
+		<CustomAction Id="LaunchClient" FileKey="ClientExe" ExeCommand="" Execute="immediate" Return="asyncNoWait"/>
+		<UIRef Id="WixUI_Common"/>
+		<UI>
+			<DialogRef Id="ErrorDlg"/>
+			<DialogRef Id="FilesInUse"/>
+			<DialogRef Id="MsiRMFilesInUse"/>
+			<DialogRef Id="FatalError"/>
+			<DialogRef Id="UserExit"/>
+			<TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9"/>
+			<TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12"/>
+			<TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes"/>
+			<TextStyle Id="Heading" FaceName="Segoe UI" Size="12" Bold="yes"/>
+			<Property Id="DefaultUIFont" Value="WixUI_Font_Normal"/>
+			<Dialog Id="InstallDlg" Width="330" Height="158" Title="[ProductName]">
+				<Control Id="Heading" Type="Text" X="15" Y="14" Width="300" Height="21" Text="{\Heading}Установка [ProductName] [ProductVersion]"/>
+				<Control Id="Description" Type="Text" X="15" Y="43" Width="300" Height="20" Text="Папка установки для текущего пользователя"/>
+				<Control Id="Folder" Type="Text" X="15" Y="66" Width="300" Height="47" Text="[INSTALLDIR]"/>
+				<Control Id="Divider" Type="Line" X="0" Y="120" Width="330" Height="1"/>
+				<Control Id="Install" Type="PushButton" X="128" Y="129" Width="90" Height="20" Default="yes" Text="Установить">
+					<Publish Event="EndDialog" Value="Return">1</Publish>
+				</Control>
+				<Control Id="Cancel" Type="PushButton" X="224" Y="129" Width="90" Height="20" Cancel="yes" Text="Отмена">
+					<Publish Event="EndDialog" Value="Exit">1</Publish>
+				</Control>
+			</Dialog>
+			<Dialog Id="UpgradeDlg" Width="330" Height="158" Title="[ProductName]">
+				<Control Id="Heading" Type="Text" X="15" Y="14" Width="300" Height="21" Text="{\Heading}Обновление [ProductName]"/>
+				<Control Id="Description" Type="Text" X="15" Y="43" Width="300" Height="66" Text="Установлена версия [CURRENT_VERSION]. Новая версия [ProductVersion]. Профили и настройки сохранятся."/>
+				<Control Id="Divider" Type="Line" X="0" Y="120" Width="330" Height="1"/>
+				<Control Id="Upgrade" Type="PushButton" X="128" Y="129" Width="90" Height="20" Default="yes" Text="Обновить">
+					<Publish Event="EndDialog" Value="Return">1</Publish>
+				</Control>
+				<Control Id="Cancel" Type="PushButton" X="224" Y="129" Width="90" Height="20" Cancel="yes" Text="Отмена">
+					<Publish Event="EndDialog" Value="Exit">1</Publish>
+				</Control>
+			</Dialog>
+			<Dialog Id="MaintainDlg" Width="330" Height="158" Title="[ProductName]">
+				<Control Id="Heading" Type="Text" X="15" Y="14" Width="300" Height="21" Text="{\Heading}[ProductName] [ProductVersion]"/>
+				<Control Id="Description" Type="Text" X="15" Y="43" Width="300" Height="66" Text="Эта версия уже установлена. Вы можете восстановить файлы приложения или удалить его. Профили и настройки сохранятся."/>
+				<Control Id="Divider" Type="Line" X="0" Y="120" Width="330" Height="1"/>
+				<Control Id="Repair" Type="PushButton" X="32" Y="129" Width="90" Height="20" Default="yes" Text="Восстановить">
+					<Publish Property="REINSTALLMODE" Value="omus">1</Publish>
+					<Publish Property="REINSTALL" Value="ALL">1</Publish>
+					<Publish Event="EndDialog" Value="Return">1</Publish>
+				</Control>
+				<Control Id="Remove" Type="PushButton" X="128" Y="129" Width="90" Height="20" Text="Удалить">
+					<Publish Property="REMOVE" Value="ALL">1</Publish>
+					<Publish Event="EndDialog" Value="Return">1</Publish>
+				</Control>
+				<Control Id="Cancel" Type="PushButton" X="224" Y="129" Width="90" Height="20" Cancel="yes" Text="Отмена">
+					<Publish Event="EndDialog" Value="Exit">1</Publish>
+				</Control>
+			</Dialog>
+			<Dialog Id="FinishDlg" Width="330" Height="158" Title="[ProductName]">
+				<Control Id="Heading" Type="Text" X="15" Y="14" Width="300" Height="21" Text="{\Heading}Готово"/>
+				<Control Id="Description" Type="Text" X="15" Y="43" Width="300" Height="38" Text="Установка [ProductName] [ProductVersion] завершена."/>
+				<Control Id="Launch" Type="CheckBox" X="15" Y="91" Width="300" Height="18" Property="LAUNCHCLIENT" CheckBoxValue="1" Text="Запустить [ProductName]">
+					<Condition Action="hide">ACTION = "ADMIN"</Condition>
+				</Control>
+				<Control Id="Divider" Type="Line" X="0" Y="120" Width="330" Height="1"/>
+				<Control Id="Finish" Type="PushButton" X="224" Y="129" Width="90" Height="20" Default="yes" Cancel="yes" Text="Готово">
+					<Publish Event="DoAction" Value="LaunchClient">LAUNCHCLIENT AND ACTION &lt;&gt; "ADMIN"</Publish>
+					<Publish Event="EndDialog" Value="Return">1</Publish>
+				</Control>
+			</Dialog>
+			<AdminUISequence>
+				<Show Dialog="FinishDlg" OnExit="success"/>
+			</AdminUISequence>
+			<InstallUISequence>
+				<Show Dialog="MaintainDlg" Sequence="850">Installed AND NOT REMOVE AND NOT REINSTALL</Show>
+				<Show Dialog="InstallDlg" Sequence="1250">NOT Installed AND NOT WIX_UPGRADE_DETECTED</Show>
+				<Show Dialog="UpgradeDlg" Sequence="1251">NOT Installed AND WIX_UPGRADE_DETECTED</Show>
+				<Show Dialog="FinishDlg" OnExit="success">NOT REMOVE</Show>
+			</InstallUISequence>
+		</UI>
+
+		<Directory Id="TARGETDIR" Name="SourceDir">
+			<Directory Id="ProgramMenuFolder"/>
+			<Directory Id="DesktopFolder"/>
+			<Directory Id="LocalAppDataFolder">
+				<Directory Id="UserPrograms" Name="Programs">
+					<Directory Id="INSTALLDIR" Name="Retriever">
+						<Component Id="DesktopApp" Guid="F4F5FB03-4E2E-44BA-9158-B8DB12754E20" Win64="yes">
+							<File Id="ClientExe" Name="retriever.exe" Source="$(var.Exe)"/>
+							<RegistryValue Root="HKCU" Key="Software\Retriever\Desktop" Name="InstallLocation"
+								Type="string" Value="[INSTALLDIR]" KeyPath="yes"/>
+							<RegistryValue Root="HKCU" Key="Software\Retriever\Desktop" Name="Version" Type="string" Value="[ProductVersion]"/>
+							<Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Retriever Desktop"
+								Target="[#ClientExe]" WorkingDirectory="INSTALLDIR"/>
+							<Shortcut Id="Desktop" Directory="DesktopFolder" Name="Retriever Desktop"
+								Target="[#ClientExe]" WorkingDirectory="INSTALLDIR"/>
+							<RemoveFolder Id="INSTALLDIR" On="uninstall"/>
+							<RemoveFolder Id="UserPrograms" Directory="UserPrograms" On="uninstall"/>
+						</Component>
+					</Directory>
+				</Directory>
+			</Directory>
+		</Directory>
+		<Feature Id="DesktopFeature" Title="Retriever Desktop" Level="1">
+			<ComponentRef Id="DesktopApp"/>
+		</Feature>
+	</Product>
+</Wix>

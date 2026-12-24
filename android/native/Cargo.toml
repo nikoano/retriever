@@ -1,0 +1,21 @@
+[package]
+name = "retriever-android"
+version = "1.0.1"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+retriever-core = { package = "retriever", path = "../.." }
+anyhow = "1"
+async-trait = "0.1"
+jni = "0.21.1"
+noyalib = "0.0.65"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+tokio-util = "0.7"
+tun-rs = { version = "2.8.21", default-features = false, features = ["async_tokio"] }

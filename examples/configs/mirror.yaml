@@ -1,0 +1,12 @@
+mirror:
+  listen: 0.0.0.0:8080
+  publicUrl: ${MIRROR_URL}
+  auth:
+    password: ${MIRROR_PASSWORD}
+  sources:
+    helm:
+      argo: https://argoproj.github.io/argo-helm/
+    fixed:
+      node: https://nodejs.org/dist/
+upstreams:
+  - type: direct

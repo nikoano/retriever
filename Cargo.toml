@@ -1,0 +1,113 @@
+[workspace]
+members = ["desktop", "desktop/apple", "android/native", "ios/native"]
+exclude = ["vendor/beam-sys", "vendor/zbus"]
+default-members = ["."]
+resolver = "3"
+
+[lib]
+name = "retriever_core"
+path = "src/lib.rs"
+
+[package]
+name = "retriever"
+version = "1.0.1"
+edition = "2024"
+license = "Apache-2.0"
+description = "Self-hosted proxy, SSH tunnels and streaming artifact gateway"
+repository = "https://github.com/nikoano/retriever"
+
+[dependencies]
+anyhow = "1"
+async-stream = "0.3"
+async-trait = "0.1"
+aws-lc-rs = "1"
+awhile = { version = "0.9", features = ["serde"] }
+axum = { version = "0.8", default-features = false }
+base16ct = { version = "1", features = ["alloc"] }
+base64 = "0.23"
+beam-core = { git = "https://github.com/DemirSe/beam.git", rev = "8a2edf8e4f78e95898f124825fb8ff6810e5e810" }
+bytes = "1"
+clap = { version = "4", features = ["derive", "env"] }
+etherparse = "0.21"
+flate2 = "1"
+fs2 = "0.4"
+futures-util = "0.3"
+hickory-proto = "0.26.4"
+html-escape = "0.3.1"
+httpdate = "1"
+hyper = { version = "1", features = ["server", "client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto"] }
+ipstack = "1.1.1"
+ipnet = { version = "2", features = ["serde"] }
+socket2 = "0.6"
+lol_html = "3.0.3"
+noyalib = "0.0.65"
+percent-encoding = "2"
+png = "0.18"
+prometheus = { version = "0.14", default-features = false }
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+qrcode = { version = "0.15", default-features = false }
+rand = { version = "0.10", default-features = false }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+regex = "1"
+ring = "0.17"
+# В 0.67.1 локально закрытые каналы остаются в памяти до разрыва SSH (russh PR 887).
+russh = { git = "https://github.com/Eugeny/russh.git", rev = "f176bac20df1784bd44affed9a9d2d268a4dea88", default-features = false, features = ["ring", "rsa", "hash-sha1", "key-encryption"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = {version = "1", features = ["raw_value"]}
+sha2 = "0.11"
+subtle = "2"
+tempfile = "3"
+time = "0.3"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+tokio-rustls-acme = { version = "0.11", default-features = false, features = ["tls-webpki-roots", "tls-aws-lc-rs"] }
+tokio-socks = "0.5"
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+turn-client-proto = "0.8"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+url = "2"
+uuid = {version = "1.30", features = ["v4"]}
+webpki-roots = "1"
+x509-parser = "0.18"
+zeroize = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+crossterm = "0.29"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "unstable-rendered-line-info"] }
+reqwest = {version = "0.13", default-features = false, features = ["rustls", "socks", "stream"]}
+roxmltree = "0.21"
+toml_edit = "0.25"
+unicode-width = "0.2.3"
+which = "8"
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31.4", features = ["net", "socket", "uio", "fs", "resource", "user"] }
+
+[target.'cfg(windows)'.dependencies]
+ipconfig = "0.3"
+windows-sys = {version = "0.101", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_ProcessStatus"]}
+
+[target.'cfg(any(target_os = "linux", target_os = "android", windows))'.dependencies]
+tun-rs = { version = "2.8.21", default-features = false, features = ["async_tokio"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { version = "0.31.4", features = ["term"] }
+
+[dev-dependencies]
+str0m = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
+turn-server-proto = "0.8"
+tokio = { version = "1", features = ["test-util"] }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+
+# В upstream beam-sys запрещает сборку для macOS и iOS. Изменения описаны в vendor/beam-sys/PATCH.md.
+[patch."https://github.com/DemirSe/beam.git"]
+beam-sys = { path = "vendor/beam-sys" }
+
+# GPUI и AccessKit требуют zbus 5. RUSTSEC-2026-0724 исправлен в локальной ветке.
+[patch.crates-io]
+zbus = { path = "vendor/zbus" }

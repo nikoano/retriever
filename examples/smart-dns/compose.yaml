@@ -1,0 +1,30 @@
+name: retriever-smart-dns
+services:
+  retriever:
+    image: ghcr.io/nikoano/retriever:latest
+    user: "65532:65532"
+    working_dir: /home/nonroot
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    stop_grace_period: 35s
+    command: ["run", "--config", "/etc/retriever/config.yaml"]
+    ports:
+      - "443:8443/tcp"
+      - "853:8853/tcp"
+    environment:
+      SMART_DNS_DOMAIN: ${SMART_DNS_DOMAIN:?Set SMART_DNS_DOMAIN}
+      SMART_DNS_IP: ${SMART_DNS_IP:?Set SMART_DNS_IP}
+      SMART_DNS_ALLOW: ${SMART_DNS_ALLOW:?Set SMART_DNS_ALLOW}
+    volumes:
+      - state:/home/nonroot
+      - ./config.yaml:/etc/retriever/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/retriever", "health", "--config", "/etc/retriever/config.yaml"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 2m
+volumes:
+  state:

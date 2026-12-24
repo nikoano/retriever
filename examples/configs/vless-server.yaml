@@ -1,0 +1,9 @@
+vless:
+  listen: 0.0.0.0:443
+  uuid: ${VLESS_UUID}
+  tls:
+    mode: auto
+    domain: ${VLESS_DOMAIN}
+    directory: ./acme
+upstreams:
+  - type: direct

@@ -1,0 +1,11 @@
+mirror:
+  listen: 0.0.0.0:8443
+  publicUrl: https://${MIRROR_DOMAIN}:8443
+  auth:
+    password: ${MIRROR_PASSWORD}
+  tls:
+    mode: manual
+    cert: ${TLS_CERT}
+    key: ${TLS_KEY}
+upstreams:
+  - type: direct

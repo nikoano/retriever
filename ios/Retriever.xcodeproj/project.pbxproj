@@ -1,0 +1,602 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXAggregateTarget section */
+		B8E3395C98172B3866D6FDE8 /* RetrieverCore */ = {
+			isa = PBXAggregateTarget;
+			buildConfigurationList = 77C243F9D1B784F987D22147 /* Build configuration list for PBXAggregateTarget "RetrieverCore" */;
+			buildPhases = (
+				BD83A690485B29B27AF3E543 /* Собрать retriever-ios */,
+			);
+			dependencies = (
+			);
+			name = RetrieverCore;
+		};
+/* End PBXAggregateTarget section */
+
+/* Begin PBXBuildFile section */
+		015DE1A37BB8EE127C5AD681 /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A6203A24C8D6FBAF19FD5D02 /* NetworkExtension.framework */; };
+		043FFAD290BF611403ECDDDC /* VPN.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5099BCB339C84BBBCC16CB23 /* VPN.swift */; };
+		0940C64A9B36AA30B271AE5B /* THIRD_PARTY_NOTICES in Resources */ = {isa = PBXBuildFile; fileRef = 8757F18B95C2C51DE0D131A9 /* THIRD_PARTY_NOTICES */; };
+		13B625A374F20B201F7DF799 /* Core.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CCF52FA4E5751C1FF9854E /* Core.swift */; };
+		148B7378A7920B916BD10D92 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1C69F6ABF355CA5BCA5B3D26 /* Security.framework */; };
+		1ACE01ADEBE3A96AF2169020 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 52B15336B7D8C0A01B48C3EC /* LICENSE */; };
+		2145C98933BFF9FE36C68C1A /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC8F678A1D91C06DFCE8A41 /* Keychain.swift */; };
+		328788D4C99D584177B043F7 /* Core.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CCF52FA4E5751C1FF9854E /* Core.swift */; };
+		377D5B97C478CE761ACF25BC /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A6203A24C8D6FBAF19FD5D02 /* NetworkExtension.framework */; };
+		50482FE55FC54DFB504F20B4 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC8F678A1D91C06DFCE8A41 /* Keychain.swift */; };
+		5206170600EC2BAD0686A287 /* libretriever_ios.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 0F6D97C78FF75D5AF6FA1E55 /* libretriever_ios.a */; };
+		59CFB10AFAF53FCFF52F3032 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D1FE8839B2C4650D7F732E86 /* Foundation.framework */; };
+		59D98E02529AA25F5644FBE2 /* CoreFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 91F964892A4A6BB24E6D9D76 /* CoreFoundation.framework */; };
+		7FCB3966C8D719D5FCBD94EC /* RetrieverApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74B3AADEB7D285F10C668CE7 /* RetrieverApp.swift */; };
+		9A3610260BFFD1B3858B01E3 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1C69F6ABF355CA5BCA5B3D26 /* Security.framework */; };
+		ACCB8554F0B51AF1AB651E03 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = C52D7BD398B09F402164F077 /* Model.swift */; };
+		CA6EB04E3D617BB606F92262 /* Import.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5B4CB2B89210D8DE795C4EB /* Import.swift */; };
+		D5DD03B18B7022C49A0868ED /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = A7DDAAE5683F74D7068D6B16 /* InfoPlist.strings */; };
+		D7D0671DA547FDE921D68AA8 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D1FE8839B2C4650D7F732E86 /* Foundation.framework */; };
+		D83B2155DFDEAB7720998C54 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 1C9163E8CA0FDBD66BC91C4B /* AppIcon.icon */; };
+		E439047B595153F5A9B46E69 /* libretriever_ios.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 0F6D97C78FF75D5AF6FA1E55 /* libretriever_ios.a */; };
+		E87F4109A8A4F263B8207C45 /* CoreFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 91F964892A4A6BB24E6D9D76 /* CoreFoundation.framework */; };
+		EA19DD115D114C174C8C82A6 /* RetrieverTunnel.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 9CAAA69212B21924DB6B788E /* RetrieverTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		FE2B3334AFFF668D1F80EA36 /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1FF43EB034B6C90229CDE80 /* PacketTunnelProvider.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		65B37D4E20FA7B57FC3146F9 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A54CDF6555C54044A8D1EBD3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 8803F2191F2D9B0F8E12FAAE;
+			remoteInfo = RetrieverTunnel;
+		};
+		84C6FEEE6F7EC8D716942E54 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A54CDF6555C54044A8D1EBD3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B8E3395C98172B3866D6FDE8;
+			remoteInfo = RetrieverCore;
+		};
+		AE7A7E0DD1763BC9D3EEC086 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A54CDF6555C54044A8D1EBD3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B8E3395C98172B3866D6FDE8;
+			remoteInfo = RetrieverCore;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		81B01C01A6370CAA9F8742BF /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				EA19DD115D114C174C8C82A6 /* RetrieverTunnel.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0F6D97C78FF75D5AF6FA1E55 /* libretriever_ios.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libretriever_ios.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		158B30BD80DC61E7D0558F51 /* zh-Hans */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		1C69F6ABF355CA5BCA5B3D26 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		1C9163E8CA0FDBD66BC91C4B /* AppIcon.icon */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+		2B978EBE9B645030D02C40ED /* Retriever.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Retriever.h; sourceTree = "<group>"; };
+		5099BCB339C84BBBCC16CB23 /* VPN.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VPN.swift; sourceTree = "<group>"; };
+		52B15336B7D8C0A01B48C3EC /* LICENSE */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = LICENSE; path = ../LICENSE; sourceTree = "<group>"; };
+		5A1492407ECA8948BD7E6C92 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		74B3AADEB7D285F10C668CE7 /* RetrieverApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RetrieverApp.swift; sourceTree = "<group>"; };
+		7A850601FD0D662FC75C0F04 /* Retriever.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Retriever.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7DD3C2389774BC81726E509D /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		8757F18B95C2C51DE0D131A9 /* THIRD_PARTY_NOTICES */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = THIRD_PARTY_NOTICES; path = ../THIRD_PARTY_NOTICES; sourceTree = "<group>"; };
+		91F964892A4A6BB24E6D9D76 /* CoreFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreFoundation.framework; path = System/Library/Frameworks/CoreFoundation.framework; sourceTree = SDKROOT; };
+		9B01E2B9448E969BF03DD10E /* build-rust.sh */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.script.sh; path = "build-rust.sh"; sourceTree = "<group>"; };
+		9CAAA69212B21924DB6B788E /* RetrieverTunnel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RetrieverTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1D40340C15BC2F8098F2E7E /* ru */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		A2222695D53B194B541EE84C /* verify-signing.sh */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.script.sh; path = "verify-signing.sh"; sourceTree = "<group>"; };
+		A6203A24C8D6FBAF19FD5D02 /* NetworkExtension.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = NetworkExtension.framework; path = System/Library/Frameworks/NetworkExtension.framework; sourceTree = SDKROOT; };
+		AAC8F678A1D91C06DFCE8A41 /* Keychain.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		ACB400137C6B06BA9549A4F9 /* Retriever.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Retriever.xcconfig; sourceTree = "<group>"; };
+		BA0892AB57DE6E8C46EBC691 /* en */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		C52D7BD398B09F402164F077 /* Model.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Model.swift; sourceTree = "<group>"; };
+		D1FE8839B2C4650D7F732E86 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+		D5CCF52FA4E5751C1FF9854E /* Core.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Core.swift; sourceTree = "<group>"; };
+		E1ECD4A88A5CD9E9D7C9B3D6 /* Retriever.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Retriever.entitlements; sourceTree = "<group>"; };
+		E1FF43EB034B6C90229CDE80 /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
+		E5B4CB2B89210D8DE795C4EB /* Import.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Import.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		56635BA9F08F9DB612746211 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D7D0671DA547FDE921D68AA8 /* Foundation.framework in Frameworks */,
+				E439047B595153F5A9B46E69 /* libretriever_ios.a in Frameworks */,
+				148B7378A7920B916BD10D92 /* Security.framework in Frameworks */,
+				59D98E02529AA25F5644FBE2 /* CoreFoundation.framework in Frameworks */,
+				015DE1A37BB8EE127C5AD681 /* NetworkExtension.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D186238FDBF712589BA3C5C3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				59CFB10AFAF53FCFF52F3032 /* Foundation.framework in Frameworks */,
+				5206170600EC2BAD0686A287 /* libretriever_ios.a in Frameworks */,
+				9A3610260BFFD1B3858B01E3 /* Security.framework in Frameworks */,
+				E87F4109A8A4F263B8207C45 /* CoreFoundation.framework in Frameworks */,
+				377D5B97C478CE761ACF25BC /* NetworkExtension.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		108CE5D18CBD36FC03AC7950 = {
+			isa = PBXGroup;
+			children = (
+				456EE438D2BB370BDD0D6901 /* Products */,
+				850497CD4578C83CC1C3E375 /* Frameworks */,
+				ACB400137C6B06BA9549A4F9 /* Retriever.xcconfig */,
+				9B01E2B9448E969BF03DD10E /* build-rust.sh */,
+				A2222695D53B194B541EE84C /* verify-signing.sh */,
+				54588A60868151C142E729EA /* native */,
+				4118663CED0BFD829699BF7C /* Shared */,
+				916749051075D2A7CBF872D4 /* App */,
+				52B15336B7D8C0A01B48C3EC /* LICENSE */,
+				8757F18B95C2C51DE0D131A9 /* THIRD_PARTY_NOTICES */,
+				DF6C70A3519BA11D62C9B5B7 /* Tunnel */,
+			);
+			sourceTree = "<group>";
+		};
+		4118663CED0BFD829699BF7C /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				E1ECD4A88A5CD9E9D7C9B3D6 /* Retriever.entitlements */,
+				D5CCF52FA4E5751C1FF9854E /* Core.swift */,
+				AAC8F678A1D91C06DFCE8A41 /* Keychain.swift */,
+			);
+			name = Shared;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		456EE438D2BB370BDD0D6901 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7A850601FD0D662FC75C0F04 /* Retriever.app */,
+				9CAAA69212B21924DB6B788E /* RetrieverTunnel.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		54588A60868151C142E729EA /* native */ = {
+			isa = PBXGroup;
+			children = (
+				2B978EBE9B645030D02C40ED /* Retriever.h */,
+			);
+			name = native;
+			path = native;
+			sourceTree = "<group>";
+		};
+		850497CD4578C83CC1C3E375 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				CF6F615278F4EFE46E0E8CA9 /* iOS */,
+				0F6D97C78FF75D5AF6FA1E55 /* libretriever_ios.a */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		916749051075D2A7CBF872D4 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				5A1492407ECA8948BD7E6C92 /* Info.plist */,
+				74B3AADEB7D285F10C668CE7 /* RetrieverApp.swift */,
+				C52D7BD398B09F402164F077 /* Model.swift */,
+				E5B4CB2B89210D8DE795C4EB /* Import.swift */,
+				5099BCB339C84BBBCC16CB23 /* VPN.swift */,
+				1C9163E8CA0FDBD66BC91C4B /* AppIcon.icon */,
+				A7DDAAE5683F74D7068D6B16 /* InfoPlist.strings */,
+			);
+			name = App;
+			path = App;
+			sourceTree = "<group>";
+		};
+		CF6F615278F4EFE46E0E8CA9 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				D1FE8839B2C4650D7F732E86 /* Foundation.framework */,
+				1C69F6ABF355CA5BCA5B3D26 /* Security.framework */,
+				91F964892A4A6BB24E6D9D76 /* CoreFoundation.framework */,
+				A6203A24C8D6FBAF19FD5D02 /* NetworkExtension.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		DF6C70A3519BA11D62C9B5B7 /* Tunnel */ = {
+			isa = PBXGroup;
+			children = (
+				7DD3C2389774BC81726E509D /* Info.plist */,
+				E1FF43EB034B6C90229CDE80 /* PacketTunnelProvider.swift */,
+			);
+			name = Tunnel;
+			path = Tunnel;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		8803F2191F2D9B0F8E12FAAE /* RetrieverTunnel */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1EFFC4CDB0B69333FA620A5A /* Build configuration list for PBXNativeTarget "RetrieverTunnel" */;
+			buildPhases = (
+				EEB365857618CE47F77E0FC5 /* Sources */,
+				D186238FDBF712589BA3C5C3 /* Frameworks */,
+				E67B45A270325BA01C2F779E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				BE70E08956831BEC92083731 /* PBXTargetDependency */,
+			);
+			name = RetrieverTunnel;
+			productName = RetrieverTunnel;
+			productReference = 9CAAA69212B21924DB6B788E /* RetrieverTunnel.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		E9B83070D5C73276D3B79425 /* Retriever */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 787381E94D418F8FC54E1210 /* Build configuration list for PBXNativeTarget "Retriever" */;
+			buildPhases = (
+				9C62D2B920BF2B2617314773 /* Sources */,
+				56635BA9F08F9DB612746211 /* Frameworks */,
+				E5BAA0BA01443D899D4E59D8 /* Resources */,
+				81B01C01A6370CAA9F8742BF /* Embed App Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3B7F7338AB113650A676234E /* PBXTargetDependency */,
+				5C9A7B0DE093950C24D4EB40 /* PBXTargetDependency */,
+			);
+			name = Retriever;
+			productName = Retriever;
+			productReference = 7A850601FD0D662FC75C0F04 /* Retriever.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A54CDF6555C54044A8D1EBD3 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					8803F2191F2D9B0F8E12FAAE = {
+						ProvisioningStyle = Automatic;
+						SystemCapabilities = {
+							com.apple.Keychain = {
+								enabled = 1;
+							};
+							com.apple.NetworkExtensions = {
+								enabled = 1;
+							};
+						};
+					};
+					E9B83070D5C73276D3B79425 = {
+						ProvisioningStyle = Automatic;
+						SystemCapabilities = {
+							com.apple.Keychain = {
+								enabled = 1;
+							};
+							com.apple.NetworkExtensions = {
+								enabled = 1;
+							};
+						};
+					};
+				};
+			};
+			buildConfigurationList = 9B7F27F61A64384AF6077880 /* Build configuration list for PBXProject "Retriever" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ru,
+				"zh-Hans",
+			);
+			mainGroup = 108CE5D18CBD36FC03AC7950;
+			productRefGroup = 456EE438D2BB370BDD0D6901 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E9B83070D5C73276D3B79425 /* Retriever */,
+				8803F2191F2D9B0F8E12FAAE /* RetrieverTunnel */,
+				B8E3395C98172B3866D6FDE8 /* RetrieverCore */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E5BAA0BA01443D899D4E59D8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D83B2155DFDEAB7720998C54 /* AppIcon.icon in Resources */,
+				D5DD03B18B7022C49A0868ED /* InfoPlist.strings in Resources */,
+				1ACE01ADEBE3A96AF2169020 /* LICENSE in Resources */,
+				0940C64A9B36AA30B271AE5B /* THIRD_PARTY_NOTICES in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E67B45A270325BA01C2F779E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		BD83A690485B29B27AF3E543 /* Собрать retriever-ios */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Собрать retriever-ios";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/libretriever_ios.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "bash \"$SRCROOT/build-rust.sh\"";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		9C62D2B920BF2B2617314773 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7FCB3966C8D719D5FCBD94EC /* RetrieverApp.swift in Sources */,
+				ACCB8554F0B51AF1AB651E03 /* Model.swift in Sources */,
+				CA6EB04E3D617BB606F92262 /* Import.swift in Sources */,
+				043FFAD290BF611403ECDDDC /* VPN.swift in Sources */,
+				13B625A374F20B201F7DF799 /* Core.swift in Sources */,
+				2145C98933BFF9FE36C68C1A /* Keychain.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EEB365857618CE47F77E0FC5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FE2B3334AFFF668D1F80EA36 /* PacketTunnelProvider.swift in Sources */,
+				328788D4C99D584177B043F7 /* Core.swift in Sources */,
+				50482FE55FC54DFB504F20B4 /* Keychain.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		3B7F7338AB113650A676234E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = RetrieverCore;
+			target = B8E3395C98172B3866D6FDE8 /* RetrieverCore */;
+			targetProxy = 84C6FEEE6F7EC8D716942E54 /* PBXContainerItemProxy */;
+		};
+		5C9A7B0DE093950C24D4EB40 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = RetrieverTunnel;
+			target = 8803F2191F2D9B0F8E12FAAE /* RetrieverTunnel */;
+			targetProxy = 65B37D4E20FA7B57FC3146F9 /* PBXContainerItemProxy */;
+		};
+		BE70E08956831BEC92083731 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = RetrieverCore;
+			target = B8E3395C98172B3866D6FDE8 /* RetrieverCore */;
+			targetProxy = AE7A7E0DD1763BC9D3EEC086 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		A7DDAAE5683F74D7068D6B16 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				BA0892AB57DE6E8C46EBC691 /* en */,
+				A1D40340C15BC2F8098F2E7E /* ru */,
+				158B30BD80DC61E7D0558F51 /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		0B69C4285EDB34DE6D4EBDBF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		0CA5FF1A68CA16E2A8C35F45 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				INFOPLIST_FILE = Tunnel/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RETRIEVER_APP_ID).tunnel";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		1B89E73CF8831130FAE0B78A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = ACB400137C6B06BA9549A4F9 /* Retriever.xcconfig */;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		3BC4CBE4A2DE1AACBE1AA2A5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RETRIEVER_APP_ID)";
+			};
+			name = Debug;
+		};
+		65CD83211FB3EB9FD63D6D81 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		988D95F86BD7435D80F9E226 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = ACB400137C6B06BA9549A4F9 /* Retriever.xcconfig */;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		A37297B2AC6C3823090144AD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				INFOPLIST_FILE = Tunnel/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RETRIEVER_APP_ID).tunnel";
+				SKIP_INSTALL = YES;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		B481653F0DB2AF52E515068D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RETRIEVER_APP_ID)";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1EFFC4CDB0B69333FA620A5A /* Build configuration list for PBXNativeTarget "RetrieverTunnel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A37297B2AC6C3823090144AD /* Release */,
+				0CA5FF1A68CA16E2A8C35F45 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		77C243F9D1B784F987D22147 /* Build configuration list for PBXAggregateTarget "RetrieverCore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0B69C4285EDB34DE6D4EBDBF /* Release */,
+				65CD83211FB3EB9FD63D6D81 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		787381E94D418F8FC54E1210 /* Build configuration list for PBXNativeTarget "Retriever" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B481653F0DB2AF52E515068D /* Release */,
+				3BC4CBE4A2DE1AACBE1AA2A5 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		9B7F27F61A64384AF6077880 /* Build configuration list for PBXProject "Retriever" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1B89E73CF8831130FAE0B78A /* Debug */,
+				988D95F86BD7435D80F9E226 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A54CDF6555C54044A8D1EBD3 /* Project object */;
+}

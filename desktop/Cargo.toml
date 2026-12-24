@@ -1,0 +1,69 @@
+[package]
+name = "retriever-desktop"
+version = "1.0.1"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]
+retriever-core = { package = "retriever", path = ".." }
+anyhow = "1"
+async-trait = "0.1"
+png = "0.18"
+base64 = "0.23"
+clap = {version = "4", features = ["derive"]}
+fs2 = "0.4"
+gpui-kit = {version = "1.1", default-features = false, features = ["component","assets","x11","gpui-pre","tree-sitter-yaml"]}
+ipnet = "2"
+noyalib = "0.0.65"
+reqwest = {version = "0.13", default-features = false, features = ["rustls", "socks", "stream"]}
+rfd = "0.18"
+rqrr = {version = "0.11", default-features = false}
+ring = "0.17"
+semver = "1"
+serde = {version = "1", features = ["derive"]}
+serde_json = {version = "1", features = ["raw_value"]}
+roxmltree = "0.21"
+which = "8"
+toml_edit = "0.25"
+sha2 = "0.11"
+tempfile = "3"
+tokio = {version = "1", features = ["full"]}
+tracing = "0.1"
+tracing-subscriber = "0.3"
+tokio-util = "0.7"
+url = "2"
+zeroize = "1"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+raw-window-handle = "0.6"
+socket2 = { version = "0.6", features = ["all"] }
+tun-rs = { version = "2.8.21", default-features = false, features = ["async_tokio"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.101"
+windows-sys = {version = "0.101", features = ["Win32_UI_WindowsAndMessaging", "Win32_Security_Cryptography","Win32_System_Memory","Win32_Foundation", "Win32_Networking_WinInet","Win32_NetworkManagement_WiFi","Win32_UI_Shell","Win32_System_Com","Win32_Security_Authorization","Win32_Storage_FileSystem","Win32_Security","Win32_NetworkManagement_WindowsFilteringPlatform","Win32_NetworkManagement_IpHelper","Win32_NetworkManagement_Ndis","Win32_Networking_WinSock","Win32_System_Rpc","Win32_System_SystemInformation","Win32_System_Threading","Win32_Globalization"]}
+windows-service = "0.8"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tray-icon = {version = "0.29", default-features = false}
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+retriever-apple = { path = "apple" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = "0.3"
+x11rb = "0.13"
+secret-service = {version = "6",default-features=false,features=["crypto-rust","rt-tokio"]}
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = {version = "5.19", default-features = false, features = ["tokio"]}
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+
+[build-dependencies]
+embed-resource = "3"

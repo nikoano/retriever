@@ -1,0 +1,52 @@
+upstreams:
+  - name: de
+    type: ssh
+    host: ${SSH_HOST_DE}
+    username: ${SSH_USER}
+    privateKey: ${SSH_KEY}
+    knownHosts: ${SSH_KNOWN_HOSTS}
+  - name: fi
+    type: ssh
+    host: ${SSH_HOST_FI}
+    username: ${SSH_USER}
+    privateKey: ${SSH_KEY}
+    knownHosts: ${SSH_KNOWN_HOSTS}
+  - name: nl
+    type: ssh
+    host: ${SSH_HOST_NL}
+    username: ${SSH_USER}
+    privateKey: ${SSH_KEY}
+    knownHosts: ${SSH_KNOWN_HOSTS}
+  - name: us
+    type: ssh
+    host: ${SSH_HOST_US}
+    username: ${SSH_USER}
+    privateKey: ${SSH_KEY}
+    knownHosts: ${SSH_KNOWN_HOSTS}
+listeners:
+  - name: socks-de
+    type: socks5
+    listen: 127.0.0.1:1081
+    via: [de]
+  - name: socks-fi
+    type: socks5
+    listen: 127.0.0.1:1082
+    via: [fi]
+  - name: socks-nl
+    type: socks5
+    listen: 127.0.0.1:1083
+    via: [nl]
+  - name: socks-us
+    type: socks5
+    listen: 127.0.0.1:1084
+    via: [us]
+  - name: socks-auto
+    type: socks5
+    listen: 127.0.0.1:1085
+    via: [de, fi, nl, us]
+telegram:
+  token: ${TELEGRAM_TOKEN}
+  admins: ['${TELEGRAM_ADMIN_ID}']
+  via: [fi, de]
+dashboard:
+  listen: 127.0.0.1:9091

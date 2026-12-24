@@ -1,0 +1,22 @@
+management:
+  hub:
+    listen: 0.0.0.0:9200
+    tls:
+      mode: manual
+      cert: ${TLS_CERT}
+      key: ${TLS_KEY}
+    clients:
+      - name: desktop
+        token: ${DESKTOP_TOKEN}
+      - name: branch
+        token: ${BRANCH_TOKEN}
+dashboard:
+  listen: 127.0.0.1:9091
+  auth:
+    username: monitor
+    password: ${DASHBOARD_PASSWORD}
+telegram:
+  token: ${TELEGRAM_TOKEN}
+  admins: ['${TELEGRAM_ADMIN_ID}']
+  transport: direct
+  notifications: true

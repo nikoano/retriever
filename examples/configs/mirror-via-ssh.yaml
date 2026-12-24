@@ -1,0 +1,12 @@
+mirror:
+  listen: 127.0.0.1:8080
+  publicUrl: http://127.0.0.1:8080
+  auth:
+    password: ${MIRROR_PASSWORD}
+upstreams:
+  - type: ssh
+    host: ${SSH_HOST}
+    port: 22
+    username: ${SSH_USER}
+    privateKey: ${SSH_KEY}
+    knownHosts: ${SSH_KNOWN_HOSTS}

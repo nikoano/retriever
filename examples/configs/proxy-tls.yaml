@@ -1,0 +1,11 @@
+http:
+  listen: 0.0.0.0:8443
+  auth:
+    username: proxy
+    password: ${PROXY_PASSWORD}
+  tls:
+    mode: manual
+    cert: ${TLS_CERT}
+    key: ${TLS_KEY}
+upstreams:
+  - type: direct

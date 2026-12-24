@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Retriever Desktop
+Comment=Local proxies, SSH tunnels, DNS and artifact mirrors
+Comment[ru]=Локальные прокси, SSH-туннели, DNS и зеркала артефактов
+Comment[zh_CN]=本地代理、SSH 隧道、DNS 和软件包镜像
+Icon=retriever-desktop
+Exec=retriever-desktop
+Terminal=false
+Categories=Network;Utility;
+StartupNotify=true

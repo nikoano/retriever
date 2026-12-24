@@ -1,0 +1,17 @@
+listeners:
+  - name: apps
+    type: socks5
+    listen: 127.0.0.1:1080
+  - name: build
+    type: http
+    listen: 127.0.0.1:3128
+upstreams:
+  - name: local
+    type: direct
+management:
+  agent:
+    url: ${HUB_URL}
+    token: ${DESKTOP_TOKEN}
+    via: [local]
+    role: control
+    pollInterval: 15s

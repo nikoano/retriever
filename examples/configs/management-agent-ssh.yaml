@@ -1,0 +1,21 @@
+socks:
+  listen: 127.0.0.1:1080
+upstreams:
+  - name: relay
+    type: ssh
+    host: ${SSH_HOST}
+    username: ${SSH_USER}
+    privateKey: ${SSH_KEY}
+    knownHosts: ${SSH_KNOWN_HOSTS}
+    pool:
+      minConnections: 0
+      idleTimeout: 2m
+management:
+  agent:
+    url: ${HUB_URL}
+    token: ${BRANCH_TOKEN}
+    via: [relay]
+    interval: 1m
+    idleInterval: 10m
+    wakeSsh: false
+    allowControl: false

@@ -1,0 +1,14 @@
+http:
+  listen: 0.0.0.0:443
+  auth:
+    username: upstream
+    password: ${UPSTREAM_PASSWORD}
+  tls:
+    mode: auto
+    domain: ${PROXY_DOMAIN}
+    directory: ./acme
+    staging: false
+  site:
+    directory: ${SITE_DIRECTORY}
+upstreams:
+  - type: direct

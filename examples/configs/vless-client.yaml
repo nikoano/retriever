@@ -1,0 +1,6 @@
+socks:
+  listen: 127.0.0.1:1080
+upstreams:
+  - type: vless
+    address: ${UPSTREAM_ADDRESS}
+    uuid: ${VLESS_UUID}

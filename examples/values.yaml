@@ -1,0 +1,567 @@
+## Retriever · единый пример конфигурации
+##
+## Проверка и запуск из корня проекта
+##   retriever check -c examples/values.yaml
+##   retriever run -c examples/values.yaml
+##
+## Файл готов к запуску с двумя локальными прокси и прямым выходом.
+## Это обычный YAML для Retriever. Helm не требуется.
+##
+## 1. Скопируйте файл и оставьте только нужные разделы.
+## 2. Чтобы включить блок, уберите «# » в начале его строк, сохранив отступы.
+##    Строки с «##» поясняют настройки. Вложенные комментарии описывают альтернативы.
+## 3. Замените учебные адреса и задайте переменные окружения для выбранных блоков.
+##    Пароли, токены и ключи в Git не сохраняйте. Относительные пути вычисляются
+##    от рабочего каталога процесса. Повторите проверку перед запуском.
+##
+## Отдельные файлы YAML и их варианты для ENV собраны в configs/README.md.
+
+## Сколько ждать завершения открытых соединений при остановке. 0s отключает ожидание.
+shutdownTimeout: 30s
+
+## Разрешение имён для исходящих подключений. DNS-сервер для клиентов ниже в smartDns.
+## auto учитывает тип выхода и службы. Варианты doh и system задают один режим для всех.
+dns:
+  mode: auto
+## servers заменяет встроенный список DoH. additional добавляет адреса в начало.
+## exclude исключает IP или точный URL. Для URL нужен числовой публичный IP.
+#   servers: [1.1.1.1, 8.8.8.8]
+#   additional: [https://8.8.4.4/dns-query]
+#   exclude: [1.0.0.1]
+
+## Выходы. Ссылки на name используются в via. Список задаёт порядок попыток.
+## direct разрешает прямой доступ. Добавляйте его в via только там, где он нужен.
+upstreams:
+  - name: local
+    type: direct
+
+## Обычный OpenSSH или SSH-сервер Retriever. Включите перед примерами с via: [relay].
+#   - name: relay
+#     type: ssh
+#     host: ${SSH_HOST}
+#     port: 22
+#     username: ${SSH_USER}
+#     privateKey: ${SSH_KEY}
+#     # Вместо пути можно передать текст ключа.
+#     # privateKeyContent: ${SSH_CLIENT_KEY}
+#     # Для зашифрованного ключа добавьте парольную фразу.
+#     # privateKeyPassphrase: ${SSH_KEY_PASSPHRASE}
+#     # Для SSH-агента уберите обе формы ключа и парольную фразу.
+#     # agent: true
+#     knownHosts: ${SSH_KNOWN_HOSTS}
+#     # Вместо knownHosts выберите один способ проверки сервера.
+#     # knownHostsContent: ${SSH_KNOWN_HOSTS_CONTENT}
+#     # serverHostKey: ${SSH_SERVER_HOST_KEY}
+#     # Без этих трёх полей используется ~/.ssh/known_hosts.
+#     # Опциональный первый узел HTTPS CONNECT для доступа к своему серверу.
+#     # При наличии ip используем его без DNS, TLS проверяем по имени из address.
+#     httpsRelay:
+#       address: ${HTTPS_RELAY_ADDRESS}
+#       ip: ${HTTPS_RELAY_IP}
+#       auth:
+#         username: proxy
+#         password: ${HTTPS_RELAY_PASSWORD}
+#       # caFile: ${HTTPS_RELAY_CA}
+#     # Вместо httpsRelay можно использовать приёмник turnServer с protocol: tcp.
+#     # На VPS задайте target: 127.0.0.1:22. Для проверки ключа SSH нужен SSH_HOST.
+#     # turnRelay:
+#     #   address: ${TURN_ADDRESS}
+#     #   transport: udp
+#     #   auth:
+#     #     username: ${TURN_USERNAME}
+#     #     password: ${TURN_PASSWORD}
+#     #   peer: ${TURN_PEER}
+#     #   privateKeyContent: ${TURN_CLIENT_PRIVATE_KEY}
+#     #   publicKey: ${TURN_SERVER_PUBLIC_KEY}
+#     pool:
+#       minConnections: 0
+#       maxConnections: 16
+#       targetChannelsPerConnection: 8
+#       maxChannelsPerConnection: 128
+#       maxConcurrentHandshakes: 2
+#       maxQueue: 256
+#       idleTimeout: 5m
+#       timeout: 15s
+
+## Обратный туннель. Порт 18080 на SSH-сервере ведёт к порту 8080 на клиенте.
+## В этом режиме хотя бы одна SSH-сессия остаётся открытой.
+#     reverse:
+#       - listen: 127.0.0.1:18080
+#         target: 127.0.0.1:8080
+
+## Ещё один независимый сервер для отдельных портов или резервного маршрута.
+#   - name: backup
+#     type: ssh
+#     host: ${SSH_HOST_FI}
+#     username: ${SSH_USER}
+#     privateKeyContent: ${SSH_CLIENT_KEY}
+#     serverHostKey: ${SSH_SERVER_HOST_KEY}
+
+## Внешние прокси. Для выхода без авторизации уберите auth.
+## Адрес задаётся в формате хост:порт без схемы.
+#   - name: socks-out
+#     type: socks5
+#     address: 127.0.0.1:11080
+#     auth:
+#       username: upstream
+#       password: ${UPSTREAM_PASSWORD}
+#   - name: http-out
+#     type: http
+#     address: 127.0.0.1:13128
+#   - name: https-out
+#     type: https
+#     address: ${UPSTREAM_ADDRESS}
+#     auth:
+#       username: upstream
+#       password: ${UPSTREAM_PASSWORD}
+#     # Для собственного центра сертификации можно задать путь к PEM.
+#     # caFile: ${UPSTREAM_CA}
+
+## VLESS-клиент. Уберите flow, если на сервере выключен Vision.
+#   - name: vless-tls
+#     type: vless
+#     address: ${VLESS_TLS_ADDRESS}
+#     uuid: ${VLESS_UUID}
+#     serverName: ${VLESS_DOMAIN}
+#     flow: xtls-rprx-vision
+#     # caFile: ${UPSTREAM_CA}
+#   - name: vless-reality
+#     type: vless
+#     address: ${VLESS_REALITY_ADDRESS}
+#     uuid: ${VLESS_UUID}
+#     serverName: ${REALITY_SERVER_NAME}
+#     flow: xtls-rprx-vision
+#     reality:
+#       publicKey: ${REALITY_PUBLIC_KEY}
+#       shortId: '${REALITY_SHORT_ID}'
+
+## Локальные входы. Переключите via на [relay] или [relay, backup] для отправки через SSH.
+## Вне loopback настройте авторизацию и ограничьте доступ к портам на уровне сети.
+## SOCKS5 передаёт пароль без шифрования. В изолированной сети для анонимного
+## SOCKS5 вне loopback требуется явное auth: {enabled: false} без учётных данных.
+socks:
+  listen: 127.0.0.1:1080
+  via: [local]
+## UDP ASSOCIATE требует хотя бы одного выхода direct или socks5 без httpsRelay в via.
+#   udp: true
+#   auth:
+#     username: proxy
+#     password: ${PROXY_PASSWORD}
+
+http:
+  listen: 127.0.0.1:3128
+  via: [local]
+#   auth:
+#     username: proxy
+#     password: ${PROXY_PASSWORD}
+
+## Несколько входов одного типа. Для каждого нужны уникальные имя и адрес.
+## Простые секции socks и http выше можно использовать вместе с listeners.
+# listeners:
+## Один порт для HTTP с CONNECT и SOCKS5. Вне loopback для обоих нужен пароль.
+#   - name: mixed-local
+#     type: mixed
+#     listen: 127.0.0.1:7890
+#     via: [local]
+#   - name: socks-primary
+#     type: socks5
+#     listen: 127.0.0.1:1081
+#     via: [relay]
+#   - name: socks-backup
+#     type: socks5
+#     listen: 127.0.0.1:1082
+#     via: [backup]
+#   - name: socks-auto
+#     type: socks5
+#     listen: 127.0.0.1:1083
+#     via: [relay, backup]
+#     auth:
+#       username: proxy
+#       password: ${PROXY_PASSWORD}
+#   - name: http-auto
+#     type: http
+#     listen: 127.0.0.1:3129
+#     via: [socks-out, http-out, https-out]
+#   - name: proxy-site
+#     type: https
+#     listen: 127.0.0.1:9443
+#     via: [local]
+#     auth:
+#       username: proxy
+#       password: ${PROXY_PASSWORD}
+#     tls:
+#       mode: manual
+#       cert: ${TLS_CERT}
+#       key: ${TLS_KEY}
+#     site:
+#       theme: ceramics
+#       # Другие темы — aggregates, timber, native-plants, architectural-photo.
+#       # Вместо theme в Linux и macOS можно указать каталог с index.html.
+#       # directory: ${SITE_DIRECTORY}
+#   - name: database
+#     type: tunnel
+#     listen: 127.0.0.1:15432
+#     target: ${TUNNEL_TARGET}
+#     via: [relay]
+
+## Туннель через TURN. Выберите роль. У turnServer и turnUdp нет via.
+## Запустите retriever turn-keypair отдельно на клиенте и на VPS.
+## Свой закрытый ключ оставьте на месте, открытым обменяйтесь со вторым узлом.
+## Приёмник на VPS. Нужен доступ с TURN-сервера к UDP 56000.
+#   - name: receiver
+#     type: turnServer
+#     listen: 0.0.0.0:56000
+#     # Для SSH вместо udp задайте protocol: tcp и target: 127.0.0.1:22.
+#     # Для SOCKS5 с UDP ASSOCIATE — protocol: socks5 и адрес прокси в target.
+#     protocol: udp
+#     target: 127.0.0.1:51820
+#     privateKeyContent: ${TURN_SERVER_PRIVATE_KEY}
+#     publicKey: ${TURN_CLIENT_PUBLIC_KEY}
+## Клиент для protocol: udp. Укажите адрес TURN-сервера и внешний IP:порт приёмника на VPS.
+#   - name: local-udp
+#     type: turnUdp
+#     listen: 127.0.0.1:9000
+#     turnRelay:
+#       address: ${TURN_ADDRESS}
+#       # Для подключения без DNS при наличии имени в address.
+#       # ip: ${TURN_IP}
+#       # Соединение с TURN-сервером — udp, tcp или tls.
+#       transport: udp
+#       # Только при transport: tls для собственного центра сертификации.
+#       # caFile: ${TURN_CA}
+#       auth:
+#         username: ${TURN_USERNAME}
+#         password: ${TURN_PASSWORD}
+#       # Только для локальной проверки формата приглашения. Подключение недоступно.
+#       # Вместо address, ip, transport, caFile и auth задайте площадку и ссылку на встречу.
+#       # Для Телемоста выберите telemost и укажите ссылку этой площадки.
+#       # provider: vk
+#       # meetingLink: '${TURN_MEETING_LINK}'
+#       peer: ${TURN_PEER}
+#       privateKeyContent: ${TURN_CLIENT_PRIVATE_KEY}
+#       publicKey: ${TURN_SERVER_PUBLIC_KEY}
+
+## Краткая форма для прямых TCP-туннелей. Каждый порт доступен без авторизации.
+# tunnels:
+#   - listen: 127.0.0.1:16379
+#     target: 127.0.0.1:6379
+#     via: [relay]
+
+## SSH-сервер Retriever. Для обычного сервера OpenSSH эта секция не нужна.
+## Для обратного туннеля разрешите allowReverse. gatewayPorts дополнительно
+## разрешает клиенту запрашивать привязку к внешним интерфейсам.
+# server:
+#   listen: 127.0.0.1:2222
+#   username: relay
+#   hostKey: ${SSH_HOST_KEY}
+#   authorizedKeys: ${SSH_AUTHORIZED_KEYS}
+#   # Альтернативы соответствующим путям
+#   # hostKeyContent: ${SSH_HOST_KEY_CONTENT}
+#   # authorizedKeysContent: ${SSH_AUTHORIZED_KEYS_CONTENT}
+#   allowReverse: false
+#   gatewayPorts: false
+
+## VLESS-сервер. Для новой пары используйте retriever uuid.
+## Вариант TLS с автоматическим получением сертификата.
+## Для проверки ACME направьте внешний TCP 443 на этот вход отдельно от SmartDNS.
+## Для разных входов с автоматическим TLS нужны разные домены.
+# vless:
+#   listen: 127.0.0.1:10443
+#   via: [local]
+#   uuid: ${VLESS_UUID}
+#   flow: xtls-rprx-vision
+#   tls:
+#     mode: auto
+#     domain: ${VLESS_DOMAIN}
+#     directory: ./acme
+#     staging: false
+#   # Для REALITY замените tls на reality. Пара ключей — retriever reality-keypair.
+#   # reality:
+#   #   serverName: ${REALITY_SERVER_NAME}
+#   #   target: ${REALITY_TARGET}
+#   #   privateKey: ${REALITY_PRIVATE_KEY}
+#   #   shortId: '${REALITY_SHORT_ID}'
+
+## Зеркало. publicUrl задаёт внешний адрес без пути и завершающего слеша.
+## В примере для поддоменов нужен сертификат с основным именем и всеми host.
+## Без поддоменов используйте port и один сертификат на имя из publicUrl.
+## Для ACME без поддоменов можно заменить tls на
+##   tls: {mode: auto, domain: mirror.example.org, directory: ./acme}
+## Проверка ACME требует доступа к зеркалу по внешнему TCP 443.
+## Для общего зеркала в изолированной сети допустимо auth: {enabled: false}
+## при отсутствии источников с mode: service.
+# mirror:
+#   listen: 127.0.0.1:8443
+#   publicUrl: https://mirror.example.org:8443
+#   via: [local]
+#   auth:
+#     password: ${MIRROR_PASSWORD}
+#   tls:
+#     mode: manual
+#     cert: ${TLS_CERT}
+#     key: ${TLS_KEY}
+#   sources:
+#     # Короткая запись (argo и node) добавляет каталог на основной адрес зеркала.
+#     # Развёрнутая запись (team и releases) подключает выделенный источник.
+#     helm:
+#       argo: https://argoproj.github.io/argo-helm/
+#       team:
+#         url: https://charts.example.org/
+#         port: 5458
+#         auth: {mode: passthrough}
+#     fixed:
+#       node: https://nodejs.org/dist/
+#       releases:
+#         url: https://downloads.example.org/releases/
+#         port: 5459
+#         auth: {mode: passthrough}
+
+## Именованные источники. Для каждого задайте ровно одно поле host или port.
+## host задаёт полное имя на порту зеркала, port открывает отдельный порт на том же IP.
+## Не забудьте опубликовать эти порты при запуске в контейнере.
+##
+## anonymous — к источнику без учётных данных.
+## service — с ключом сервиса или парой username и password из конфигурации.
+## passthrough — с учётными данными клиента. Задайте их для адреса источника в Retriever.
+## Для публикации нужны passthrough, push: true и право записи во внешнем репозитории.
+## Операции DELETE через зеркало запрещены. По умолчанию push выключен.
+## Для service задайте клиенту пароль зеркала. Для passthrough используйте
+## токен или пароль самого репозитория. Секреты передавайте только через HTTPS.
+
+## Два варианта адресации OCI. Первый также подходит для Helm OCI.
+## docker login docker.mirror.example.org:8443 использует учётные данные Docker Hub.
+## docker login -u reader mirror.example.org:5443 использует пароль зеркала для чтения internal.
+#     oci:
+#       hub:
+#         url: https://registry-1.docker.io/
+#         host: docker.mirror.example.org
+#         tokenUrl: https://auth.docker.io/token
+#         auth:
+#           mode: passthrough
+#         push: true
+#       internal:
+#         url: https://registry.example.org/
+#         port: 5443
+#         auth:
+#           mode: service
+#           username: reader
+#           password: ${REGISTRY_PASSWORD}
+#         # Список должен охватывать все IP источника, включая сервер авторизации.
+#         # Непустой allowedIps в режиме auto использует системный DNS.
+#         # Для собственного центра сертификации задайте путь к PEM.
+#         allowedIps: [10.0.0.8/32]
+#         ca: ${REGISTRY_CA}
+
+## Для сборок и публикации выберите корень конкретного репозитория Maven.
+#     maven:
+#       releases:
+#         url: https://nexus.example.org/repository/releases/
+#         port: 5444
+#         auth: {mode: passthrough}
+#         push: true
+#     gradle:
+#       plugins:
+#         url: https://nexus.example.org/repository/plugins/
+#         port: 5445
+#         auth: {mode: passthrough}
+#         push: true
+#     npm:
+#       team:
+#         url: https://npm.example.org/
+#         host: npm.mirror.example.org
+#         auth:
+#           mode: service
+#           token: ${NPM_TOKEN}
+#       publish:
+#         url: https://npm.example.org/
+#         port: 5446
+#         auth: {mode: passthrough}
+#         push: true
+
+## Для PyPI укажите корень до /simple/. Для pip добавьте /simple/ к адресу зеркала.
+#     pypi:
+#       team:
+#         url: https://python.example.org/
+#         uploadUrl: https://python.example.org/legacy/
+#         port: 5447
+#         auth: {mode: passthrough}
+#         push: true
+#     cargo:
+#       team:
+#         url: https://cargo.example.org/
+#         port: 5448
+#         auth: {mode: passthrough}
+#         push: true
+#     nuget:
+#       team:
+#         url: https://nuget.example.org/
+#         port: 5449
+#         auth: {mode: passthrough}
+#         push: true
+#     gems:
+#       team:
+#         url: https://gems.example.org/
+#         port: 5450
+#         auth: {mode: passthrough}
+#         push: true
+
+## Примеры источников только для чтения.
+#     go:
+#       team:
+#         url: https://go.example.org/
+#         port: 5451
+#         auth: {mode: passthrough}
+#     composer:
+#       team:
+#         url: https://composer.example.org/
+#         port: 5452
+#         auth: {mode: passthrough}
+#     github:
+#       releases:
+#         url: https://github.com/
+#         port: 5453
+#         auth: {mode: passthrough}
+#     debian:
+#       stable:
+#         url: https://deb.debian.org/debian/
+#         port: 5454
+#         auth: {mode: anonymous}
+#     ubuntu:
+#       archive:
+#         url: https://archive.ubuntu.com/ubuntu/
+#         port: 5455
+#         auth: {mode: anonymous}
+#     alpine:
+#       stable:
+#         url: https://dl-cdn.alpinelinux.org/alpine/
+#         port: 5456
+#         auth: {mode: anonymous}
+#     rpm:
+#       fedora:
+#         url: https://dl.fedoraproject.org/pub/fedora/linux/
+#         port: 5457
+#         auth: {mode: anonymous}
+
+## Дисковый кеш зеркала. Можно задать только maxSize (LRU), только ttl или оба лимита.
+# cache:
+#   enabled: true
+#   directory: ./cache
+#   maxSize: 2GiB
+#   ttl: 7d
+
+## DNS для клиентов. Для обычного DNS без TLS оставьте только via и plain.
+## Для DoT и DoH без SNI-прокси уберите rules, sni и поля publicIp и publicIpv6.
+## Укажите свои клиентские сети в allow. Ограничения для DNS и SNI задаются отдельно.
+## Адрес SNI-прокси должен быть доступен клиентам на TCP 443.
+# smartDns:
+#   via: [local]
+#   domain: ${SMART_DNS_DOMAIN}
+#   publicIp: ${SMART_DNS_IP}
+#   # publicIpv6: '2001:db8::1'
+#   tls:
+#     mode: manual
+#     cert: ${SMART_DNS_CERT}
+#     key: ${SMART_DNS_KEY}
+#   dot:
+#     enabled: true
+#     listen: 0.0.0.0:853
+#   doh:
+#     enabled: true
+#     listen: 0.0.0.0:443
+#   plain:
+#     enabled: true
+#     listen: 127.0.0.1:53
+#     access:
+#       allow: [127.0.0.1]
+#   access:
+#     allow: [127.0.0.1, 192.0.2.0/24]
+#     deny: [192.0.2.15]
+#   sni:
+#     listen: 0.0.0.0:443
+#     access:
+#       allow: [192.0.2.0/24]
+#       deny: [192.0.2.15]
+#   rules:
+#     default: direct
+#     directory: ./smartdns
+#     refreshInterval: 6h
+#     proxy:
+#       profiles: [development, messengers]
+#       domains: [example.net]
+#       # files: [./domains.txt]
+#       # sources: [https://lists.example.org/domains.txt]
+#     direct:
+#       domains: [direct.example.net]
+#       cidrs: [198.51.100.0/24]
+#       # countries: [RU, BY]
+#     # Для countries нужна GeoIP. Для своей базы CSV или CSV.gz укажите file или url.
+#     geoIp:
+#       refreshInterval: 24h
+#       # file: ./countries.csv.gz
+#       # url: https://lists.example.org/countries.csv.gz
+
+## Prometheus на /metrics и панель только для чтения на /stats и /stats.json.
+## Для внешнего доступа добавьте TLS и ограничьте доступ к портам.
+# metrics:
+#   listen: 127.0.0.1:9090
+#   auth:
+#     username: prometheus
+#     password: ${METRICS_PASSWORD}
+# dashboard:
+#   listen: 127.0.0.1:9091
+#   auth:
+#     username: monitor
+#     password: ${DASHBOARD_PASSWORD}
+#   refreshInterval: 5s
+#   history: 24h
+
+## Мониторинг нескольких экземпляров через один Hub. Обе роли опциональны.
+## Включите только hub на центральном сервере или только agent на клиенте.
+## Можно совмещать их, если этот экземпляр сам отчитывается другому Hub.
+# management:
+#   hub:
+#     listen: 0.0.0.0:9200
+#     tls:
+#       mode: manual
+#       cert: ${TLS_CERT}
+#       key: ${TLS_KEY}
+#     clients:
+#       - name: desktop
+#         token: ${DESKTOP_TOKEN}
+#       - name: branch
+#         token: ${BRANCH_TOKEN}
+#   agent:
+#     url: ${HUB_URL}
+#     # Уникальный токен, зарегистрированный на вышестоящем Hub.
+#     token: ${AGENT_TOKEN}
+#     via: [relay]
+#     interval: 1m
+#     idleInterval: 10m
+#     wakeSsh: false
+#     # По умолчанию monitor. Дополнительные роли — diagnostics, control и admin.
+#     # Менять роль следует только на клиенте. Параметр allowControl можно опустить.
+#     role: monitor
+#     pollInterval: 15s
+#     rollbackTimeout: 5m
+#     # Только для admin. Укажите полный набор служб и выходов пробного профиля.
+#     # Входы management и telegram берутся из действующей конфигурации.
+#     # Сохраните выход, указанный выше в via. Для примера ниже задайте via: [local].
+#     # profiles:
+#     #   with-http:
+#     #     upstreams: [{name: local, type: direct}]
+#     #     http: {name: build, listen: '127.0.0.1:3128'}
+#     # Для внутреннего центра сертификации можно задать свой PEM.
+#     # caFile: /etc/retriever/hub-ca.pem
+
+## Один Telegram-бот управляет всеми входами процесса. Администраторы имеют доступ
+## к полному YAML и секретам. Для прямого подключения задайте transport: direct без via.
+# telegram:
+#   token: ${TELEGRAM_TOKEN}
+#   admins: ['${TELEGRAM_ADMIN_ID}']
+#   instanceName: ${INSTANCE_NAME}
+#   serverIp: ${SERVER_IP}
+#   transport: upstreams
+#   via: [relay, backup]
+#   notifications: true
+#   doctorUrl: https://registry-1.docker.io/v2/
+#   rollbackTimeout: 5m

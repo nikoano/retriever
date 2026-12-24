@@ -1,0 +1,13 @@
+listeners:
+  - name: local-udp
+    type: turnUdp
+    listen: 127.0.0.1:9000
+    turnRelay:
+      address: ${TURN_ADDRESS}
+      transport: udp
+      auth:
+        username: ${TURN_USERNAME}
+        password: ${TURN_PASSWORD}
+      peer: ${TURN_PEER}
+      privateKeyContent: ${TURN_CLIENT_PRIVATE_KEY}
+      publicKey: ${TURN_SERVER_PUBLIC_KEY}

@@ -1,0 +1,15 @@
+smartDns:
+  domain: ${SMART_DNS_DOMAIN}
+  publicIp: ${SMART_DNS_IP}
+  tls:
+    mode: auto
+    directory: ./acme
+  dot:
+    listen: 0.0.0.0:853
+  sni:
+    listen: 0.0.0.0:443
+  rules:
+    proxy:
+      profiles: [openai, youtube]
+upstreams:
+  - type: direct

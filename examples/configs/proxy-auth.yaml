@@ -1,0 +1,12 @@
+socks:
+  listen: 127.0.0.1:1080
+  auth:
+    username: proxy
+    password: ${PROXY_PASSWORD}
+http:
+  listen: 127.0.0.1:3128
+  auth:
+    username: proxy
+    password: ${PROXY_PASSWORD}
+upstreams:
+  - type: direct

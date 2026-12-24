@@ -1,0 +1,8 @@
+listeners:
+  - name: receiver
+    type: turnServer
+    listen: 0.0.0.0:56000
+    protocol: udp
+    target: 127.0.0.1:51820
+    privateKeyContent: ${TURN_SERVER_PRIVATE_KEY}
+    publicKey: ${TURN_CLIENT_PUBLIC_KEY}

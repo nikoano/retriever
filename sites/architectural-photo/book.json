@@ -1,0 +1,301 @@
+{
+	"brand": "Oblique",
+	"icon": "<path d=\"M0 0h40v40H0z\" fill=\"#eb5633\"/><path d=\"M7 7h26L7 33Z\" fill=\"#19191a\"/><path d=\"M33 33H10L33 10Z\" fill=\"#fffdf8\"/>",
+	"subject": [
+		"Architectural photography",
+		"Архитектурная фотография",
+		"建筑摄影"
+	],
+	"title": [
+		"Courtyard studies",
+		"Этюды во дворе",
+		"庭院习作"
+	],
+	"lead": [
+		"Four ways to frame one courtyard. Follow the line of a wall from the first hard shadow to the shade beneath an olive tree.",
+		"Четыре способа снять один двор. Следим за линией стены от первой резкой тени до полумрака под оливой.",
+		"同一座庭院的四种取景方式。沿墙面从一道锐利的阴影走向橄榄树下的暗部。"
+	],
+	"alt": [
+		"Sunlit concrete courtyard with stairs and an olive tree",
+		"Бетонные стены, лестница и олива во дворе на солнце",
+		"阳光下的混凝土庭院、台阶和橄榄树"
+	],
+	"collection": [
+		"Frame studies",
+		"Кадры",
+		"构图研究"
+	],
+	"intro": [
+		"Each diagram reduces a photograph to three planes. The times refer to one day in the courtyard. Follow the sequence to see which lines survive the changing light.",
+		"Каждая схема сводит кадр к трём плоскостям. Время указано для одного съёмочного дня. Проследите, какие линии сохраняются при смене света.",
+		"每幅示意图把画面简化为三个平面。标注的时间来自同一个拍摄日。按顺序看，找出光线变化时依然存在的线条。"
+	],
+	"items": [
+		{
+			"slug": "joint",
+			"title": [
+				"The joint",
+				"Стык стен",
+				"墙面接缝"
+			],
+			"tag": [
+				"08.10 · 35 mm",
+				"08.10 · 35 мм",
+				"08.10 · 35 毫米"
+			],
+			"lead": [
+				"A narrow strip of light divides two concrete planes.",
+				"Узкая полоска света разделяет две бетонные плоскости.",
+				"一道窄光把两片混凝土墙分开。"
+			],
+			"notes": [
+				"Moving a step to the left places the joint at the centre of the frame. The darker wall now reads as a single vertical slab.",
+				"Шаг влево выводит стык в центр кадра. Затемнённая стена теперь выглядит как единая вертикальная плита.",
+				"向左挪一步，接缝落在画面中央。暗面的墙看起来像一块竖直的整板。"
+			],
+			"trial": [
+				"Make one exposure with a centred seam and a second with the seam just touching the frame edge.",
+				"Снимите стык сначала по центру, затем у самой границы кадра.",
+				"先让接缝居中拍一张，再让它紧贴画面边缘。"
+			],
+			"art": "<circle fill=\"#fc623b\" cx=\"228\" cy=\"54\" r=\"30\"/><path d=\"M33 20h254v170H33Z\" fill=\"#bbb5ae\"/><path d=\"M156 20v170h131V20Z\" fill=\"#f3efe3\"/><path d=\"M156 20l64 57v113h-64Z\" fill=\"#45403c\"/>"
+		},
+		{
+			"slug": "canopy",
+			"title": [
+				"Under the canopy",
+				"Под навесом",
+				"檐下"
+			],
+			"tag": [
+				"10.40 · 24 mm",
+				"10.40 · 24 мм",
+				"10.40 · 24 毫米"
+			],
+			"lead": [
+				"A wedge of sky gives the roof its sharp silhouette.",
+				"Клин неба очерчивает острый силуэт крыши.",
+				"楔形天空勾出屋顶锐利的轮廓。"
+			],
+			"notes": [
+				"From below the overhang, the edge of the roof and the line of a column nearly meet. A gap of sky keeps the two shapes distinct.",
+				"Если смотреть из-под навеса, край крыши почти сходится с линией колонны. Просвет между ними помогает различить обе формы.",
+				"从挑檐下看，屋顶边缘与柱线几乎相交。一小片天空让两个形状依然分明。"
+			],
+			"trial": [
+				"Change the camera height by a handspan while keeping the lens pointed in the same direction.",
+				"Поднимите камеру на ширину ладони, сохраняя направление объектива.",
+				"镜头方向不变，把相机抬高一掌。"
+			],
+			"art": "<circle fill=\"#fc623b\" cx=\"92\" cy=\"54\" r=\"30\"/><path d=\"M35 177 160 21l125 156Z\" fill=\"#bbb5ae\"/><path d=\"M160 21 132 177h153Z\" fill=\"#f3efe3\"/><path d=\"M160 21 184 177h50Z\" fill=\"#45403c\"/>"
+		},
+		{
+			"slug": "threshold",
+			"title": [
+				"Passage",
+				"Проход",
+				"通道"
+			],
+			"tag": [
+				"13.20 · 50 mm",
+				"13.20 · 50 мм",
+				"13.20 · 50 毫米"
+			],
+			"lead": [
+				"The far garden becomes a rectangle of light in the corridor.",
+				"Дальний сад превращается в прямоугольник света в коридоре.",
+				"远处的花园在走廊尽头变成一块亮色矩形。"
+			],
+			"notes": [
+				"With a longer lens, the opening fills a larger part of the picture. The stone floor leads the eye towards the small patch of foliage.",
+				"С более длиннофокусным объективом проём занимает больше места в кадре. Каменный пол ведёт взгляд к небольшому пятну зелени.",
+				"换上较长焦距后，洞口占据更多画面。石地面把视线引向一小片绿叶。"
+			],
+			"trial": [
+				"Check the four edges of the opening. Leave just enough dark wall on each side to keep the inner frame intact.",
+				"Проверьте четыре края проёма. Оставьте с каждой стороны полосу тёмной стены, чтобы рамка сохранилась целиком.",
+				"检查洞口的四条边，每边保留一条暗墙，让内框完整。"
+			],
+			"art": "<circle fill=\"#fc623b\" cx=\"198\" cy=\"54\" r=\"30\"/><path d=\"M35 34h250v142H35Z\" fill=\"#bbb5ae\"/><path d=\"M35 34h250v23L35 155Z\" fill=\"#f3efe3\"/><path d=\"M115 57h96v119h-96Z\" fill=\"#45403c\"/>"
+		},
+		{
+			"slug": "stair",
+			"title": [
+				"Steps",
+				"Ступени",
+				"台阶"
+			],
+			"tag": [
+				"16.55 · 35 mm",
+				"16.55 · 35 мм",
+				"16.55 · 35 毫米"
+			],
+			"lead": [
+				"A diagonal shadow crosses a steady rhythm of risers.",
+				"Косая тень пересекает ровный ритм подступенков.",
+				"斜影穿过一道道规则的台阶立面。"
+			],
+			"notes": [
+				"The steps barely changed in the afternoon. The shadow travelled far enough to connect the bottom corner of the frame with the landing.",
+				"В течение дня ступени почти не менялись. Тень успела пройти от нижнего угла кадра до лестничной площадки.",
+				"午后台阶几乎没变，影子却移过足够的距离，把画面下角和楼梯平台连在了一起。"
+			],
+			"trial": [
+				"Return ten minutes later. Place both frames together and trace the edge that moved.",
+				"Вернитесь через десять минут. Положите кадры рядом и обведите сместившуюся границу.",
+				"十分钟后回到原处。并排放好两张照片，描出移动的边界。"
+			],
+			"art": "<circle fill=\"#fc623b\" cx=\"70\" cy=\"54\" r=\"30\"/><path d=\"M30 185h260V60H30Z\" fill=\"#bbb5ae\"/><path d=\"M40 185V130H90V104H140V78H190V52H240V26H270V185Z\" fill=\"#f3efe3\"/><path d=\"M95 185 265 109v76Z\" fill=\"#45403c\"/>"
+		}
+	],
+	"journal": [
+		"Field practice",
+		"Практика съёмки",
+		"现场练习"
+	],
+	"articles": [
+		{
+			"slug": "scouting",
+			"title": [
+				"A return visit",
+				"Второй визит",
+				"重访现场"
+			],
+			"lead": [
+				"Make a small record that lets you find the same frame tomorrow.",
+				"Что записать, чтобы завтра повторить тот же кадр.",
+				"留下几条记录，明天就能找回相同的构图。"
+			],
+			"steps": [
+				[
+					[
+						"Position",
+						"Положение",
+						"位置"
+					],
+					[
+						"Choose a fixed point on the ground, such as a paving joint. Measure the distance from that point to the tripod centre.",
+						"Выберите на земле ориентир, например шов мощения. Замерьте расстояние от него до центра штатива.",
+						"选一个固定的地面标记，例如铺装接缝，测量它到三脚架中心的距离。"
+					]
+				],
+				[
+					[
+						"Height",
+						"Высота",
+						"高度"
+					],
+					[
+						"Measure from the ground to the centre of the lens. Note the focal length beside the height.",
+						"Замерьте высоту от земли до центра объектива. Рядом запишите фокусное расстояние.",
+						"量出地面到镜头中心的高度，在旁边记下焦距。"
+					]
+				],
+				[
+					[
+						"Edges",
+						"Границы",
+						"边缘"
+					],
+					[
+						"Save a small preview and mark one detail on each edge. Use those four marks when returning to the site.",
+						"Сохраните миниатюру и отметьте по детали у каждого края. Сверьтесь с этими четырьмя отметками на месте.",
+						"保存缩略图，在每条边上标一个细节。重访时用这四处标记校准。"
+					]
+				]
+			]
+		},
+		{
+			"slug": "sequence",
+			"title": [
+				"Editing a sequence",
+				"Отбор серии",
+				"编辑组照"
+			],
+			"lead": [
+				"Build a short story from three photographs of one place.",
+				"Как собрать короткую историю из трёх фотографий одного места.",
+				"用同一地点的三张照片讲一个短故事。"
+			],
+			"steps": [
+				[
+					[
+						"Context",
+						"Окружение",
+						"环境"
+					],
+					[
+						"Begin with the widest view that still shows a clear subject. Look for an entrance or a path into the scene.",
+						"Начните с самого общего плана, на котором хорошо виден главный объект. Поищите вход или тропинку, ведущую в кадр.",
+						"从主体仍然清楚的广角画面开始，寻找入口或通往场景的小径。"
+					]
+				],
+				[
+					[
+						"Transition",
+						"Переход",
+						"过渡"
+					],
+					[
+						"Pick a closer frame that repeats a line from the opening view. A wall, handrail or shadow can carry the eye forward.",
+						"Выберите более крупный план, повторяющий линию из первого кадра. Взгляд может вести стена, перила или тень.",
+						"选择一张更近的照片，重复首张中的一条线。墙面、扶手或阴影都能引导视线。"
+					]
+				],
+				[
+					[
+						"Detail",
+						"Деталь",
+						"细部"
+					],
+					[
+						"End with a trace of use. A worn threshold or the polished edge of a handle gives the last frame a human scale.",
+						"Завершите серию следом использования. Стёртый порог или отполированная ручка зададут последнему кадру человеческий масштаб.",
+						"最后拍下使用痕迹。磨损的门槛或发亮的把手能让结尾回到人的尺度。"
+					]
+				]
+			]
+		}
+	],
+	"tool": {
+		"title": [
+			"Print width",
+			"Ширина отпечатка",
+			"印刷宽度"
+		],
+		"lead": [
+			"Divide the cropped width in pixels by pixels per inch and multiply by 2.54 for centimetres.",
+			"Делим ширину кадра после обрезки в пикселях на плотность пикселей на дюйм и умножаем на 2,54.",
+			"将裁切后的像素宽度除以每英寸像素数，再乘以 2.54 换算为厘米。"
+		],
+		"inputs": [
+			[
+				[
+					"Cropped width, px",
+					"Ширина кадра, пикс.",
+					"裁切宽度，像素"
+				],
+				6000.0
+			],
+			[
+				[
+					"Pixels per inch",
+					"Пикселей на дюйм",
+					"每英寸像素数"
+				],
+				300.0
+			]
+		],
+		"result": [
+			"Print width, cm",
+			"Ширина отпечатка, см",
+			"印刷宽度，厘米"
+		],
+		"example": [
+			"At 300 pixels per inch, 6000 pixels give 20 inches or 50.8 cm.",
+			"При плотности 300 пикселей на дюйм ширина 6000 пикселей даст 20 дюймов или 50,8 см.",
+			"每英寸 300 像素时，6000 像素可印 20 英寸，即 50.8 厘米。"
+		]
+	}
+}

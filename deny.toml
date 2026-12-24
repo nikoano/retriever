@@ -1,0 +1,27 @@
+[licenses]
+allow = [
+    "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-3-Clause", "CDLA-Permissive-2.0", "ISC", "MIT", "MIT-0", "Unicode-3.0", "Zlib"
+]
+
+exceptions = [
+    { crate = "arrayref@0.3.9", allow = ["BSD-2-Clause"] },
+    { crate = "cbindgen@0.28.0", allow = ["MPL-2.0"] },
+    { crate = "cssparser@0.36.0", allow = ["MPL-2.0"] },
+    { crate = "cssparser-macros@0.6.1", allow = ["MPL-2.0"] },
+    { crate = "dtoa-short@0.3.5", allow = ["MPL-2.0"] },
+    { crate = "dwrote@0.11.5", allow = ["MPL-2.0"] },
+    { crate = "enum-iterator@2.3.0", allow = ["0BSD"] },
+    { crate = "enum-iterator-derive@1.5.0", allow = ["0BSD"] },
+    { crate = "ksni@0.3.9", allow = ["Unlicense"] },
+    { crate = "notify@9.0.1", allow = ["CC0-1.0"] },
+    { crate = "option-ext@0.2.0", allow = ["MPL-2.0"] },
+    { crate = "selectors@0.37.0", allow = ["MPL-2.0"] },
+    { crate = "tiny-keccak@2.0.2", allow = ["CC0-1.0"] },
+    { crate = "xxhash-rust@0.8.21", allow = ["BSL-1.0"] },
+]
+
+# У beam-core лицензия находится в корне исходного репозитория.
+[[licenses.clarify]]
+crate = "beam-core@1.0.2"
+expression = "MIT"
+license-files = [{ path = "../../LICENSE", hash = 0x54dde94a }]

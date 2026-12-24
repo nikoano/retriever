@@ -1,0 +1,27 @@
+name: Документация Retriever
+
+on:
+  push:
+    branches: [main, master]
+    paths: &sources
+      - '**/*.md'
+      - 'tests/docs.py'
+      - '.github/workflows/docs.yml'
+  pull_request:
+    paths: *sources
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    name: Проверить документацию
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-markdown-it
+          /usr/bin/python3 -B tests/docs.py

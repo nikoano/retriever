@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "Scan a QR code to import a connection.";
+"NSLocalNetworkUsageDescription" = "Connect to the server you selected if it is on your local network.";

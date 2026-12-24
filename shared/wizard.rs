@@ -1,0 +1,1058 @@
+use anyhow::{Context, Result, bail, ensure};
+use retriever_core::{engine, fields as spec};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, net::SocketAddr, path::Path};
+
+pub struct Preset {
+	pub id: &'static str,
+	pub title: &'static str,
+	pub description: &'static str,
+}
+
+pub struct Field {
+	pub id: &'static str,
+	pub label: &'static str,
+	pub default: String,
+	pub placeholder: &'static str,
+	pub secret: bool,
+	pub choices: &'static [&'static str],
+}
+
+type Labels = [&'static str; 3];
+type Values = BTreeMap<String, String>;
+
+fn text(language: &str, labels: Labels) -> &'static str {
+	match language {
+		"en" => labels[1],
+		"zh-CN" => labels[2],
+		_ => labels[0],
+	}
+}
+
+pub fn presets(language: &str) -> Vec<Preset> {
+	let preset = |id, title, description| Preset {
+		id,
+		title: text(language, title),
+		description: text(language, description),
+	};
+	vec![
+		preset(
+			"ssh",
+			["Прокси через SSH", "Proxy over SSH", "SSH 代理"],
+			[
+				"SOCKS5 и HTTP через обычный OpenSSH",
+				"Use OpenSSH for SOCKS5 and HTTP",
+				"通过 OpenSSH 使用 SOCKS5 和 HTTP",
+			],
+		),
+		preset(
+			"proxy",
+			["Внешний прокси", "External proxy", "外部代理"],
+			[
+				"Выход через SOCKS5, HTTP, HTTPS или VLESS",
+				"Connect through SOCKS5, HTTP, HTTPS or VLESS",
+				"通过 SOCKS5、HTTP、HTTPS 或 VLESS 连接",
+			],
+		),
+		preset(
+			"local",
+			["Локальный прокси", "Local proxy", "本地代理"],
+			[
+				"SOCKS5, HTTP или оба протокола на одном порту",
+				"SOCKS5, HTTP or both on one port",
+				"SOCKS5、HTTP 或双协议共用同一端口",
+			],
+		),
+		preset(
+			"mirror",
+			["Зеркало артефактов", "Artifact mirror", "制品镜像"],
+			[
+				"Образы контейнеров и пакеты с локальным кешем по выбору",
+				"Container images and packages with optional caching",
+				"容器镜像和软件包，支持可选缓存",
+			],
+		),
+		preset(
+			"dns",
+			["Локальный DNS", "Local DNS", "本地 DNS"],
+			[
+				"Обычные DNS-ответы по TCP и UDP",
+				"Serve DNS answers over TCP and UDP",
+				"通过 TCP 和 UDP 提供 DNS 解析",
+			],
+		),
+		preset(
+			"smartDns",
+			["SmartDNS"; 3],
+			[
+				"DNS и SNI-прокси для выбранных доменов",
+				"DNS and SNI proxy for selected domains",
+				"为指定域名提供 DNS 和 SNI 代理",
+			],
+		),
+		preset(
+			"tunnel",
+			["Туннель TCP", "TCP tunnel", "TCP 隧道"],
+			[
+				"Перенаправление локального порта к сервису",
+				"Forward a local port to a service",
+				"将本地端口转发到目标服务",
+			],
+		),
+		preset(
+			"reverse",
+			["Обратный туннель", "Reverse tunnel", "反向隧道"],
+			[
+				"Доступ к локальному сервису с SSH-сервера",
+				"Access a local service from an SSH server",
+				"从 SSH 服务器访问本地服务",
+			],
+		),
+		preset(
+			"server",
+			["Сервер SSH", "SSH server", "SSH 服务器"],
+			[
+				"Приём подключений с авторизацией по ключу",
+				"Accept incoming SSH connections with authorized keys",
+				"接受基于密钥的 SSH 连接",
+			],
+		),
+		preset(
+			"telegram",
+			["Бот Telegram", "Telegram bot", "Telegram 机器人"],
+			[
+				"Управление выбранным профилем из личного чата",
+				"Manage a profile from a private chat",
+				"通过私聊管理配置",
+			],
+		),
+	]
+}
+
+impl Field {
+	fn choices(mut self, items: &'static [&'static str]) -> Self {
+		self.choices = items;
+		self
+	}
+}
+
+pub fn fields(id: &str, lang: &str) -> Vec<Field> {
+	let opt = text(lang, ["Необязательно", "Optional", "可选"]);
+	let f = |id, labels, value: &str, placeholder| Field {
+		id,
+		label: text(lang, labels),
+		default: value.to_owned(),
+		placeholder,
+		secret: spec::secret(&[id]),
+		choices: &[],
+	};
+	let listener = |default| {
+		f(
+			"listen",
+			["Адрес и порт", "Listen address", "监听地址"],
+			default,
+			"127.0.0.1:1080",
+		)
+	};
+	let name = |default| {
+		f(
+			"name",
+			["Имя", "Name", "名称"],
+			default,
+			"a-z A-Z 0-9 . - _",
+		)
+	};
+	let via = || {
+		f(
+			"via",
+			["Выходы", "Upstreams", "出口"],
+			"",
+			text(
+				lang,
+				[
+					"Имя выхода, список через запятую или direct",
+					"Upstream name, comma-separated list or direct",
+					"出口名称、逗号分隔的列表或 direct",
+				],
+			),
+		)
+	};
+	let user = || {
+		f(
+			"username",
+			["Пользователь", "Username", "用户名"],
+			"",
+			"user",
+		)
+	};
+	let password = || f("password", ["Пароль", "Password", "密码"], "", opt);
+	let mut fields = Vec::new();
+	match id {
+		"ssh" | "reverse" => {
+			if id == "reverse" {
+				fields.push(
+					f(
+						"reuse",
+						["SSH-выход", "SSH upstream", "SSH 出口"],
+						"new",
+						"",
+					)
+					.choices(&["new", "existing"]),
+				);
+			}
+			fields.extend([
+				name("ssh"),
+				f(
+					"host",
+					["Хост SSH", "SSH host", "SSH 主机"],
+					"",
+					"ssh.example.org",
+				),
+				f("port", ["Порт", "Port", "端口"], "22", "22"),
+				user(),
+				f("keyMode", ["Вход", "Sign in with", "登录方式"], "file", "")
+					.choices(&["file", "agent"]),
+				f(
+					"privateKey",
+					["Закрытый ключ", "Private key", "私钥"],
+					"",
+					"id_ed25519",
+				),
+				f(
+					"privateKeyPassphrase",
+					["Пароль ключа", "Passphrase", "密钥密码"],
+					"",
+					opt,
+				),
+				f(
+					"knownHosts",
+					["Доверенные хосты", "Known hosts", "已知主机"],
+					"",
+					"~/.ssh/known_hosts",
+				),
+				f(
+					"serverHostKey",
+					["Или ключ хоста", "Or server host key", "或服务器主机密钥"],
+					"",
+					"ssh-ed25519 …",
+				),
+			]);
+			if id == "ssh" {
+				fields.extend([
+					f("socks", ["SOCKS5"; 3], "127.0.0.1:1080", opt),
+					f("http", ["HTTP"; 3], "127.0.0.1:3128", opt),
+				]);
+			} else {
+				fields.extend([
+					f(
+						"listen",
+						["На сервере", "On the server", "服务器端监听地址"],
+						"127.0.0.1:18080",
+						"host:port",
+					),
+					f(
+						"target",
+						["Локальный сервис", "Local service", "本地服务"],
+						"127.0.0.1:8080",
+						"host:port",
+					),
+				]);
+			}
+		}
+		"proxy" => fields.extend([
+			name("remote"),
+			f(
+				"protocol",
+				["Тип выхода", "Upstream type", "出口类型"],
+				"socks5",
+				"",
+			)
+			.choices(spec::proxy_protocols()),
+			f(
+				"address",
+				["Адрес прокси", "Proxy address", "代理地址"],
+				"",
+				"proxy.example.org:1080",
+			),
+			user(),
+			password(),
+			f("uuid", ["UUID"; 3], "", "UUID"),
+			f("serverName", ["TLS SNI"; 3], "", "proxy.example.org"),
+			f(
+				"caFile",
+				["Сертификат CA", "CA certificate", "CA 证书"],
+				"",
+				opt,
+			),
+			f(
+				"input",
+				["Локальный порт", "Local listener", "本地入口"],
+				"socks5",
+				"",
+			)
+			.choices(spec::local_protocols()),
+			listener("127.0.0.1:1080"),
+		]),
+		"local" => fields.extend([
+			name("local"),
+			f("input", ["Протокол", "Protocol", "协议"], "socks5", "")
+				.choices(spec::local_protocols()),
+			listener("127.0.0.1:1080"),
+			via(),
+			user(),
+			password(),
+		]),
+		"mirror" => fields.extend([
+			name("mirror"),
+			listener("127.0.0.1:8080"),
+			via(),
+			f(
+				"publicUrl",
+				["URL для клиентов", "Public URL", "访问地址"],
+				"",
+				"http://127.0.0.1:8080",
+			),
+			f(
+				"password",
+				["Пароль зеркала", "Mirror password", "镜像密码"],
+				"",
+				text(lang, ["Обязательный", "Required", "必填"]),
+			),
+			f(
+				"maxSize",
+				["Лимит кеша", "Cache size limit", "缓存上限"],
+				"",
+				text(
+					lang,
+					[
+						"Пусто — без кеша, например 2GiB",
+						"Empty disables caching, e.g. 2GiB",
+						"留空不缓存，例如 2GiB",
+					],
+				),
+			),
+		]),
+		"dns" | "smartDns" => {
+			fields.extend([
+				name("dns"),
+				listener("127.0.0.1:53"),
+				via(),
+				f(
+					"allow",
+					["Разрешённые сети", "Allowed networks", "允许的网络"],
+					"",
+					"127.0.0.1, 192.168.1.0/24",
+				),
+			]);
+			if id == "smartDns" {
+				fields.extend([
+					f(
+						"sni",
+						["Вход SNI", "SNI listener", "SNI 入口"],
+						"127.0.0.1:443",
+						"127.0.0.1:443",
+					),
+					f(
+						"publicIp",
+						["IP для клиентов", "Address for clients", "客户端访问地址"],
+						"127.0.0.1",
+						"127.0.0.1",
+					),
+					f(
+						"profiles",
+						["Профили доменов", "Domain profiles", "域名组"],
+						"",
+						"github, docker",
+					),
+					f(
+						"domains",
+						["Домены", "Domains", "域名"],
+						"",
+						"example.org, example.com",
+					),
+				]);
+			}
+		}
+		"tunnel" => fields.extend([
+			name("tunnel"),
+			listener("127.0.0.1:15432"),
+			f(
+				"target",
+				["Назначение", "Target", "目标地址"],
+				"",
+				"db.example.org:5432",
+			),
+			via(),
+		]),
+		"server" => fields.extend([
+			name("server"),
+			listener("127.0.0.1:2222"),
+			user(),
+			f(
+				"hostKey",
+				["Закрытый ключ хоста", "Host private key", "主机私钥"],
+				"",
+				"ssh_host_ed25519_key",
+			),
+			f(
+				"authorizedKeys",
+				["Разрешённые ключи", "Authorized keys", "授权密钥"],
+				"",
+				"authorized_keys",
+			),
+		]),
+		"telegram" => fields.extend([
+			f(
+				"token",
+				["Токен бота", "Bot token", "机器人令牌"],
+				"",
+				"12345:…",
+			),
+			f(
+				"admins",
+				["ID администраторов", "Admin IDs", "管理员 ID"],
+				"",
+				"12345, 67890",
+			),
+			f(
+				"instance",
+				["Имя компьютера", "Instance name", "实例名称"],
+				"",
+				opt,
+			),
+			via(),
+		]),
+		_ => (),
+	}
+	fields
+}
+
+pub fn visible(field: &str, value: impl Fn(&str) -> String) -> bool {
+	match field {
+		"name" | "listen" | "target" | "reuse" => true,
+		_ if value("reuse") == "existing" => false,
+		"privateKey" | "privateKeyPassphrase" => {
+			spec::upstream_field("ssh", field, value("keyMode") == "agent")
+		}
+		"username" | "password" if value("protocol").is_empty() => true,
+		"username" | "password" | "uuid" | "serverName" | "caFile" => {
+			spec::upstream_field(&value("protocol"), field, false)
+		}
+		_ => true,
+	}
+}
+
+fn value<'a>(map: &'a Values, key: &str) -> &'a str {
+	map.get(key).map(|s| s.trim()).unwrap_or_default()
+}
+
+fn required<'a>(map: &'a Values, key: &str) -> Result<&'a str> {
+	let v = value(map, key);
+	ensure!(!v.is_empty(), "Не заполнено поле {key}");
+	Ok(v)
+}
+
+fn list(s: &str) -> Vec<&str> {
+	s.split(',')
+		.map(str::trim)
+		.filter(|x| !x.is_empty())
+		.collect()
+}
+
+fn append(root: &mut Value, key: &str, entry: Value) -> Result<()> {
+	if root.get(key).is_none() {
+		root[key] = json!([]);
+	}
+	root[key]
+		.as_array_mut()
+		.context("Ожидается список")?
+		.push(entry);
+	Ok(())
+}
+
+// Для сопоставления нужны раскрытые имена, а в новом via сохраняются ссылки на переменные.
+fn yaml_names(root: &Value, names: &[String]) -> Vec<String> {
+	names
+		.iter()
+		.enumerate()
+		.map(|(i, name)| {
+			root["upstreams"][i]["name"]
+				.as_str()
+				.unwrap_or(name)
+				.to_owned()
+		})
+		.collect()
+}
+
+// При добавлении выхода прежнее неявное via не должно расширяться.
+fn add_upstream(root: &mut Value, names: &[String], entry: Value) -> Result<()> {
+	if !names.is_empty() {
+		let names = yaml_names(root, names);
+		let pin = |v: &mut Value| {
+			if v.is_object() && v.get("via").is_none() {
+				v["via"] = json!(names)
+			}
+		};
+		for key in ["socks", "http", "vless", "mirror", "smartDns"] {
+			if let Some(v) = root.get_mut(key) {
+				pin(v)
+			}
+		}
+		for key in ["listeners", "tunnels"] {
+			if let Some(items) = root.get_mut(key).and_then(Value::as_array_mut) {
+				for item in items {
+					if item["type"] != "ssh" {
+						pin(item)
+					}
+				}
+			}
+		}
+		if let Some(bot) = root.get_mut("telegram")
+			&& bot["transport"] != "direct"
+		{
+			pin(bot);
+		}
+	}
+	append(root, "upstreams", entry)
+}
+
+fn routes(root: &mut Value, names: &[String], via: &str) -> Result<Vec<String>> {
+	let selection = list(via);
+	if selection.is_empty() {
+		match names {
+			[] => (),
+			[_] => return Ok(yaml_names(root, names)),
+			_ => bail!(
+				"Выберите выход из списка {}",
+				yaml_names(root, names).join(", ")
+			),
+		}
+	}
+	if (selection.is_empty() || selection.contains(&"direct"))
+		&& !names.iter().any(|name| name == "direct")
+	{
+		add_upstream(root, names, json!({"name":"direct","type":"direct"}))?;
+	}
+	Ok(if selection.is_empty() {
+		vec!["direct".into()]
+	} else {
+		selection.into_iter().map(String::from).collect()
+	})
+}
+
+fn login(item: &mut Value, values: &Values) -> Result<()> {
+	if !value(values, "username").is_empty() || !value(values, "password").is_empty() {
+		required(values, "password")?;
+		item["auth"] =
+			json!({"username":required(values,"username")?,"password":values["password"]});
+	}
+	Ok(())
+}
+
+fn ssh(values: &Values, name: &str) -> Result<Value> {
+	let get = |k| value(values, k);
+	let port = required(values, "port")?
+		.parse::<u16>()
+		.context("Проверьте порт SSH")?;
+	let mut item = json!({"name":name,"type":"ssh","host":required(values,"host")?,
+		"username":required(values,"username")?,"port":port});
+	if get("keyMode") == "agent" {
+		item["agent"] = json!(true);
+	} else {
+		item["privateKey"] = json!(required(values, "privateKey")?);
+		if let Some(pass) = values.get("privateKeyPassphrase").filter(|s| !s.is_empty()) {
+			item["privateKeyPassphrase"] = json!(pass);
+		}
+	}
+	ensure!(
+		get("knownHosts").is_empty() || get("serverHostKey").is_empty(),
+		"Укажите known_hosts или ключ хоста"
+	);
+	for key in ["knownHosts", "serverHostKey"] {
+		if !get(key).is_empty() {
+			item[key] = json!(get(key));
+		}
+	}
+	Ok(item)
+}
+
+fn reverse(root: &mut Value, names: &[String], values: &Values, name: &str) -> Result<()> {
+	let rule = json!({"listen":required(values,"listen")?,"target":required(values,"target")?});
+	if value(values, "reuse") == "existing" {
+		let index = names
+			.iter()
+			.position(|v| v == name)
+			.context("Не найден SSH-выход с таким именем")?;
+		let existing = &mut root["upstreams"][index];
+		ensure!(existing["type"] == "ssh", "Выход {name} не использует SSH");
+		append(existing, "reverse", rule)
+	} else {
+		let mut item = ssh(values, name)?;
+		append(&mut item, "reverse", rule)?;
+		add_upstream(root, names, item)
+	}
+}
+
+fn add_bot(root: &mut Value, names: &[String], v: &Values) -> Result<()> {
+	ensure!(
+		!names.is_empty() || root.get("server").is_some() || root.get("listeners").is_some(),
+		"Сначала настройте вход или туннель"
+	);
+	ensure!(
+		root.get("telegram").is_none(),
+		"В этом профиле уже есть бот"
+	);
+	let admins = list(required(v, "admins")?)
+		.into_iter()
+		.map(str::parse::<i64>)
+		.collect::<std::result::Result<Vec<_>, _>>()
+		.context("Проверьте ID администраторов")?;
+	let mut bot = json!({"token":required(v,"token")?, "admins":admins});
+	if !value(v, "instance").is_empty() {
+		bot["instanceName"] = json!(value(v, "instance"));
+	}
+	match value(v, "via") {
+		"direct" => bot["transport"] = json!("direct"),
+		"" if names.is_empty() => bot["transport"] = json!("direct"),
+		via => bot["via"] = json!(routes(root, names, via)?),
+	}
+	root["telegram"] = bot;
+	Ok(())
+}
+
+fn plain_dns(v: &Values, name: &str, via: &[String], smart: bool) -> Result<Value> {
+	let mut item =
+		json!({"name":name,"type":"smartDns","plain":{"listen":required(v,"listen")?},"via":via});
+	let allow = list(value(v, "allow"));
+	if !allow.is_empty() {
+		item["access"] = json!({"allow":allow});
+	}
+	if smart {
+		let profiles = list(value(v, "profiles"));
+		let domains = list(value(v, "domains"));
+		ensure!(
+			!profiles.is_empty() || !domains.is_empty(),
+			"Укажите домены или готовые профили"
+		);
+		let sni = required(v, "sni")?
+			.parse::<SocketAddr>()
+			.context("Проверьте адрес SNI")?;
+		ensure!(
+			sni.ip().to_canonical().is_loopback() || !allow.is_empty(),
+			"Для сетевого SNI укажите разрешённые сети"
+		);
+		item["sni"] = json!({"listen":sni});
+		if !allow.is_empty() {
+			item["sni"]["access"] = json!({"allow":allow});
+		}
+		item["publicIp"] = json!(required(v, "publicIp")?);
+		item["rules"] = json!({"proxy":{"profiles":profiles,"domains":domains}});
+	}
+	Ok(item)
+}
+
+fn configure(root: &mut Value, id: &str, v: &Values, names: &[String]) -> Result<()> {
+	let get = |k| value(v, k);
+	let req = |k| required(v, k);
+	if id == "telegram" {
+		return add_bot(root, names, v);
+	}
+	let name = req("name")?;
+	if id == "reverse" {
+		return reverse(root, names, v, name);
+	}
+	if id == "ssh" {
+		add_upstream(root, names, ssh(v, name)?)?;
+		ensure!(
+			!get("socks").is_empty() || !get("http").is_empty(),
+			"Нужен хотя бы один локальный порт"
+		);
+		for (key, kind) in [("socks", "socks5"), ("http", "http")] {
+			if !get(key).is_empty() {
+				append(
+					root,
+					"listeners",
+					json!({"name":format!("{name}-{key}"),"type":kind,"listen":get(key),"via":[name]}),
+				)?;
+			}
+		}
+		return Ok(());
+	}
+	let addr = req("listen")?;
+	let mut item = json!({"name":name,"listen":addr});
+	if id == "server" {
+		item["type"] = json!("ssh");
+		for k in ["username", "hostKey", "authorizedKeys"] {
+			item[k] = json!(req(k)?);
+		}
+	} else if id == "proxy" {
+		let protocol = req("protocol")?;
+		let mut upstream = json!({"name":name,"type":protocol,"address":req("address")?});
+		if protocol == "vless" {
+			upstream["uuid"] = json!(req("uuid")?);
+			if !get("serverName").is_empty() {
+				upstream["serverName"] = json!(get("serverName"));
+			}
+		} else {
+			login(&mut upstream, v)?;
+		}
+		if spec::upstream_field(protocol, "caFile", false) && !get("caFile").is_empty() {
+			upstream["caFile"] = json!(get("caFile"));
+		}
+		add_upstream(root, names, upstream)?;
+		item["type"] = json!(req("input")?);
+		item["via"] = json!([name]);
+	} else {
+		let via = routes(root, names, get("via"))?;
+		item["via"] = json!(via);
+		match id {
+			"local" => {
+				item["type"] = json!(req("input")?);
+				login(&mut item, v)?;
+			}
+			"tunnel" => {
+				item["type"] = json!("tunnel");
+				item["target"] = json!(req("target")?);
+			}
+			"dns" | "smartDns" => item = plain_dns(v, name, &via, id == "smartDns")?,
+			"mirror" => {
+				required(v, "password")?;
+				item["type"] = json!("mirror");
+				item["auth"] = json!({"password":v["password"]});
+				item["publicUrl"] = json!(if get("publicUrl").is_empty() {
+					format!("http://{addr}")
+				} else {
+					get("publicUrl").trim_end_matches('/').to_owned()
+				});
+				if !get("maxSize").is_empty() {
+					ensure!(
+						root.get("cache").is_none(),
+						"Настройки кеша уже заданы в YAML"
+					);
+					root["cache"] = json!({"enabled":true,"maxSize":get("maxSize")});
+				}
+			}
+			_ => bail!("Неизвестный сценарий"),
+		}
+	}
+	append(root, "listeners", item)
+}
+
+pub fn build(id: &str, values: &Values, existing: &str) -> Result<String> {
+	let (mut root, names) = if existing.trim().is_empty() {
+		(json!({}), Vec::new())
+	} else {
+		let layout = engine::describe(&engine::document(existing)?)?;
+		// В YAML сохраняем исходные ссылки на переменные окружения, а не значения секретов.
+		let doc = noyalib::from_str::<Value>(existing)
+			.map_err(|_| anyhow::anyhow!("Проверьте YAML в редакторе"))?;
+		ensure!(doc.is_object(), "Ожидается конфигурация YAML");
+		(
+			doc,
+			layout.exits.into_iter().map(|(name, _)| name).collect(),
+		)
+	};
+	configure(&mut root, id, values, &names)?;
+	let yaml = noyalib::to_string(&root)?;
+	engine::describe(&engine::document(&yaml)?)?;
+	Ok(yaml)
+}
+
+pub fn external(yaml: &str) -> Result<Vec<String>> {
+	let doc = engine::document(yaml)?;
+	let layout = engine::describe(&doc)?;
+	let mut exposed = Vec::new();
+	let mut add = |addr: &str| {
+		if let Ok(socket) = addr.parse::<SocketAddr>()
+			&& !socket.ip().to_canonical().is_loopback()
+		{
+			exposed.push(addr.to_owned());
+		}
+	};
+	for entry in layout.entries {
+		for port in entry.listen.split(", ") {
+			add(port)
+		}
+	}
+	Ok(exposed)
+}
+
+pub fn import(alias: &str) -> Result<Values> {
+	use std::io::Read;
+	let home = std::env::home_dir().context("Укажите домашний каталог")?;
+	let mut file = String::new();
+	std::fs::File::open(home.join(".ssh/config"))
+		.context("Не удалось открыть ~/.ssh/config")?
+		.take(1024 * 1024 + 1)
+		.read_to_string(&mut file)?;
+	ensure!(file.len() <= 1024 * 1024, "Файл ~/.ssh/config больше 1 MiB");
+	ssh_host(&home, &file, alias.trim())
+}
+
+fn ssh_value(raw: &str) -> Option<&str> {
+	let (value, rest) = match raw.chars().next()? {
+		quote @ ('"' | '\'') => raw[1..].split_once(quote)?,
+		'#' => return None,
+		_ => raw.split_at(raw.find(char::is_whitespace).unwrap_or(raw.len())),
+	};
+	(rest.is_empty() || rest.starts_with(char::is_whitespace) && rest.trim_start().starts_with('#'))
+		.then_some(value)
+}
+
+// Шаблон может исключить явно указанный псевдоним, но сам по себе не выбирает секцию Host.
+fn ssh_excluded(pattern: &str, alias: &str) -> bool {
+	let (mut pattern, mut name) = (pattern.as_bytes(), alias.as_bytes());
+	let mut star = None;
+	while let [ch, tail @ ..] = name {
+		match pattern {
+			[b'*', rest @ ..] => {
+				pattern = rest;
+				star = Some((rest, name));
+			}
+			[b, rest @ ..] if *b == b'?' || b.eq_ignore_ascii_case(ch) => {
+				pattern = rest;
+				name = tail;
+			}
+			_ => {
+				let Some((rest, [_, next @ ..])) = star else {
+					return false;
+				};
+				pattern = rest;
+				name = next;
+				star = Some((rest, next));
+			}
+		}
+	}
+	pattern.iter().all(|b| *b == b'*')
+}
+
+// Импортируем только явно названный Host. Match, Include и команды не выполняем.
+fn ssh_host(home: &Path, text: &str, alias: &str) -> Result<Values> {
+	ensure!(!alias.is_empty(), "Введите имя Host из ~/.ssh/config");
+	let mut values = Values::new();
+	let mut selected = false;
+	let mut found = false;
+	for line in text.lines() {
+		let row = line.trim();
+		let Some((key, value)) = row.split_once(|c: char| c == '=' || c.is_whitespace()) else {
+			continue;
+		};
+		let key = key.to_ascii_lowercase();
+		let value = value.trim_start_matches([' ', '\t', '=']);
+		if key == "host" {
+			let mut names = value
+				.split_whitespace()
+				.take_while(|name| !name.starts_with('#'))
+				.map(|name| name.trim_matches(['"', '\'']));
+			selected = names
+				.clone()
+				.any(|name| !name.contains(['*', '?', '!']) && name.eq_ignore_ascii_case(alias))
+				&& !names.any(|name| {
+					name.strip_prefix('!')
+						.is_some_and(|pattern| ssh_excluded(pattern, alias))
+				});
+			found |= selected;
+			continue;
+		}
+		if key == "match" {
+			selected = false;
+		}
+		if !selected {
+			continue;
+		}
+		let field = match key.as_str() {
+			"hostname" => "host",
+			"port" => "port",
+			"user" => "username",
+			"identityfile" => "privateKey",
+			_ => continue,
+		};
+		let value = ssh_value(value)
+			.filter(|v| !v.is_empty() && !v.contains(['$', '%', '`', '"']))
+			.with_context(|| format!("Параметр {key} нужно указать вручную"))?;
+		let item = if field == "privateKey" {
+			if let Some(suffix) = value.strip_prefix("~/") {
+				home.join(suffix).display().to_string()
+			} else {
+				ensure!(
+					Path::new(value).is_absolute(),
+					"Укажите абсолютный путь к ключу вручную"
+				);
+				value.to_owned()
+			}
+		} else {
+			value.to_owned()
+		};
+		values.entry(field.into()).or_insert(item);
+	}
+	ensure!(found, "Такой Host отсутствует в ~/.ssh/config");
+	values.entry("host".into()).or_insert(alias.into());
+	values.entry("port".into()).or_insert("22".into());
+	Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn draft(id: &str, changes: &[(&str, &str)], existing: &str) -> Result<String> {
+		let mut values: Values = fields(id, "ru")
+			.into_iter()
+			.map(|f| (f.id.to_string(), f.default))
+			.collect();
+		for (k, v) in changes {
+			values.insert(k.to_string(), v.to_string());
+		}
+		build(id, &values, existing)
+	}
+
+	#[test]
+	fn create_and_extend_profile_without_rerouting() -> Result<()> {
+		let a = draft("local", &[], "")?;
+		let b = draft(
+			"proxy",
+			&[
+				("address", "proxy.example.org:8080"),
+				("listen", "127.0.0.1:1085"),
+			],
+			&a,
+		)?;
+		let c = draft(
+			"mirror",
+			&[
+				("password", "$secret: !quoted"),
+				("via", "remote"),
+				("maxSize", "64MiB"),
+			],
+			&b,
+		)?;
+		let layout = engine::describe(&engine::document(&c)?)?;
+		assert_eq!(layout.entries.len(), 3);
+		assert_eq!(layout.entries[0].via, ["direct"]);
+		assert_eq!(layout.entries[1].via, ["remote"]);
+		assert_eq!(layout.entries[2].via, ["remote"]);
+		assert!(external(&c)?.is_empty());
+		assert!(draft("mirror", &[("password", "another"), ("via", "direct")], &c).is_err());
+		Ok(())
+	}
+
+	#[test]
+	fn defaults_cannot_expose_anonymous_proxy_or_dns() -> Result<()> {
+		for id in ["local", "dns"] {
+			assert!(draft(id, &[("listen", "0.0.0.0:1080")], "").is_err());
+		}
+		let lan = draft(
+			"local",
+			&[
+				("listen", "0.0.0.0:1080"),
+				("username", "reader"),
+				("password", "abc"),
+			],
+			"",
+		)?;
+		assert_eq!(external(&lan)?, ["0.0.0.0:1080"]);
+		let smart = draft("smartDns", &[("profiles", "github, docker")], "")?;
+		assert!(external(&smart)?.is_empty());
+		Ok(())
+	}
+
+	#[test]
+	fn ssh_exit_supports_reuse_and_reverse() -> Result<()> {
+		let ssh = draft(
+			"ssh",
+			&[
+				("host", "example.org"),
+				("username", "user"),
+				("keyMode", "agent"),
+			],
+			"",
+		)?;
+		let new = draft(
+			"reverse",
+			&[("reuse", "existing"), ("listen", "0.0.0.0:12345")],
+			&ssh,
+		)?;
+		let root: Value = noyalib::from_str(&new)?;
+		assert_eq!(root["upstreams"][0]["agent"], true);
+		assert_eq!(root["listeners"].as_array().unwrap().len(), 2);
+		assert_eq!(external(&new)?, ["0.0.0.0:12345"]);
+		Ok(())
+	}
+
+	#[test]
+	fn implicit_routes_keep_unexpanded_upstream_names() -> Result<()> {
+		let names = ["expanded-name".to_owned()];
+		let mut root = json!({
+			"upstreams": [{"name": "${EXIT_NAME}", "type": "direct"}],
+			"socks": {"listen": "127.0.0.1:1080"}
+		});
+		assert_eq!(routes(&mut root, &names, "")?, ["${EXIT_NAME}"]);
+		add_upstream(&mut root, &names, json!({"name":"next", "type":"direct"}))?;
+		assert_eq!(root["socks"]["via"], json!(["${EXIT_NAME}"]));
+		Ok(())
+	}
+
+	#[test]
+	fn new_upstreams_preserve_short_form_and_bot_routes() -> Result<()> {
+		let cfg = "socks: {listen: '127.0.0.1:1081'}\nupstreams: [{type: direct}]\ntelegram: {token: '123:fixture',admins: [42]}";
+		let result = draft("proxy", &[("address", "example.org:8080")], cfg)?;
+		let root: Value = noyalib::from_str(&result)?;
+		assert_eq!(root["socks"]["via"], json!(["1"]));
+		assert_eq!(root["telegram"]["via"], json!(["1"]));
+		Ok(())
+	}
+
+	#[test]
+	fn ssh_import_preserves_hashes_in_identity_paths() -> Result<()> {
+		let home = Path::new("/test");
+		for (path, expected) in [
+			(r#""~/.ssh/a # b""#, ".ssh/a # b"),
+			("~/.ssh/a#b", ".ssh/a#b"),
+		] {
+			let text = format!("Host demo\n  IdentityFile {path} # comment\n");
+			let values = ssh_host(home, &text, "demo")?;
+			assert_eq!(Path::new(&values["privateKey"]), home.join(expected));
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn ssh_import_skips_an_explicitly_excluded_alias() -> Result<()> {
+		let home = Path::new("/test");
+		for (pattern, excluded) in [
+			("demo", true),
+			("de*", true),
+			("d?mo", true),
+			("*m?", true),
+			("*", true),
+			("other", false),
+			("d*oX", false),
+			("demo?", false),
+		] {
+			let text = format!(
+				"Host demo !{pattern}\n HostName 127.0.0.2\nHost demo\n HostName 127.0.0.1\n"
+			);
+			let expected = if excluded { "127.0.0.1" } else { "127.0.0.2" };
+			assert_eq!(
+				ssh_host(home, &text, "demo")?["host"],
+				expected,
+				"{pattern}"
+			);
+		}
+		assert!(ssh_host(home, "Host de*\n HostName 127.0.0.1", "demo").is_err());
+		Ok(())
+	}
+
+	#[test]
+	fn ssh_host_does_not_evaluate_include_or_match() -> Result<()> {
+		let text = "Host *\n  User other\nInclude bad\nHost de alias\n  HostName = host.example\n  User me\n  Port 2222\n  IdentityFile \"~/.ssh/a b\"\n  ProxyCommand bad\nMatch exec bad\n  Port 3333\n";
+		let home = Path::new("/test");
+		let values = ssh_host(home, text, "de")?;
+		assert_eq!(values["host"], "host.example");
+		assert_eq!(values["username"], "me");
+		assert_eq!(values["port"], "2222");
+		assert_eq!(Path::new(&values["privateKey"]), home.join(".ssh/a b"));
+		assert!(ssh_host(home, text, "unknown").is_err());
+		Ok(())
+	}
+}

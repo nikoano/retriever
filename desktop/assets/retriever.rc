@@ -1,0 +1,28 @@
+#define STRINGIFY_VERSION(s) #s
+#define AS_STRING(s) STRINGIFY_VERSION(s)
+
+1 ICON "assets/retriever.ico"
+LANGUAGE 0x09, 0x01
+1 VERSIONINFO
+FILEVERSION RETRIEVER_MAJOR,RETRIEVER_MINOR,RETRIEVER_PATCH,0
+PRODUCTVERSION RETRIEVER_MAJOR,RETRIEVER_MINOR,RETRIEVER_PATCH,0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904B0"
+		BEGIN
+			VALUE "FileDescription", "Retriever Desktop"
+			VALUE "FileVersion", AS_STRING(RETRIEVER_VERSION)
+			VALUE "InternalName", "retriever-desktop"
+			VALUE "OriginalFilename", "retriever.exe"
+			VALUE "ProductName", "Retriever Desktop"
+			VALUE "ProductVersion", AS_STRING(RETRIEVER_VERSION)
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x0409, 1200
+	END
+END

@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "使用相机扫描二维码以导入连接。";
+"NSLocalNetworkUsageDescription" = "如果你选择的服务器位于局域网中，Retriever 需要访问局域网才能连接到该服务器。";

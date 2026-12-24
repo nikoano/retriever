@@ -1,0 +1,8 @@
+listeners:
+  - name: receiver
+    type: turnServer
+    listen: 0.0.0.0:56000
+    protocol: tcp
+    target: 127.0.0.1:22
+    privateKeyContent: ${TURN_SERVER_PRIVATE_KEY}
+    publicKey: ${TURN_CLIENT_PUBLIC_KEY}
