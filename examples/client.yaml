@@ -1,0 +1,21 @@
+socks:
+  listen: 127.0.0.1:1080
+http:
+  listen: 127.0.0.1:3128
+mirror:
+  listen: 127.0.0.1:8080
+  publicUrl: http://127.0.0.1:8080
+  auth:
+    password: ${MIRROR_PASSWORD}
+upstreams:
+  - type: ssh
+    host: ${SSH_HOST}
+    port: 2222
+    username: ${SSH_USER}
+    privateKey: ${SSH_KEY}
+    knownHosts: ${SSH_KNOWN_HOSTS}
+    pool:
+      minConnections: 0
+      maxConnections: 16
+      targetChannelsPerConnection: 8
+      idleTimeout: 5m

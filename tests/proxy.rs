@@ -1,0 +1,217 @@
+use std::{io::Write, net::SocketAddr, time::Duration};
+
+use anyhow::{Context, Result, bail};
+use tokio::{
+	io::{AsyncReadExt, AsyncWriteExt},
+	net::{TcpListener, TcpStream},
+	process::{Child, Command},
+	time::{sleep, timeout},
+};
+
+const AUTH: &str = "{username: alice, password: test}";
+const BASIC: &str = "Proxy-Authorization: Basic YWxpY2U6dGVzdA==\r\n";
+const LIMIT: Duration = Duration::from_secs(10);
+
+async fn listen() -> Result<TcpListener> {
+	Ok(TcpListener::bind("127.0.0.1:0").await?)
+}
+
+// Между fork и exec соседний процесс может кратко удерживать чужой зарезервированный порт.
+async fn start(
+	config: impl FnOnce(SocketAddr) -> String,
+) -> Result<(Child, SocketAddr, TcpStream)> {
+	static START: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+	let _start = START.lock().await;
+	let reserved = listen().await?;
+	let addr = reserved.local_addr()?;
+	let mut yaml = tempfile::NamedTempFile::new()?;
+	yaml.write_all(config(addr).as_bytes())?;
+	drop(reserved);
+	let mut child = Command::new(env!("CARGO_BIN_EXE_retriever"))
+		.arg("run")
+		.arg("--config")
+		.arg(yaml.path())
+		.env_clear()
+		.env("TOKIO_WORKER_THREADS", "2")
+		.kill_on_drop(true)
+		.spawn()?;
+	let socket = timeout(LIMIT, async {
+		loop {
+			if let Some(status) = child.try_wait()? {
+				bail!("retriever exited: {status}");
+			}
+			if let Ok(socket) = TcpStream::connect(addr).await {
+				return Ok(socket);
+			}
+			sleep(Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.context("listener failed to start")??;
+	Ok((child, addr, socket))
+}
+
+async fn headers(socket: &mut TcpStream) -> Result<String> {
+	let mut data = Vec::new();
+	while !data.ends_with(b"\r\n\r\n") {
+		if data.len() > 8192 {
+			bail!("unexpected HTTP response")
+		}
+		data.push(socket.read_u8().await?);
+	}
+	Ok(String::from_utf8(data)?)
+}
+
+async fn roundtrip(mut client: TcpStream, listener: TcpListener) -> Result<()> {
+	let (mut server, _) = listener.accept().await?;
+	let mut message = vec![42; 131072];
+	let (send, recv) = tokio::join!(
+		async {
+			client.write_all(&message).await?;
+			client.shutdown().await
+		},
+		async {
+			let mut data = Vec::new();
+			server.read_to_end(&mut data).await?;
+			Ok::<_, std::io::Error>(data)
+		}
+	);
+	send?;
+	assert_eq!(recv?, message);
+	message.truncate(1024);
+	server.write_all(&message).await?;
+	server.shutdown().await?;
+	let mut data = Vec::new();
+	client.read_to_end(&mut data).await?;
+	assert_eq!(data, message);
+	Ok(())
+}
+
+#[tokio::test]
+async fn authenticated_socks5() -> Result<()> {
+	let (_child, proxy, mut socket) = start(|addr| {
+		format!("socks: {{listen: '{addr}', auth: {AUTH}}}\nupstreams: [{{type: direct}}]")
+	})
+	.await?;
+	timeout(LIMIT, async {
+		socket.write_all(&[5, 1, 0]).await?;
+		assert_eq!(socket.read_u16().await?, 0x05ff);
+		let mut wrong = TcpStream::connect(proxy).await?;
+		wrong.write_all(&[5, 1, 2]).await?;
+		assert_eq!(wrong.read_u16().await?, 0x0502);
+		wrong.write_all(b"\x01\x05alice\x04fail").await?;
+		assert_eq!(wrong.read_u16().await?, 0x0101);
+		let dst = listen().await?;
+		let client = tokio_socks::tcp::Socks5Stream::connect_with_password(
+			proxy,
+			dst.local_addr()?,
+			"alice",
+			"test",
+		)
+		.await?;
+		roundtrip(client.into_inner(), dst).await
+	})
+	.await?
+}
+
+#[tokio::test]
+async fn http_auth_forward_and_connect() -> Result<()> {
+	let (_child, proxy, mut socket) = start(|addr| {
+		format!("http: {{listen: '{addr}', auth: {AUTH}}}\nupstreams: [{{type: direct}}]")
+	})
+	.await?;
+	timeout(LIMIT, async {
+		let dst = listen().await?;
+		let addr = dst.local_addr()?;
+		let connect = |auth: &str| format!("CONNECT {addr} HTTP/1.1\r\nHost: {addr}\r\n{auth}\r\n");
+		socket.write_all(connect("").as_bytes()).await?;
+		assert!(headers(&mut socket).await?.starts_with("HTTP/1.1 407 "));
+		let mut wrong = TcpStream::connect(proxy).await?;
+		wrong
+			.write_all(connect("Proxy-Authorization: Basic YWxpY2U6ZmFpbA==\r\n").as_bytes())
+			.await?;
+		assert!(headers(&mut wrong).await?.starts_with("HTTP/1.1 407 "));
+
+		let mut req = TcpStream::connect(proxy).await?;
+		let request = format!(
+			"GET http://{addr}/hello?q=ok HTTP/1.1\r\nHost: ignored.test\r\n{BASIC}Connection: close\r\n\r\n"
+		);
+		req.write_all(request.as_bytes()).await?;
+		let (mut origin, _) = dst.accept().await?;
+		let request = headers(&mut origin).await?;
+		assert!(request.starts_with("GET /hello?q=ok HTTP/1.1\r\n"));
+		assert!(
+			request
+				.to_ascii_lowercase()
+				.contains(&format!("host: {addr}\r\n"))
+		);
+		assert!(!request.to_ascii_lowercase().contains("proxy-authorization"));
+		origin
+			.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+			.await?;
+		assert!(headers(&mut req).await?.starts_with("HTTP/1.1 200 "));
+		let mut body = [0; 2];
+		req.read_exact(&mut body).await?;
+		assert_eq!(&body, b"ok");
+
+		let mut good = TcpStream::connect(proxy).await?;
+		good.write_all(connect(BASIC).as_bytes()).await?;
+		assert!(headers(&mut good).await?.starts_with("HTTP/1.1 200 "));
+		roundtrip(good, dst).await
+	})
+	.await?
+}
+
+#[tokio::test]
+async fn direct_tcp_tunnel() -> Result<()> {
+	let dst = listen().await?;
+	let target = dst.local_addr()?;
+	let (_child, _, socket) = start(|addr| {
+		format!(
+			"tunnels: [{{listen: '{addr}', target: '{target}'}}]\nupstreams: [{{type: direct}}]"
+		)
+	})
+	.await?;
+	timeout(LIMIT, roundtrip(socket, dst)).await?
+}
+
+#[tokio::test]
+async fn tunnel_retries_via_http_and_socks_upstreams() -> Result<()> {
+	let dst = listen().await?;
+	let target = dst.local_addr()?;
+	let unavailable = listen().await?;
+	let failed = unavailable.local_addr()?;
+	let (_socks, socks, _) = start(|addr| {
+		format!("socks: {{listen: '{addr}', auth: {AUTH}}}\nupstreams: [{{type: direct}}]")
+	})
+	.await?;
+	let (_http, http, _) = start(|addr| {
+		format!(
+			"http: {{listen: '{addr}', auth: {AUTH}}}
+upstreams: [{{type: socks5, address: '{socks}', auth: {AUTH}}}]"
+		)
+	})
+	.await?;
+	let (_child, _, socket) = start(|addr| {
+		format!(
+			"tunnels: [{{listen: '{addr}', target: '{target}'}}]
+upstreams:
+  - {{type: http, address: '{failed}'}}
+  - {{type: http, address: '{http}', auth: {AUTH}}}"
+		)
+	})
+	.await?;
+	timeout(LIMIT, async {
+		let (mut first, _) = unavailable.accept().await?;
+		assert!(
+			headers(&mut first)
+				.await?
+				.starts_with(&format!("CONNECT {target} HTTP/1.1"))
+		);
+		first
+			.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")
+			.await?;
+		roundtrip(socket, dst).await
+	})
+	.await?
+}

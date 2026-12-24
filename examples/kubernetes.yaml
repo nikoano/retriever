@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: retriever
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: retriever}
+  template:
+    metadata:
+      labels: {app: retriever}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: retriever
+          image: ghcr.io/nikoano/retriever:latest
+          args: [run]
+          ports:
+            - {name: https, containerPort: 8443}
+          env:
+            - name: RETR_UPSTREAMS
+              value: '[{type: direct}]'
+            - name: RETR_MIRROR__LISTEN
+              value: "0.0.0.0:8443"
+            - name: RETR_MIRROR__PUBLIC_URL
+              value: https://mirror.example.com
+            - name: RETR_MIRROR__TLS
+              value: '{mode: manual, cert: /tls/tls.crt, key: /tls/tls.key}'
+            - name: RETR_MIRROR__AUTH__PASSWORD
+              valueFrom:
+                secretKeyRef: {name: retriever-auth, key: password}
+          readinessProbe:
+            tcpSocket: {port: https}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tls, mountPath: /tls, readOnly: true}
+      volumes:
+        - name: tls
+          secret:
+            secretName: retriever-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: retriever
+spec:
+  selector: {app: retriever}
+  ports:
+    - {name: https, port: 443, targetPort: https}

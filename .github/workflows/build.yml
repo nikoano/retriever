@@ -8,6 +8,9 @@ on:
       - '**/*.rs'
       - '**/Cargo.toml'
       - 'Cargo.lock'
+      - 'install.sh'
+      - '.github/release.Dockerfile'
+      - '.github/workflows/build.yml'
       - 'rust-toolchain*'
       - '.cargo/**'
       - 'src/**'
@@ -41,7 +44,7 @@ jobs:
       - name: Подготовить сборку с musl
         run: |
           sudo apt-get update
-          sudo apt-get install -y musl-tools
+          sudo apt-get install -y musl-tools openssh-client cmake
           rustup target add "$TARGET"
 
       - name: Запустить тесты и собрать бинарник

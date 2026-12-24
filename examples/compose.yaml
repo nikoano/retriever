@@ -1,0 +1,15 @@
+services:
+  retriever:
+    image: ghcr.io/nikoano/retriever:latest
+    restart: unless-stopped
+    command: ["run", "--config", "/etc/retriever/config.yaml"]
+    read_only: true
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      MIRROR_URL: ${MIRROR_URL:-http://127.0.0.1:8080}
+      MIRROR_PASSWORD: ${MIRROR_PASSWORD:?Set MIRROR_PASSWORD}
+    volumes:
+      - ./mirror.yaml:/etc/retriever/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/retriever", "health", "-c", "/etc/retriever/config.yaml"]

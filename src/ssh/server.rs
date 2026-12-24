@@ -1,0 +1,269 @@
+use std::{
+	collections::HashMap,
+	net::{IpAddr, SocketAddr},
+	path::PathBuf,
+	sync::Arc,
+	time::Duration,
+};
+
+use anyhow::{Context, Result, ensure};
+use russh::{
+	ChannelOpenFailure,
+	keys::{self, PrivateKey, PublicKey},
+	server,
+};
+use serde::Deserialize;
+use tokio::{
+	io::copy_bidirectional,
+	net::{TcpListener, TcpStream},
+	sync::{Semaphore, oneshot},
+	task::{JoinHandle, JoinSet},
+	time::timeout,
+};
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Server {
+	pub listen: SocketAddr,
+	pub username: String,
+	pub host_key: PathBuf,
+	pub authorized_keys: PathBuf,
+	#[serde(default)]
+	pub allow_reverse: bool,
+	#[serde(default)]
+	pub gateway_ports: bool,
+}
+
+impl Server {
+	fn keys(&self) -> Result<(PrivateKey, Vec<PublicKey>)> {
+		ensure!(!self.username.is_empty(), "SSH username is required");
+		ensure!(
+			!self.gateway_ports || self.allow_reverse,
+			"SSH gatewayPorts requires allowReverse"
+		);
+		let host_key = keys::load_secret_key(&self.host_key, None).context("SSH hostKey")?;
+		let file = std::fs::read_to_string(&self.authorized_keys).context("SSH authorizedKeys")?;
+		let mut authorized = Vec::new();
+		for (i, line) in file.lines().enumerate() {
+			let line = line.trim();
+			if !line.is_empty() && !line.starts_with('#') {
+				authorized.push(
+					PublicKey::from_openssh(line)
+						.with_context(|| format!("invalid SSH public key on line {}", i + 1))?,
+				);
+			}
+		}
+		ensure!(!authorized.is_empty(), "SSH authorizedKeys is empty");
+		Ok((host_key, authorized))
+	}
+
+	pub fn validate(&self) -> Result<()> {
+		self.keys().map(|_| ())
+	}
+}
+
+struct Access {
+	config: Server,
+	authorized: Vec<PublicKey>,
+}
+
+struct Peer {
+	access: Arc<Access>,
+	logged_in: Option<oneshot::Sender<()>>,
+	forwards: HashMap<(String, u32), JoinHandle<()>>,
+}
+
+impl Drop for Peer {
+	fn drop(&mut self) {
+		for task in self.forwards.values() {
+			task.abort();
+		}
+	}
+}
+
+pub async fn serve(cfg: Server) -> Result<()> {
+	let socket = TcpListener::bind(cfg.listen).await.context("SSH listen")?;
+	run(cfg, socket).await
+}
+
+pub(super) async fn run(cfg: Server, socket: TcpListener) -> Result<()> {
+	let (key, authorized) = cfg.keys()?;
+	let mut options = server::Config::default();
+	options.keys.push(key);
+	options.methods = russh::MethodSet::from(&[russh::MethodKind::PublicKey][..]);
+	options.auth_rejection_time_initial = Some(Duration::ZERO);
+	options.keepalive_interval = Some(Duration::from_secs(30));
+	let options = Arc::new(options);
+	let access = Arc::new(Access {
+		config: cfg,
+		authorized,
+	});
+	let handshakes = Arc::new(Semaphore::new(32));
+	let mut clients = JoinSet::new();
+	loop {
+		let (stream, _) = tokio::select! {
+			accepted = socket.accept() => accepted?,
+			_ = clients.join_next(), if !clients.is_empty() => continue,
+		};
+		let Ok(permit) = handshakes.clone().try_acquire_owned() else {
+			continue;
+		};
+		stream.set_nodelay(true)?;
+		let (tx, rx) = oneshot::channel();
+		let peer = Peer {
+			access: access.clone(),
+			logged_in: Some(tx),
+			forwards: HashMap::new(),
+		};
+		let options = options.clone();
+		clients.spawn(async move {
+			let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+			let Ok(Ok((_handle, session))) =
+				tokio::time::timeout_at(deadline, server::start_stream(options, stream, peer))
+					.await
+			else {
+				return;
+			};
+			tokio::pin!(session);
+			tokio::select! {
+				_ = &mut session => return,
+				_ = tokio::time::sleep_until(deadline) => return,
+				_ = rx => drop(permit),
+			}
+			let _ = session.await;
+		});
+	}
+}
+
+impl server::Handler for Peer {
+	type Error = anyhow::Error;
+	async fn auth_publickey(
+		&mut self,
+		user: &str,
+		key: server::VerifiedPublicKey<'_>,
+	) -> Result<server::Auth> {
+		Ok(
+			if self.access.config.username == user
+				&& self
+					.access
+					.authorized
+					.iter()
+					.any(|k| k.key_data() == key.public_key.key_data())
+			{
+				server::Auth::Accept
+			} else {
+				server::Auth::reject()
+			},
+		)
+	}
+
+	async fn auth_succeeded(&mut self, _: &mut server::Session) -> Result<()> {
+		if let Some(tx) = self.logged_in.take() {
+			let _ = tx.send(());
+		}
+		Ok(())
+	}
+
+	// Остальные виды каналов, в том числе session для shell и exec, russh отклоняет.
+	async fn channel_open_direct_tcpip(
+		&mut self,
+		channel: russh::Channel<server::Msg>,
+		host: &str,
+		port: u32,
+		_: &str,
+		_: u32,
+		reply: server::ChannelOpenHandle,
+		_: &mut server::Session,
+	) -> Result<()> {
+		let Ok(port) = u16::try_from(port) else {
+			return Ok(());
+		};
+		let host = host.to_owned();
+		tokio::spawn(async move {
+			if let Ok(Ok(mut socket)) = timeout(
+				Duration::from_secs(15),
+				TcpStream::connect((host.as_str(), port)),
+			)
+			.await
+			{
+				reply.accept().await;
+				let _ = copy_bidirectional(&mut channel.into_stream(), &mut socket).await;
+			} else {
+				reply.reject(ChannelOpenFailure::ConnectFailed).await;
+			}
+		});
+		Ok(())
+	}
+
+	async fn tcpip_forward(
+		&mut self,
+		address: &str,
+		port: &mut u32,
+		session: &mut server::Session,
+	) -> Result<bool> {
+		if !self.access.config.allow_reverse {
+			return Ok(false);
+		}
+		let ip: IpAddr = match address {
+			"localhost" => std::net::Ipv4Addr::LOCALHOST.into(),
+			"" | "*" => std::net::Ipv4Addr::UNSPECIFIED.into(),
+			_ => match address.parse() {
+				Ok(ip) => ip,
+				Err(_) => return Ok(false),
+			},
+		};
+		if !ip.is_loopback() && !self.access.config.gateway_ports {
+			return Ok(false);
+		}
+		let Ok(p) = u16::try_from(*port) else {
+			return Ok(false);
+		};
+		let Ok(listener) = TcpListener::bind((ip, p)).await else {
+			return Ok(false);
+		};
+		*port = listener.local_addr()?.port().into();
+		self.forwards.insert(
+			(address.to_owned(), *port),
+			tokio::spawn(forward(listener, session.handle())),
+		);
+		Ok(true)
+	}
+
+	async fn cancel_tcpip_forward(
+		&mut self,
+		address: &str,
+		port: u32,
+		_: &mut server::Session,
+	) -> Result<bool> {
+		if let Some(task) = self.forwards.remove(&(address.to_owned(), port)) {
+			task.abort();
+			return Ok(true);
+		}
+		Ok(false)
+	}
+}
+
+async fn forward(listener: TcpListener, handle: server::Handle) {
+	let slots = Arc::new(Semaphore::new(128));
+	while let Ok((mut socket, peer)) = listener.accept().await {
+		let Ok(permit) = slots.clone().try_acquire_owned() else {
+			continue;
+		};
+		let Ok(local) = socket.local_addr() else {
+			continue;
+		};
+		let handle = handle.clone();
+		tokio::spawn(async move {
+			let _permit = permit;
+			let open = handle.channel_open_forwarded_tcpip(
+				local.ip().to_string(),
+				local.port().into(),
+				peer.ip().to_string(),
+				peer.port().into(),
+			);
+			if let Ok(Ok(channel)) = timeout(Duration::from_secs(15), open).await {
+				let _ = copy_bidirectional(&mut channel.into_stream(), &mut socket).await;
+			}
+		});
+	}
+}

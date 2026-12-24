@@ -1,2 +1,8 @@
 .idea
 *.iml
+
+/target/
+/acme/
+/cache/
+/.env
+/config.yaml

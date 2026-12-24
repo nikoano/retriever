@@ -1,0 +1,331 @@
+use crate::{
+	BoxIo,
+	config::{Listener, Login, Tls, Tunnel, authority},
+	mirror::Gateway,
+	net::{self, CONNECT_TIMEOUT, Network},
+};
+use anyhow::{Context, Result, bail, ensure};
+use axum::body::Body;
+use futures_util::StreamExt;
+use hyper::{Method, Request, Response, StatusCode, body::Incoming, header, service::service_fn};
+use hyper_util::rt::{TokioIo, TokioTimer};
+use std::{
+	convert::Infallible,
+	net::{IpAddr, SocketAddr},
+	sync::Arc,
+};
+use tokio::{
+	io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional},
+	net::{TcpListener, TcpStream},
+	time::timeout,
+};
+use tokio_rustls::{LazyConfigAcceptor, rustls::ServerConfig};
+
+pub type Reply = Response<Body>;
+pub fn error(code: StatusCode) -> Reply {
+	let mut r = Response::new(Body::from(code.to_string()));
+	*r.status_mut() = code;
+	r
+}
+
+pub fn tls_check(cfg: &Tls) -> Result<Option<ServerConfig>> {
+	match cfg {
+		Tls::Manual { cert, key } => {
+			let mut file = std::io::BufReader::new(std::fs::File::open(cert)?);
+			let chain = rustls_pemfile::certs(&mut file).collect::<std::io::Result<Vec<_>>>()?;
+			let key = rustls_pemfile::private_key(&mut std::io::BufReader::new(
+				std::fs::File::open(key)?,
+			))?
+			.context("missing TLS key")?;
+			Ok(Some(
+				ServerConfig::builder_with_provider(crate::provider())
+					.with_safe_default_protocol_versions()?
+					.with_no_client_auth()
+					.with_single_cert(chain, key)?,
+			))
+		}
+		Tls::Auto { domain, .. } => {
+			ensure!(
+				domain.contains('.') && matches!(url::Host::parse(domain)?, url::Host::Domain(_)),
+				"invalid ACME domain"
+			);
+			Ok(None)
+		}
+		Tls::Off => Ok(None),
+	}
+}
+#[derive(Clone, Default)]
+struct Accept {
+	normal: Option<Arc<ServerConfig>>,
+	challenge: Option<Arc<ServerConfig>>,
+}
+impl Accept {
+	fn new(cfg: &Tls) -> Result<Self> {
+		if let Tls::Auto {
+			domain,
+			directory,
+			staging,
+		} = cfg
+		{
+			use rustls_acme::{AcmeConfig, caches::DirCache};
+			std::fs::create_dir_all(directory)?;
+			let mut state = AcmeConfig::new([domain])
+				.cache(DirCache::new(directory.clone()))
+				.directory_lets_encrypt(!staging)
+				.state();
+			let normal = Some(state.default_rustls_config());
+			let challenge = Some(state.challenge_rustls_config());
+			tokio::spawn(async move {
+				while let Some(event) = state.next().await {
+					if let Err(e) = event {
+						tracing::warn!("ACME: {e:?}");
+					}
+				}
+			});
+			Ok(Self { normal, challenge })
+		} else {
+			Ok(Self {
+				normal: tls_check(cfg)?.map(Arc::new),
+				challenge: None,
+			})
+		}
+	}
+	async fn accept(self, io: TcpStream) -> Result<Option<BoxIo>> {
+		let Some(cfg) = self.normal else {
+			return Ok(Some(Box::new(io)));
+		};
+		let start = LazyConfigAcceptor::new(Default::default(), io).await?;
+		if let Some(challenge) = self.challenge
+			&& rustls_acme::is_tls_alpn_challenge(&start.client_hello())
+		{
+			start.into_stream(challenge).await?.shutdown().await?;
+			return Ok(None);
+		}
+		Ok(Some(Box::new(start.into_stream(cfg).await?)))
+	}
+}
+
+pub enum App {
+	Mirror(Gateway),
+	Http(Option<Login>),
+	Socks(Option<Login>),
+	Tunnel(String, u16),
+}
+pub async fn listener(addr: SocketAddr, tls: Tls, app: App, net: Arc<Network>) -> Result<()> {
+	let socket = TcpListener::bind(addr)
+		.await
+		.with_context(|| format!("bind {addr}"))?;
+	let accept = Accept::new(&tls)?;
+	let app = Arc::new(app);
+	let permits = Arc::new(tokio::sync::Semaphore::new(4096));
+	tracing::info!("listening on {addr}");
+	loop {
+		let slot = permits.clone().acquire_owned().await?;
+		let (io, _) = socket.accept().await?;
+		let app = app.clone();
+		let net = net.clone();
+		let accept = accept.clone();
+		net.clients.clone().spawn(async move {
+			let slot = Arc::new(slot);
+			if let Ok(Ok(Some(io))) = timeout(CONNECT_TIMEOUT, accept.accept(io)).await
+				&& serve(io, app, net, slot).await.is_err()
+			{
+				tracing::debug!("client connection closed");
+			}
+		});
+	}
+}
+async fn serve(
+	mut io: BoxIo,
+	app: Arc<App>,
+	net: Arc<Network>,
+	slot: Arc<tokio::sync::OwnedSemaphorePermit>,
+) -> Result<()> {
+	match app.as_ref() {
+		App::Socks(auth) => {
+			let (host, port) =
+				timeout(CONNECT_TIMEOUT, socks_request(&mut io, auth.as_ref())).await??;
+			let result = net.connect(&host, port).await;
+			io.write_all(&[
+				5,
+				if result.is_ok() { 0 } else { 1 },
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+			])
+			.await?;
+			copy_bidirectional(&mut io, &mut result?).await?;
+		}
+		App::Tunnel(host, port) => {
+			copy_bidirectional(&mut io, &mut net.connect(host, *port).await?).await?;
+		}
+		_ => {
+			let svc = service_fn(move |req: Request<Incoming>| {
+				let slot = slot.clone();
+				let app = app.clone();
+				let net = net.clone();
+				async move {
+					let r = match app.as_ref() {
+						App::Http(auth) => forward(req, auth.as_ref(), net, slot).await,
+						App::Mirror(gateway) => gateway.serve(req, &net).await,
+						_ => unreachable!(),
+					}
+					.unwrap_or_else(|_| error(StatusCode::BAD_GATEWAY));
+					Ok::<_, Infallible>(r)
+				}
+			});
+			hyper::server::conn::http1::Builder::new()
+				.timer(TokioTimer::new())
+				.header_read_timeout(CONNECT_TIMEOUT)
+				.serve_connection(TokioIo::new(io), svc)
+				.with_upgrades()
+				.await?;
+		}
+	}
+	Ok(())
+}
+
+pub async fn socks(l: Listener, n: Arc<Network>) -> Result<()> {
+	listener(l.listen, l.tls, App::Socks(l.auth), n).await
+}
+pub async fn tunnel(t: Tunnel, n: Arc<Network>) -> Result<()> {
+	let (h, p) = authority(&t.target)?;
+	listener(t.listen, Tls::Off, App::Tunnel(h, p), n).await
+}
+async fn field(io: &mut BoxIo) -> Result<Vec<u8>> {
+	let mut buf = vec![0; io.read_u8().await? as usize];
+	io.read_exact(&mut buf).await?;
+	Ok(buf)
+}
+async fn socks_request(io: &mut BoxIo, auth: Option<&Login>) -> Result<(String, u16)> {
+	ensure!(io.read_u8().await? == 5, "only SOCKS5");
+	let methods = field(io).await?;
+	let method = if auth.is_some() { 2 } else { 0 };
+	if !methods.contains(&method) {
+		io.write_all(&[5, 255]).await?;
+		bail!("no acceptable methods")
+	}
+	io.write_all(&[5, method]).await?;
+	if let Some(a) = auth {
+		ensure!(
+			io.read_u8().await? == 1,
+			"unsupported authentication version"
+		);
+		let u = field(io).await?;
+		let p = field(io).await?;
+		let valid = u == a.username.as_bytes()
+			&& net::matches_secret(std::str::from_utf8(&p)?, &a.password);
+		io.write_all(&[1, (!valid) as u8]).await?;
+		ensure!(valid, "bad credentials");
+	}
+	let mut header = [0; 4];
+	io.read_exact(&mut header).await?;
+	if header[..3] != [5, 1, 0] {
+		io.write_all(&[5, 7, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
+		bail!("only CONNECT supported")
+	}
+	let host = match header[3] {
+		1 => IpAddr::from(io.read_u32().await?.to_be_bytes()).to_string(),
+		4 => IpAddr::from(io.read_u128().await?.to_be_bytes()).to_string(),
+		3 => String::from_utf8(field(io).await?)?,
+		_ => bail!("invalid address type"),
+	};
+	Ok((host, io.read_u16().await?))
+}
+fn strip(h: &mut header::HeaderMap) {
+	if let Some(v) = h.get(header::CONNECTION).cloned()
+		&& let Ok(v) = v.to_str()
+	{
+		for name in v.split(',') {
+			h.remove(name.trim());
+		}
+	}
+	for key in [
+		"connection",
+		"keep-alive",
+		"proxy-connection",
+		"proxy-authorization",
+		"proxy-authenticate",
+		"te",
+		"trailer",
+		"transfer-encoding",
+		"upgrade",
+	] {
+		h.remove(key);
+	}
+}
+async fn forward(
+	mut req: Request<Incoming>,
+	auth: Option<&Login>,
+	net: Arc<Network>,
+	slot: Arc<tokio::sync::OwnedSemaphorePermit>,
+) -> Result<Reply> {
+	if let Some(a) = auth {
+		let pair = req
+			.headers()
+			.get(header::PROXY_AUTHORIZATION)
+			.and_then(|v| v.to_str().ok())
+			.and_then(net::basic_pair);
+		if !pair.is_some_and(|(u, p)| u == a.username && net::matches_secret(&p, &a.password)) {
+			let mut r = error(StatusCode::PROXY_AUTHENTICATION_REQUIRED);
+			r.headers_mut().insert(
+				header::PROXY_AUTHENTICATE,
+				header::HeaderValue::from_static("Basic realm=\"Retriever\""),
+			);
+			return Ok(r);
+		}
+	}
+	let Some(a) = req.uri().authority().cloned() else {
+		return Ok(error(StatusCode::BAD_REQUEST));
+	};
+	if req.method() == Method::CONNECT {
+		let (host, port) = authority(a.as_str())?;
+		let mut tunnel = net.connect(&host, port).await?;
+		net.clients.spawn(async move {
+			let _slot = slot;
+			if let Ok(upgraded) = hyper::upgrade::on(req).await {
+				let _ = copy_bidirectional(&mut TokioIo::new(upgraded), &mut tunnel).await;
+			}
+		});
+		return Ok(Response::new(Body::empty()));
+	}
+	if req.uri().scheme_str() != Some("http") || a.as_str().contains('@') {
+		return Ok(error(StatusCode::BAD_REQUEST));
+	}
+	let io = net
+		.connect(
+			a.host().trim_matches(['[', ']']),
+			a.port_u16().unwrap_or(80),
+		)
+		.await?;
+	*req.uri_mut() = req
+		.uri()
+		.path_and_query()
+		.context("missing path")?
+		.as_str()
+		.parse()?;
+	strip(req.headers_mut());
+	req.headers_mut().insert(header::HOST, a.as_str().parse()?);
+	let mut res = net::exchange(io, req.map(Body::new)).await?;
+	strip(res.headers_mut());
+	Ok(res.map(Body::new))
+}
+
+pub async fn healthcheck(addr: SocketAddr) -> Result<()> {
+	let mut local = addr;
+	if addr.ip().is_unspecified() {
+		local.set_ip(if addr.is_ipv4() {
+			IpAddr::from([127, 0, 0, 1])
+		} else {
+			IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)
+		});
+	}
+	timeout(std::time::Duration::from_secs(3), TcpStream::connect(local)).await??;
+	println!("{addr}: listening");
+	Ok(())
+}
