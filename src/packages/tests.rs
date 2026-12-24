@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 const LOCAL: &str = "https://mirror.example.com";
 
 fn config() -> Sources {
-	serde_yaml_ng::from_str("fixed:\n  node: https://nodejs.org/dist/\nhelm:\n  argo: https://argoproj.github.io/argo-helm/\n").unwrap()
+	noyalib::from_str("fixed:\n  node: https://nodejs.org/dist/\nhelm:\n  argo: https://argoproj.github.io/argo-helm/\n").unwrap()
 }
 fn route(path: &str) -> Route {
 	config().route(path, None, true).unwrap()
@@ -191,7 +191,7 @@ fn helm_links() {
 	let data = route("/index.yaml")
 		.rewrite(index, "application/octet-stream", LOCAL)
 		.unwrap();
-	let index: Value = serde_yaml_ng::from_slice(&data).unwrap();
+	let index: Value = noyalib::from_slice(&data).unwrap();
 	let chart = &index["entries"]["sample"][0];
 	assert_eq!(chart["digest"], "abc");
 	assert_eq!(

@@ -1,7 +1,7 @@
 use crate::{cache, packages, ssh};
 use anyhow::{Context, Result, bail, ensure};
+use noyalib::Value;
 use serde::Deserialize;
-use serde_yaml_ng::Value;
 use std::{net::SocketAddr, path::PathBuf, sync::LazyLock};
 
 pub const SAMPLE: &str = "socks:\n  listen: 127.0.0.1:1080\nupstreams:\n  - type: direct\n";
@@ -152,11 +152,26 @@ fn expand(v: &mut Value) -> Result<()> {
 	Ok(())
 }
 
+fn field<'a>(mut cursor: &'a mut Value, path: &str) -> Result<&'a mut Value> {
+	for part in path.split('.') {
+		ensure!(!part.is_empty(), "invalid override path: {path}");
+		if cursor.is_null() {
+			*cursor = Value::Mapping(Default::default());
+		}
+		cursor = cursor
+			.as_mapping_mut()
+			.with_context(|| format!("invalid override path: {path}"))?
+			.entry(part)
+			.or_default();
+	}
+	Ok(cursor)
+}
+
 pub fn read(path: Option<&std::path::Path>, overrides: &[String], no_auth: bool) -> Result<Config> {
 	let mut yaml: Value = if let Some(path) = path {
 		let input =
 			std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-		serde_yaml_ng::from_str(&input)
+		noyalib::from_str(&input)
 			.map_err(|e| anyhow::anyhow!("invalid YAML at {:?}", e.location()))?
 	} else {
 		Value::Mapping(Default::default())
@@ -192,30 +207,22 @@ pub fn read(path: Option<&std::path::Path>, overrides: &[String], no_auth: bool)
 	env.sort();
 	for arg in env.iter().chain(overrides) {
 		let (path, value) = arg.split_once('=').context("expected --set key=value")?;
-		let mut cursor = &mut yaml;
-		for p in path.split('.') {
-			ensure!(
-				!p.is_empty() && (cursor.is_mapping() || cursor.is_null()),
-				"invalid override path: {path}"
-			);
-			cursor = &mut cursor[p];
-		}
+		let cursor = field(&mut yaml, path)?;
 		*cursor = if matches!(path.rsplit('.').next(), Some("password" | "username")) {
 			Value::String(value.into())
 		} else {
-			serde_yaml_ng::from_str(value)
+			noyalib::from_str(value)
 				.map_err(|_| anyhow::anyhow!("invalid override value for {path}"))?
 		};
 	}
 	if no_auth {
-		ensure!(yaml["mirror"].is_mapping(), "--no-auth requires mirror");
 		ensure!(
-			yaml["mirror"]["auth"].is_null() || yaml["mirror"]["auth"].is_mapping(),
-			"invalid mirror.auth"
+			yaml.get("mirror").is_some_and(Value::is_mapping),
+			"--no-auth requires mirror"
 		);
-		yaml["mirror"]["auth"]["enabled"] = Value::Bool(false);
+		*field(&mut yaml, "mirror.auth.enabled")? = Value::Bool(false);
 	}
-	let cfg: Config = serde_yaml_ng::from_value(yaml).context("invalid config")?;
+	let cfg: Config = noyalib::from_value(&yaml).context("invalid config")?;
 	cfg.validate()?;
 	Ok(cfg)
 }

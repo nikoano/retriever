@@ -1,4 +1,4 @@
-use super::Accept;
+use super::{Accept, Tls, tls_check};
 use anyhow::{Context, Result, ensure};
 use rustls_acme::AcmeConfig;
 use std::{
@@ -11,8 +11,11 @@ use std::{
 };
 use tokio::{io::AsyncWriteExt, net::TcpStream, time::sleep};
 use tokio_rustls::{
-	TlsConnector,
-	rustls::{ClientConfig, RootCertStore},
+	TlsAcceptor, TlsConnector,
+	rustls::{
+		ClientConfig, RootCertStore,
+		pki_types::{CertificateDer, pem::PemObject},
+	},
 };
 
 struct Pebble(Child);
@@ -24,9 +27,9 @@ impl Drop for Pebble {
 	}
 }
 
-fn client(mut pem: &[u8]) -> Result<Arc<ClientConfig>> {
+fn client(pem: &[u8]) -> Result<Arc<ClientConfig>> {
 	let mut roots = RootCertStore::empty();
-	for cert in rustls_pemfile::certs(&mut pem) {
+	for cert in CertificateDer::pem_slice_iter(pem) {
 		roots.add(cert?)?;
 	}
 	Ok(Arc::new(
@@ -37,20 +40,14 @@ fn client(mut pem: &[u8]) -> Result<Arc<ClientConfig>> {
 	))
 }
 
-fn start_ca(dir: &Path, challenge_port: u16) -> Result<(Pebble, String, Vec<u8>)> {
-	let api = TcpListener::bind("127.0.0.1:0")?;
-	let management = TcpListener::bind("127.0.0.1:0")?;
-	let directory = format!("https://{}/dir", api.local_addr()?);
-	let root = format!("https://{}/roots/0", management.local_addr()?);
+const EC_KEY: &[&str] = &["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"];
+
+fn generate_pair(dir: &Path, algorithm: &[&str]) -> Result<()> {
 	let key = Command::new("openssl")
 		.current_dir(dir)
+		.args(["req", "-x509", "-newkey"])
+		.args(algorithm)
 		.args([
-			"req",
-			"-x509",
-			"-newkey",
-			"ec",
-			"-pkeyopt",
-			"ec_paramgen_curve:prime256v1",
 			"-nodes",
 			"-days",
 			"1",
@@ -71,6 +68,96 @@ fn start_ca(dir: &Path, challenge_port: u16) -> Result<(Pebble, String, Vec<u8>)
 		"openssl: {}",
 		String::from_utf8_lossy(&key.stderr)
 	);
+	Ok(())
+}
+
+#[tokio::test]
+async fn manual_tls_serves_full_chain_and_reads_first_key() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let extra = tempfile::tempdir()?;
+	generate_pair(extra.path(), EC_KEY)?;
+	let second = fs::read(extra.path().join("endpoint.pem"))?;
+	let other_key = fs::read(extra.path().join("key.pem"))?;
+	let chain = dir.path().join("chain.pem");
+	let bundle = dir.path().join("bundle.pem");
+	let pem = Tls::Manual {
+		cert: chain.clone(),
+		key: bundle.clone(),
+	};
+	for algorithm in [EC_KEY, &["rsa:2048"]] {
+		generate_pair(dir.path(), algorithm)?;
+		let first = fs::read(dir.path().join("endpoint.pem"))?;
+		let key = fs::read(dir.path().join("key.pem"))?;
+		let traditional = Command::new("openssl")
+			.current_dir(dir.path())
+			.args(["pkey", "-in", "key.pem", "-traditional"])
+			.output()?;
+		ensure!(traditional.status.success(), "openssl pkey failed");
+		fs::write(&chain, [&first[..], &second].concat())?;
+		let expected = [
+			CertificateDer::from_pem_slice(&first)?,
+			CertificateDer::from_pem_slice(&second)?,
+		];
+		for encoded in [key, traditional.stdout] {
+			fs::write(&bundle, [&first[..], &encoded, &other_key].concat())?;
+			let server =
+				TlsAcceptor::from(Arc::new(tls_check(&pem)?.context("missing manual TLS")?));
+			let connector = TlsConnector::from(client(&first)?);
+			let (tx, rx) = tokio::io::duplex(64 * 1024);
+			let (_, stream) = tokio::try_join!(
+				server.accept(rx),
+				connector.connect("127.0.0.1".try_into()?, tx)
+			)?;
+			assert_eq!(
+				stream.get_ref().1.peer_certificates(),
+				Some(expected.as_slice())
+			);
+		}
+	}
+	Ok(())
+}
+
+#[test]
+fn manual_tls_rejects_invalid_material() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	generate_pair(dir.path(), EC_KEY)?;
+	let cert = dir.path().join("endpoint.pem");
+	let key = dir.path().join("key.pem");
+	let cfg = Tls::Manual {
+		cert: cert.clone(),
+		key: key.clone(),
+	};
+	let valid = fs::read(&cert)?;
+	fs::write(&cert, b"")?;
+	assert!(tls_check(&cfg).is_err());
+	fs::write(
+		&cert,
+		[
+			&valid[..],
+			b"-----BEGIN CERTIFICATE-----\n!\n-----END CERTIFICATE-----\n",
+		]
+		.concat(),
+	)?;
+	assert!(tls_check(&cfg).is_err());
+	generate_pair(dir.path(), EC_KEY)?;
+	fs::write(&cert, &valid)?;
+	assert!(tls_check(&cfg).is_err());
+	fs::write(&key, &valid)?;
+	assert_eq!(tls_check(&cfg).unwrap_err().to_string(), "missing TLS key");
+	fs::write(
+		&key,
+		b"-----BEGIN PRIVATE KEY-----\n!\n-----END PRIVATE KEY-----\n",
+	)?;
+	assert!(tls_check(&cfg).is_err());
+	Ok(())
+}
+
+fn start_ca(dir: &Path, challenge_port: u16) -> Result<(Pebble, String, Vec<u8>)> {
+	let api = TcpListener::bind("127.0.0.1:0")?;
+	let management = TcpListener::bind("127.0.0.1:0")?;
+	let directory = format!("https://{}/dir", api.local_addr()?);
+	let root = format!("https://{}/roots/0", management.local_addr()?);
+	generate_pair(dir, EC_KEY)?;
 
 	let settings = serde_json::json!({
 		"pebble": {
@@ -204,7 +291,7 @@ fn issue_restart_renew() -> Result<()> {
 				}
 				tokio::time::timeout(Duration::from_secs(3), async {
 					while !cached(&cache, "cached_cert_").is_ok_and(|pem| {
-						rustls_pemfile::certs(&mut pem.as_slice())
+						CertificateDer::pem_slice_iter(&pem)
 							.flatten()
 							.any(|c| c.as_ref() == cert)
 					}) {

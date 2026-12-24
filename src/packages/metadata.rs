@@ -114,8 +114,8 @@ impl Route {
 	}
 
 	fn rewrite_helm(&self, body: &[u8], public_base: &str) -> Result<Vec<u8>> {
-		use serde_yaml_ng::Value;
-		let mut index: Value = serde_yaml_ng::from_slice(body)?;
+		use noyalib::Value;
+		let mut index: Value = noyalib::from_slice(body)?;
 		let name = self
 			.source
 			.strip_prefix("helm-")
@@ -166,7 +166,7 @@ impl Route {
 					.is_some_and(|urls| !urls.is_empty())
 			});
 		}
-		Ok(serde_yaml_ng::to_string(&index)?.into_bytes())
+		Ok(noyalib::to_string(&index)?.into_bytes())
 	}
 }
 

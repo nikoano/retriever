@@ -138,6 +138,7 @@ cargo build --release --locked
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)
 - [更新日志](CHANGELOG.md)
+- [安全与发布签名验证](SECURITY.md) · [参与开发](CONTRIBUTING.md)
 
 ---
 

@@ -20,15 +20,14 @@ httpdate = "1"
 humantime-serde = "1"
 hyper = { version = "1", features = ["server", "client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+noyalib = "0.0.65"
 percent-encoding = "2"
 regex = "1"
 # В 0.67.1 локально закрытые каналы остаются в памяти до разрыва SSH (russh PR 887).
 russh = { git = "https://github.com/Eugeny/russh.git", rev = "f176bac20df1784bd44affed9a9d2d268a4dea88", default-features = false, features = ["ring", "rsa", "hash-sha1"] }
 rustls-acme = { version = "0.16", default-features = false, features = ["tokio", "webpki-roots", "tls12", "aws-lc-rs"] }
-rustls-pemfile = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-serde_yaml_ng = "0.10"
 sha2 = "0.10"
 subtle = "2"
 tempfile = "3"
@@ -40,3 +39,7 @@ tracing = "0.1"
 tracing-subscriber = "0.3"
 url = "2"
 webpki-roots = "1"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

@@ -19,7 +19,13 @@ use tokio::{
 	net::{TcpListener, TcpStream},
 	time::timeout,
 };
-use tokio_rustls::{LazyConfigAcceptor, rustls::ServerConfig};
+use tokio_rustls::{
+	LazyConfigAcceptor,
+	rustls::{
+		ServerConfig,
+		pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
+	},
+};
 
 pub type Reply = Response<Body>;
 pub fn error(code: StatusCode) -> Reply {
@@ -31,12 +37,11 @@ pub fn error(code: StatusCode) -> Reply {
 pub fn tls_check(cfg: &Tls) -> Result<Option<ServerConfig>> {
 	match cfg {
 		Tls::Manual { cert, key } => {
-			let mut file = std::io::BufReader::new(std::fs::File::open(cert)?);
-			let chain = rustls_pemfile::certs(&mut file).collect::<std::io::Result<Vec<_>>>()?;
-			let key = rustls_pemfile::private_key(&mut std::io::BufReader::new(
-				std::fs::File::open(key)?,
-			))?
-			.context("missing TLS key")?;
+			let chain = CertificateDer::pem_file_iter(cert)?.collect::<Result<Vec<_>, _>>()?;
+			let key = PrivateKeyDer::pem_file_iter(key)?
+				.next()
+				.transpose()?
+				.context("missing TLS key")?;
 			Ok(Some(
 				ServerConfig::builder_with_provider(crate::provider())
 					.with_safe_default_protocol_versions()?

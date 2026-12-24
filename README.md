@@ -138,6 +138,7 @@ Detailed guides are currently in Russian.
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)
 - [Changelog](CHANGELOG.md)
+- [Security and release verification](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ---
 

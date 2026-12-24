@@ -6,7 +6,7 @@
 
 ## Docker и Podman
 
-Команды рассчитаны на запуск из корня проекта. До публикации образа его можно [собрать локально](#сборка-образа) и заменить в командах `ghcr.io/nikoano/retriever:latest` на `retriever:local`. Для постоянной установки рекомендуется закрепить версию или digest.
+Команды рассчитаны на запуск из корня проекта. До публикации образа его можно [собрать локально](#сборка-образа) и заменить в командах `ghcr.io/nikoano/retriever:latest` на `retriever:local`. Для постоянной установки рекомендуется [проверить подпись](../SECURITY.md#проверка-выпуска) и закрепить digest.
 
 Во всех примерах для Docker, Podman и Compose используются одни и те же переменные окружения. Следующие команды Bash запрашивают отдельный пароль для зеркала и задают его адрес.
 
@@ -124,4 +124,4 @@ cp target/x86_64-unknown-linux-musl/release/retriever "$out/retriever-linux-amd6
 docker buildx build --platform linux/amd64 --load -t retriever:local -f .github/release.Dockerfile "$out"
 ```
 
-Для Linux arm64 в командах используются `aarch64-unknown-linux-musl` и `arm64`. В GitHub Actions для каждой архитектуры выделен отдельный раннер. По тегу `vX.Y.Z` workflow публикует бинарники и SHA256SUMS в GitHub Releases, а образ с тегами `X.Y.Z` и `latest` в GHCR. При первой публикации стоит проверить видимость пакета в GitHub.
+Для Linux arm64 в командах используются `aarch64-unknown-linux-musl` и `arm64`. В GitHub Actions для каждой архитектуры выделен отдельный раннер. Для выпуска тег `vX.Y.Z` должен совпадать с версией пакета в `Cargo.toml` с префиксом `v`. В GitHub Releases попадают бинарники, установщик, контрольные суммы, подписи и лицензия. В GHCR публикуется подписанный образ с тегами `X.Y.Z` и `latest`. При первой публикации стоит проверить видимость пакета в GitHub.
