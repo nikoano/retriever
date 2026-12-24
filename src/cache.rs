@@ -7,9 +7,9 @@ use hyper::{Response, header};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
-	collections::HashMap,
+	collections::{BTreeSet, HashMap},
 	fs::{self, File},
-	io::Write,
+	io::{ErrorKind, Write},
 	path::PathBuf,
 	sync::{Arc, Mutex, Weak},
 	time::{Duration, SystemTime},
@@ -66,9 +66,39 @@ struct Entry {
 #[derive(Default)]
 struct Index {
 	requests: HashMap<String, Weak<tokio::sync::Mutex<()>>>,
-	files: HashMap<String, Entry>,
+	files: HashMap<Arc<str>, Entry>,
+	lru: BTreeSet<(SystemTime, Arc<str>)>,
+	by_creation: BTreeSet<(SystemTime, Arc<str>)>,
 	pending: HashMap<String, u64>,
 	used: u64,
+}
+impl Index {
+	fn track(&mut self, key: Arc<str>, entry: Entry, ttl: bool) {
+		self.lru.insert((entry.used, key.clone()));
+		if ttl {
+			self.by_creation.insert((entry.created, key.clone()));
+		}
+		self.files.insert(key, entry);
+	}
+
+	fn forget(&mut self, name: &str) {
+		if let Some((key, e)) = self.files.remove_entry(name) {
+			self.used -= e.bytes;
+			self.lru.remove(&(e.used, key.clone()));
+			self.by_creation.remove(&(e.created, key));
+		}
+	}
+
+	fn touch(&mut self, name: &str) -> Option<(Arc<str>, SystemTime)> {
+		let (key, entry) = self.files.get_key_value(name)?;
+		let key = key.clone();
+		let now = SystemTime::now();
+		self.lru.remove(&(entry.used, key.clone()));
+		self.lru.insert((now, key.clone()));
+		let created = entry.created;
+		self.files.get_mut(name)?.used = now;
+		Some((key, created))
+	}
 }
 pub struct Cache {
 	root: PathBuf,
@@ -154,13 +184,14 @@ impl Cache {
 			}
 			let meta = file.metadata()?;
 			index.used += meta.len();
-			index.files.insert(
-				k,
+			index.track(
+				k.into(),
 				Entry {
 					bytes: meta.len(),
 					created: meta.modified()?,
 					used: meta.accessed()?,
 				},
+				cache.ttl.is_some(),
 			);
 		}
 		cache.clean(&mut index, 0)?;
@@ -172,7 +203,11 @@ impl Cache {
 					tokio::time::sleep(ttl.clamp(Duration::from_secs(1), Duration::from_secs(60)))
 						.await;
 					let Some(c) = weak.upgrade() else { break };
-					if c.clean(&mut c.index.lock().unwrap(), 0).is_err() {
+					let result = tokio::task::spawn_blocking(move || {
+						c.clean(&mut c.index.lock().unwrap(), 0)
+					})
+					.await;
+					if !matches!(result, Ok(Ok(_))) {
 						tracing::warn!("cache cleanup failed");
 					}
 				}
@@ -184,6 +219,15 @@ impl Cache {
 		self.ttl
 			.is_some_and(|ttl| e.created.elapsed().unwrap_or_default() >= ttl)
 	}
+	fn remove(&self, index: &mut Index, key: &str) -> Result<()> {
+		match fs::remove_file(self.root.join(key)) {
+			Ok(()) => (),
+			Err(err) if err.kind() == ErrorKind::NotFound => (),
+			Err(err) => return Err(err.into()),
+		}
+		index.forget(key);
+		Ok(())
+	}
 	fn clean(&self, i: &mut Index, add: u64) -> Result<bool> {
 		if add > self.limit || i.pending.values().sum::<u64>() > self.limit - add {
 			return Ok(false);
@@ -191,60 +235,89 @@ impl Cache {
 		if add > 0 && i.used <= self.limit - add {
 			return Ok(true);
 		}
-		let mut entries: Vec<_> = i
-			.files
-			.iter()
-			.map(|(k, e)| (!self.expired(e), e.used, k.clone()))
-			.collect();
-		entries.sort_unstable();
-		for (live, _, k) in entries {
-			if live && i.used <= self.limit - add {
+		// Время последнего чтения определяет LRU, но не продлевает TTL.
+		while let Some((_, key)) = i.by_creation.first() {
+			if !self.expired(&i.files[key]) {
 				break;
 			}
-			fs::remove_file(self.root.join(&k))?;
-			i.used -= i.files.remove(&k).unwrap().bytes;
+			self.remove(i, &key.clone())?;
 		}
-		Ok(i.used <= self.limit - add)
+		while i.used > self.limit - add {
+			let Some((_, key)) = i.lru.first() else {
+				return Ok(false);
+			};
+			self.remove(i, &key.clone())?;
+		}
+		Ok(true)
 	}
-	pub async fn hit(&self, key: &str) -> Option<Reply> {
-		let now = SystemTime::now();
-		let (f, created) = {
-			let mut i = self.index.lock().unwrap();
-			let e = i.files.get_mut(key)?;
-			if self.expired(e) {
-				fs::remove_file(self.root.join(key)).ok()?;
-				i.used -= i.files.remove(key)?.bytes;
-				return None;
+	pub async fn hit(self: &Arc<Self>, name: &str) -> Option<Reply> {
+		let (key, created) = self.index.lock().unwrap().touch(name)?;
+		let expired = self
+			.ttl
+			.is_some_and(|ttl| created.elapsed().unwrap_or_default() >= ttl);
+		if !expired {
+			match tokio::fs::File::open(self.root.join(name)).await {
+				Ok(f) => {
+					if let Some(reply) = Self::read(f, created).await {
+						return Some(reply);
+					}
+				}
+				Err(err) if err.kind() == ErrorKind::NotFound => (),
+				Err(_) => return None,
 			}
-			e.used = now;
-			(File::open(self.root.join(key)).ok()?, e.created)
-		};
+		}
+		let cache = self.clone();
+		let removed = tokio::task::spawn_blocking(move || {
+			let mut i = cache.index.lock().unwrap();
+			// За время чтения другой запрос мог уже записать свежую копию.
+			if i.files
+				.get_key_value(&key)
+				.is_some_and(|(current, _)| Arc::ptr_eq(current, &key))
+			{
+				cache.remove(&mut i, &key)?;
+			}
+			Ok::<_, anyhow::Error>(())
+		})
+		.await;
+		if !matches!(removed, Ok(Ok(()))) {
+			tracing::warn!("could not discard invalid cache file");
+		}
+		None
+	}
+	async fn read(f: tokio::fs::File, created: SystemTime) -> Option<Reply> {
 		use tokio::io::AsyncReadExt;
-		let mut reader = tokio::io::BufReader::new(tokio::fs::File::from_std(f));
+		let size = f.metadata().await.ok()?.len();
+		let mut reader = tokio::io::BufReader::new(f);
 		let mut line = String::new();
-		(&mut reader)
+		let offset = (&mut reader)
 			.take(1024 * 1024)
 			.read_line(&mut line)
 			.await
 			.ok()?;
+		if !line.ends_with('\n') {
+			return None;
+		}
 		let pairs: Vec<(String, String)> = serde_json::from_str(&line).ok()?;
 		let mut builder = Response::builder();
 		for (k, v) in pairs {
 			builder = builder.header(k, v);
 		}
 		let headers = builder.headers_mut()?;
-		let Some(current_age) = age(headers, created) else {
-			let mut i = self.index.lock().unwrap();
-			if i.files.get(key).is_some_and(|e| e.created == created)
-				&& fs::remove_file(self.root.join(key)).is_ok()
-			{
-				i.used -= i.files.remove(key)?.bytes;
-			}
+		let length = headers
+			.get(header::CONTENT_LENGTH)?
+			.to_str()
+			.ok()?
+			.parse::<u64>()
+			.ok()?;
+		if length.checked_add(offset as u64)? != size {
 			return None;
-		};
+		}
+		let current_age = age(headers, created)?;
 		headers.insert(header::AGE, current_age.into());
 		builder
-			.body(Body::from_stream(tokio_util::io::ReaderStream::new(reader)))
+			.body(Body::from_stream(
+				tokio_util::io::ReaderStream::with_capacity(reader, 32 * 1024),
+			))
 			.ok()
 	}
 	// Второй клиент ждёт завершения записи, но медленный первый не блокирует его навсегда.
@@ -356,7 +429,7 @@ impl Cache {
 		meta.push(b'\n');
 		let bytes = len.checked_add(meta.len() as u64)?;
 		let mut i = self.index.lock().unwrap();
-		if i.files.contains_key(&key)
+		if i.files.contains_key(key.as_str())
 			|| i.pending.contains_key(&key)
 			|| !self.clean(&mut i, bytes).ok()?
 		{
@@ -376,6 +449,7 @@ impl Cache {
 				key,
 				path,
 				cache: self.clone(),
+				committed: false,
 			},
 			len,
 		))
@@ -386,6 +460,7 @@ struct Pending {
 	key: String,
 	path: tempfile::TempPath,
 	cache: Arc<Cache>,
+	committed: bool,
 }
 impl Pending {
 	fn commit(&mut self) {
@@ -393,19 +468,25 @@ impl Pending {
 		if fs::rename(&self.path, self.cache.root.join(&self.key)).is_ok() {
 			let now = SystemTime::now();
 			let bytes = i.pending.remove(&self.key).unwrap();
-			i.files.insert(
-				self.key.clone(),
+			self.committed = true;
+			i.track(
+				Arc::from(self.key.as_str()),
 				Entry {
 					bytes,
 					created: now,
 					used: now,
 				},
+				self.cache.ttl.is_some(),
 			);
 		}
 	}
 }
 impl Drop for Pending {
 	fn drop(&mut self) {
+		// После публикации ключ уже может принадлежать следующей загрузке.
+		if self.committed {
+			return;
+		}
 		let mut i = self.cache.index.lock().unwrap();
 		if let Some(bytes) = i.pending.remove(&self.key) {
 			i.used -= bytes;
@@ -481,10 +562,12 @@ mod tests {
 			.await
 			.unwrap();
 		assert_eq!(bytes, "a");
+		assert_eq!(c.index.lock().unwrap().lru.len(), 2);
 		drain(c.wrap(third.clone(), res("c"), None, None)).await;
 		assert!(c.hit(&b).await.is_none());
 		assert!(c.hit(&a).await.is_some());
 		assert!(c.hit(&third).await.is_some());
+		assert_eq!(c.index.lock().unwrap().lru.len(), 2);
 		drop(c.wrap(b.clone(), res("b"), None, None));
 		assert!(c.index.lock().unwrap().pending.is_empty());
 	}
@@ -531,5 +614,110 @@ mod tests {
 		assert!(c.hit(&k).await.is_some());
 		tokio::time::sleep(Duration::from_millis(60)).await;
 		assert!(c.hit(&k).await.is_none());
+	}
+
+	#[tokio::test]
+	async fn broken_files_can_be_replaced() -> Result<()> {
+		let tmp = tempfile::tempdir()?;
+		let c = Cache::open(Config {
+			enabled: true,
+			directory: Some(tmp.path().into()),
+			max_size: Some("100B".into()),
+			ttl: None,
+		})?;
+		let k = key("object", "");
+		let file = c.root.join(&k);
+		for problem in ["missing", "short", "junk", "wrong header"] {
+			drain(c.wrap(k.clone(), res("fixture"), None, None)).await;
+			assert!(file.is_file());
+			match problem {
+				"missing" => fs::remove_file(&file)?,
+				"short" => File::options()
+					.write(true)
+					.open(&file)?
+					.set_len(file.metadata()?.len() - 1)?,
+				"junk" => fs::write(&file, b"broken\n")?,
+				_ => fs::write(&file, b"[[\"content-length\",\"6\"]]\nfixture")?,
+			}
+			assert!(c.hit(&k).await.is_none(), "{problem}");
+			assert!(!file.exists(), "{problem}");
+			let index = c.index.lock().unwrap();
+			assert_eq!(index.used, 0, "{problem}");
+			assert!(index.lru.is_empty());
+			assert!(index.by_creation.is_empty());
+		}
+		drain(c.wrap(k.clone(), res("restored"), None, None)).await;
+		let body = c.hit(&k).await.unwrap().into_body();
+		assert_eq!(axum::body::to_bytes(body, 1024).await?, "restored");
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn lru_recovers_after_external_cleanup() -> Result<()> {
+		let tmp = tempfile::tempdir()?;
+		let c = Cache::open(Config {
+			enabled: true,
+			directory: Some(tmp.path().into()),
+			max_size: Some("50B".into()),
+			ttl: None,
+		})?;
+		let a = key("a", "");
+		let b = key("b", "");
+		drain(c.wrap(a.clone(), res("fixture"), None, None)).await;
+		fs::remove_file(c.root.join(&a))?;
+		drain(c.wrap(b.clone(), res("fixture"), None, None)).await;
+		assert!(c.hit(&b).await.is_some());
+		assert!(c.hit(&a).await.is_none());
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn truncated_entry_rejected_after_restart() -> Result<()> {
+		let tmp = tempfile::tempdir()?;
+		let cfg = || Config {
+			enabled: true,
+			directory: Some(tmp.path().into()),
+			max_size: Some("50B".into()),
+			ttl: None,
+		};
+		let a = key("a", "");
+		let c = Cache::open(cfg())?;
+		drain(c.wrap(a.clone(), res("fixture"), None, None)).await;
+		let file = c.root.join(&a);
+		drop(c);
+		File::options()
+			.write(true)
+			.open(&file)?
+			.set_len(file.metadata()?.len() - 1)?;
+		let reopened = Cache::open(cfg())?;
+		assert!(reopened.hit(&a).await.is_none());
+		assert_eq!(reopened.index.lock().unwrap().used, 0);
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn old_stream_cannot_cancel_replacement() -> Result<()> {
+		let tmp = tempfile::tempdir()?;
+		let c = Cache::open(Config {
+			enabled: true,
+			directory: Some(tmp.path().into()),
+			max_size: Some("50B".into()),
+			ttl: None,
+		})?;
+		let k = key("object", "");
+		let mut first = c
+			.wrap(k.clone(), res("first"), None, None)
+			.into_body()
+			.into_data_stream();
+		assert_eq!(first.next().await.unwrap()?, "first");
+		fs::remove_file(c.root.join(&k))?;
+		assert!(c.hit(&k).await.is_none());
+		let second = c.wrap(k.clone(), res("second"), None, None);
+		drop(first);
+		assert!(c.index.lock().unwrap().pending.contains_key(&k));
+		drain(second).await;
+		let body = c.hit(&k).await.unwrap().into_body();
+		assert_eq!(axum::body::to_bytes(body, 1024).await?, "second");
+		Ok(())
 	}
 }

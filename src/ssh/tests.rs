@@ -172,3 +172,40 @@ async fn locally_closed_channels_finish_on_one_connection() -> Result<()> {
 	task.abort();
 	Ok(())
 }
+
+#[tokio::test]
+async fn known_hosts_rejects_markers_even_with_a_matching_plain_key() -> Result<()> {
+	let (_dir, cfg, _, _) = setup().await?;
+	let entry = fs::read_to_string(&cfg.known_hosts)?;
+	for marker in ["@revoked", "@cert-authority", "@unsupported"] {
+		for (line, contents) in [
+			(2, format!("{entry}{marker} {entry}")),
+			(2, format!("{entry} \t{marker}\t{entry}")),
+			(1, format!("\u{feff}{marker} {entry}{entry}")),
+		] {
+			fs::write(&cfg.known_hosts, contents)?;
+			let Err(error) = Identity::load(cfg.clone()) else {
+				panic!("accepted knownHosts with {marker}");
+			};
+			assert!(error.to_string().contains("knownHosts"));
+			assert!(error.to_string().contains(&format!("line {line}")));
+			assert!(error.to_string().contains(marker));
+		}
+	}
+	fs::write(&cfg.known_hosts, format!("  # @revoked\n\n{entry}"))?;
+	Identity::load(cfg)?;
+	Ok(())
+}
+
+#[tokio::test]
+async fn known_hosts_accepts_hashed_host_and_port() -> Result<()> {
+	let (_dir, cfg, _, _) = setup().await?;
+	let output = Command::new("ssh-keygen")
+		.args(["-q", "-H", "-f"])
+		.arg(&cfg.known_hosts)
+		.output()?;
+	ensure!(output.status.success(), "test ssh-keygen -H failed");
+	assert!(fs::read_to_string(&cfg.known_hosts)?.starts_with("|1|"));
+	Identity::load(cfg)?;
+	Ok(())
+}

@@ -14,11 +14,13 @@
 
 安装脚本适用于 Linux amd64 和 arm64。脚本会下载[最新发布版本](https://github.com/nikoano/retriever/releases/latest)，校验 SHA-256，并启动 systemd 或 OpenRC 服务。请先阅读 [install.sh](install.sh)，再以 root 身份执行。此命令需要已发布的版本。
 
+安装或更新时，如果系统中有 Cosign 3，安装脚本还会验证所下载二进制文件的签名。如果没有 Cosign，脚本会发出警告并只校验 SHA-256。下方命令会执行分支中的脚本。如需在以 root 身份执行代码前验证发布者，请使用[已签名的发布版本](SECURITY.md#проверка-выпуска)。
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- install
 ```
 
-如果命令名可用，安装脚本会创建短命令 `retr`。容器部署请参阅 [Docker、Compose、Podman 和 Kubernetes](docs/deploy.md)。
+如果命令名可用，安装脚本会创建短命令 `retr`。如果提示名称已被占用，请将下方命令中的 `retr` 替换为 `/usr/local/bin/retriever`。容器部署请参阅 [Docker、Compose、Podman 和 Kubernetes](docs/deploy.md)。
 
 使用 `sudo retr update` 更新服务。`sudo retr uninstall` 会保留数据。加上 `--purge` 还会删除已注册实例的配置和工作目录。
 

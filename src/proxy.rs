@@ -127,7 +127,11 @@ impl Accept {
 	}
 
 	fn acme(config: AcmeConfig<Infallible>, directory: &std::path::Path) -> Result<Self> {
-		std::fs::create_dir_all(directory)?;
+		use std::os::unix::fs::DirBuilderExt;
+		std::fs::DirBuilder::new()
+			.recursive(true)
+			.mode(0o700)
+			.create(directory)?;
 		let mut state = config
 			.cache_compose(
 				CertificateCache(directory.to_owned()),
@@ -184,7 +188,7 @@ pub async fn listener(addr: SocketAddr, tls: Tls, app: App, net: Arc<Network>) -
 	tracing::info!("listening on {addr}");
 	loop {
 		let slot = permits.clone().acquire_owned().await?;
-		let (io, _) = socket.accept().await?;
+		let (io, _) = net::accept_tcp(&socket).await?;
 		let app = app.clone();
 		let net = net.clone();
 		let accept = accept.clone();
@@ -301,12 +305,14 @@ async fn socks_request(io: &mut BoxIo, auth: Option<&Login>) -> Result<(String, 
 	Ok((host, io.read_u16().await?))
 }
 fn strip(h: &mut header::HeaderMap) {
-	if let Some(v) = h.get(header::CONNECTION).cloned()
-		&& let Ok(v) = v.to_str()
-	{
-		for name in v.split(',') {
-			h.remove(name.trim());
-		}
+	let names: Vec<_> = h
+		.get_all(header::CONNECTION)
+		.iter()
+		.flat_map(|v| v.as_bytes().split(|b| *b == b','))
+		.filter_map(|name| header::HeaderName::from_bytes(name.trim_ascii()).ok())
+		.collect();
+	for name in names {
+		h.remove(name);
 	}
 	for key in [
 		"connection",
@@ -377,6 +383,36 @@ async fn forward(
 	let mut res = net::exchange(io, req.map(Body::new)).await?;
 	strip(res.headers_mut());
 	Ok(res.map(Body::new))
+}
+
+// Активная TCP-проба туннеля открыла бы канал до целевого сервиса.
+pub fn tunnel_health(addr: SocketAddr) -> Result<()> {
+	use std::io::BufRead;
+	let (table, host) = match addr.ip() {
+		IpAddr::V4(ip) => (
+			"/proc/self/net/tcp",
+			format!("{:08X}", u32::from_ne_bytes(ip.octets())),
+		),
+		IpAddr::V6(ip) => {
+			let mut host = String::new();
+			for word in ip.octets().as_chunks::<4>().0 {
+				use std::fmt::Write;
+				write!(host, "{:08X}", u32::from_ne_bytes(*word))?;
+			}
+			("/proc/self/net/tcp6", host)
+		}
+	};
+	let local = format!("{host}:{:04X}", addr.port());
+	let file = std::fs::File::open(table).with_context(|| format!("reading {table}"))?;
+	for line in std::io::BufReader::new(file).lines() {
+		let line = line?;
+		let mut fields = line.split_ascii_whitespace();
+		if fields.nth(1) == Some(local.as_str()) && fields.nth(1) == Some("0A") {
+			println!("{addr}: listening");
+			return Ok(());
+		}
+	}
+	bail!("{addr}: tunnel not listening")
 }
 
 pub async fn healthcheck(addr: SocketAddr) -> Result<()> {

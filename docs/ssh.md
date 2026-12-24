@@ -28,14 +28,19 @@ sudo install -d -o retriever -g retriever -m 700 /var/lib/retriever/config/ssh
 sudo -u retriever ssh-keygen -q -t ed25519 -N '' -f /var/lib/retriever/config/ssh/host_ed25519
 ```
 
-Публичные ключи клиентов хранятся в `/var/lib/retriever/config/ssh/authorized_keys`, по одному ключу OpenSSH на строку. Опции перед ключом не поддерживаются. Права на изменение файла должны быть только у администратора. Пользователю службы нужен доступ на чтение.
+Для списка доверенных клиентов нужен отдельный файл `authorized_keys`, по одному публичному ключу OpenSSH на строку. Опции перед ключом не поддерживаются. В примере для первой установки файл содержит только проверенный ключ клиента `id_ed25519.pub`. При обновлении списка в него должны входить все разрешённые ключи, поскольку `install` заменяет файл целиком.
+
+```sh
+sudo install -d -o root -g retriever -m 750 /etc/retriever/ssh
+sudo install -o root -g retriever -m 640 id_ed25519.pub /etc/retriever/ssh/authorized_keys
+```
 
 ```yaml
 server:
   listen: "0.0.0.0:2222"
   username: relay
   hostKey: /var/lib/retriever/config/ssh/host_ed25519
-  authorizedKeys: /var/lib/retriever/config/ssh/authorized_keys
+  authorizedKeys: /etc/retriever/ssh/authorized_keys
   allowReverse: false
   gatewayPorts: false
 ```
@@ -46,15 +51,18 @@ server:
 
 Для проверки хоста нужен публичный ключ, полученный заранее через доверенный канал, например через консоль VPS. Для Retriever это `host_ed25519.pub` из предыдущего раздела. В OpenSSH список ключей можно получить командой `sshd -T` на сервере и взять соответствующие файлы `.pub`.
 
-В примере ниже проверенный публичный ключ уже скопирован на клиент под именем `verified-host.pub`. Команды создают отдельный файл `known_hosts`.
+В примере ниже проверенный публичный ключ уже скопирован на клиент под именем `verified-host.pub`. Команды создают отдельный файл `known_hosts` для первой установки. Как и для `authorized_keys` на сервере Retriever, файл и все родительские каталоги должны быть защищены от записи пользователем службы. В каталоге с правом записи служба могла бы подменить даже файл, принадлежащий `root`.
 
 ```sh
 printf '[ssh.example.org]:2222 ' > known_hosts
 cat verified-host.pub >> known_hosts
-sudo install -o root -g retriever -m 640 known_hosts /var/lib/retriever/config/ssh/known_hosts
+sudo install -d -o root -g retriever -m 750 /etc/retriever/ssh
+sudo install -o root -g retriever -m 640 known_hosts /etc/retriever/ssh/known_hosts
 ```
 
 Для порта 22 первое поле записывается без скобок и порта, например `ssh.example.org`. Имя или IP-адрес должны совпадать со значением `host`. Для каждого ключа нужна отдельная строка.
+
+Клиент отклоняет весь файл `knownHosts` при любом маркере OpenSSH, включая `@revoked` и `@cert-authority`, даже если строка относится к другому хосту. Для Retriever нужен отдельный список проверенных действующих ключей. Удаление одного лишь маркера `@revoked` сделает отозванный ключ доверенным.
 
 Если ключи получены через `ssh-keyscan`, отпечаток каждого ключа нужно вычислить командой `ssh-keygen -lf` и сверить с отпечатком из независимого доверенного источника **до** добавления ключа. Клиент отклонит неизвестный или изменившийся ключ. Сертификаты хоста не поддерживаются.
 
@@ -76,7 +84,7 @@ upstreams:
     port: 2222
     username: relay
     privateKey: /var/lib/retriever/config/ssh/id_ed25519
-    knownHosts: /var/lib/retriever/config/ssh/known_hosts
+    knownHosts: /etc/retriever/ssh/known_hosts
 ```
 
 Следующие команды проверяют конфигурацию и запускают клиент на переднем плане. Если клиент работает как служба, после проверки конфигурации достаточно выполнить `sudo retr restart` вместо `run`.

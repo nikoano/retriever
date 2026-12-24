@@ -38,6 +38,7 @@ fn config_precedence_and_fail_closed() -> Result<()> {
 		"cache.enabled=true",
 		"mirror.auth=bad",
 		"mirror.listen=bad",
+		"mirror.listen=127.0.0.1:0",
 		"upstreams=[]",
 	] {
 		let out = command()
@@ -130,5 +131,22 @@ async fn read_only_mirror_authentication() -> Result<()> {
 	.await
 	.context("listener timeout")??;
 	child.kill().await?;
+	Ok(())
+}
+
+#[test]
+fn duplicate_acme_domain_requires_one_challenge_listener() -> Result<()> {
+	let mut yaml = tempfile::NamedTempFile::new()?;
+	yaml.write_all(b"http: {listen: '127.0.0.1:8443', tls: {mode: auto, domain: mirror.example.org}}\nmirror: {listen: '127.0.0.1:9443', publicUrl: 'https://mirror.example.org', auth: {password: test}, tls: {mode: auto, domain: mirror.example.org}}\nupstreams: [{type: direct}]\n")?;
+	let run = |domain: &str| {
+		cli()
+			.args(["check", "-c"])
+			.arg(yaml.path())
+			.args(["--set", &format!("http.tls.domain={domain}")])
+			.output()
+	};
+	assert!(run("proxy.example.org")?.status.success());
+	assert!(!run("MIRROR.EXAMPLE.ORG.")?.status.success());
+	assert!(!run("mirror.example.org")?.status.success());
 	Ok(())
 }

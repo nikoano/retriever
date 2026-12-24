@@ -1,4 +1,7 @@
-use std::io::Read;
+use std::{
+	io::{self, Read, Write},
+	sync::LazyLock,
+};
 
 use anyhow::{Context, Result, ensure};
 use flate2::read::GzDecoder;
@@ -6,7 +9,28 @@ use serde_json::{Value, json};
 
 use super::{METADATA_LIMIT, Metadata, Route, composer_zip, release_path};
 
+#[derive(Default)]
+struct Output(Vec<u8>);
+
+impl Write for Output {
+	fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+		if data.len() > METADATA_LIMIT - self.0.len() {
+			return Err(io::Error::other("metadata too large"));
+		}
+		self.0.extend_from_slice(data);
+		Ok(data.len())
+	}
+
+	fn flush(&mut self) -> io::Result<()> {
+		Ok(())
+	}
+}
+
 impl Route {
+	pub fn may_rewrite(&self) -> bool {
+		self.metadata.is_some()
+	}
+
 	pub fn needs_rewrite(&self, content_type: &str) -> bool {
 		match self.metadata {
 			None => false,
@@ -41,20 +65,26 @@ impl Route {
 				if !content_type.contains("json") && !body.trim_ascii_start().starts_with(b"{") =>
 			{
 				let html = std::str::from_utf8(body)?;
-				Ok(html
-					.replace(
-						"https://files.pythonhosted.org/packages/",
-						&format!("{public_base}/pypi/packages/"),
+				static LINKS: LazyLock<regex::Regex> = LazyLock::new(|| {
+					regex::Regex::new(
+						r#"https://files\.pythonhosted\.org/packages/|https://pypi\.org/simple/|href="/simple/"#,
 					)
-					.replace(
-						"https://pypi.org/simple/",
-						&format!("{public_base}/pypi/simple/"),
-					)
-					.replace(
-						"href=\"/simple/",
-						&format!("href=\"{public_base}/pypi/simple/"),
-					)
-					.into_bytes())
+					.unwrap()
+				});
+				let mut out = Output::default();
+				let mut offset = 0;
+				for found in LINKS.find_iter(html) {
+					out.write_all(&body[offset..found.start()])?;
+					let (prefix, path) = match found.as_str() {
+						"https://files.pythonhosted.org/packages/" => ("", "packages"),
+						"https://pypi.org/simple/" => ("", "simple"),
+						_ => ("href=\"", "simple"),
+					};
+					write!(out, "{prefix}{public_base}/pypi/{path}/")?;
+					offset = found.end();
+				}
+				out.write_all(&body[offset..])?;
+				Ok(out.0)
 			}
 			format => {
 				let mut doc: Value = serde_json::from_slice(body)?;
@@ -108,7 +138,9 @@ impl Route {
 					Metadata::Composer => rewrite_composer(&mut doc, public_base),
 					Metadata::Helm => unreachable!(),
 				}
-				Ok(serde_json::to_vec(&doc)?)
+				let mut out = Output::default();
+				serde_json::to_writer(&mut out, &doc)?;
+				Ok(out.0)
 			}
 		}
 	}
@@ -166,7 +198,10 @@ impl Route {
 					.is_some_and(|urls| !urls.is_empty())
 			});
 		}
-		Ok(noyalib::to_string(&index)?.into_bytes())
+		// Индекс уже представлен как Value, повторная сериализация через Serde копирует дерево.
+		let yaml = noyalib::to_string_value(&index)?;
+		ensure!(yaml.len() <= METADATA_LIMIT, "metadata too large");
+		Ok(yaml.into_bytes())
 	}
 }
 

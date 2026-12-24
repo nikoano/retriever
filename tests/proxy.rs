@@ -134,7 +134,7 @@ async fn http_auth_forward_and_connect() -> Result<()> {
 
 		let mut req = TcpStream::connect(proxy).await?;
 		let request = format!(
-			"GET http://{addr}/hello?q=ok HTTP/1.1\r\nHost: ignored.test\r\n{BASIC}Connection: close\r\n\r\n"
+			"GET http://{addr}/hello?q=ok HTTP/1.1\r\nHost: ignored.test\r\n{BASIC}Connection: close\r\nConnection: X-Local\r\nX-Local: request\r\n\r\n"
 		);
 		req.write_all(request.as_bytes()).await?;
 		let (mut origin, _) = dst.accept().await?;
@@ -146,10 +146,13 @@ async fn http_auth_forward_and_connect() -> Result<()> {
 				.contains(&format!("host: {addr}\r\n"))
 		);
 		assert!(!request.to_ascii_lowercase().contains("proxy-authorization"));
+		assert!(!request.to_ascii_lowercase().contains("x-local"));
 		origin
-			.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+			.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\nConnection: X-Local\r\nX-Local: response\r\nContent-Length: 2\r\n\r\nok")
 			.await?;
-		assert!(headers(&mut req).await?.starts_with("HTTP/1.1 200 "));
+		let response = headers(&mut req).await?;
+		assert!(response.starts_with("HTTP/1.1 200 "));
+		assert!(!response.to_ascii_lowercase().contains("x-local"));
 		let mut body = [0; 2];
 		req.read_exact(&mut body).await?;
 		assert_eq!(&body, b"ok");
@@ -212,6 +215,79 @@ upstreams:
 			.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")
 			.await?;
 		roundtrip(socket, dst).await
+	})
+	.await?
+}
+
+#[tokio::test]
+async fn health_does_not_open_a_tunnel() -> Result<()> {
+	let dst = listen().await?;
+	let target = dst.local_addr()?;
+	let config = |addr| {
+		format!(
+			"tunnels: [{{listen: '{addr}', target: '{target}'}}]\nupstreams: [{{type: direct}}]"
+		)
+	};
+	let (_child, addr, first) = start(config).await?;
+	drop(first);
+	drop(timeout(LIMIT, dst.accept()).await??);
+	let mut yaml = tempfile::NamedTempFile::new()?;
+	yaml.write_all(config(addr).as_bytes())?;
+	let result = Command::new(env!("CARGO_BIN_EXE_retriever"))
+		.args(["health", "-c"])
+		.arg(yaml.path())
+		.env_clear()
+		.output()
+		.await?;
+	assert!(result.status.success(), "{:?}", result.stderr);
+	assert!(
+		timeout(Duration::from_millis(300), dst.accept())
+			.await
+			.is_err()
+	);
+	Ok(())
+}
+
+#[tokio::test]
+async fn one_target_error_does_not_disable_a_healthy_proxy() -> Result<()> {
+	let primary = listen().await?;
+	let secondary = listen().await?;
+	let (_child, proxy, mut first) = start(|addr| format!(
+		"http: {{listen: '{addr}'}}\nupstreams:\n  - {{type: http, address: '{}'}}\n  - {{type: http, address: '{}'}}",
+		primary.local_addr().unwrap(), secondary.local_addr().unwrap()
+	)).await?;
+	timeout(LIMIT, async {
+		first
+			.write_all(b"CONNECT one.test:443 HTTP/1.1\r\nHost: one.test:443\r\n\r\n")
+			.await?;
+		for upstream in [&primary, &secondary] {
+			let (mut stream, _) = upstream.accept().await?;
+			assert!(
+				headers(&mut stream)
+					.await?
+					.starts_with("CONNECT one.test:443 ")
+			);
+			stream
+				.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+				.await?;
+		}
+		assert!(headers(&mut first).await?.starts_with("HTTP/1.1 502 "));
+		let mut second = TcpStream::connect(proxy).await?;
+		second
+			.write_all(b"CONNECT two.test:443 HTTP/1.1\r\nHost: two.test:443\r\n\r\n")
+			.await?;
+		let (mut stream, _) = tokio::select! {
+			res = primary.accept() => res?,
+			_ = secondary.accept() => anyhow::bail!("primary incorrectly skipped"),
+		};
+		assert!(
+			headers(&mut stream)
+				.await?
+				.starts_with("CONNECT two.test:443 ")
+		);
+		stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await?;
+		assert!(headers(&mut second).await?.starts_with("HTTP/1.1 200 "));
+		Ok(())
 	})
 	.await?
 }

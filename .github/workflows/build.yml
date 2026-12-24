@@ -126,6 +126,10 @@ jobs:
     name: Публикация в GHCR и GitHub Releases
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [build, audit]
+    # Проверка версий и обновление latest выполняются последовательно для всех тегов.
+    concurrency:
+      group: retriever-release
+      queue: max
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -171,12 +175,25 @@ jobs:
             --tag "$image:${GITHUB_REF_NAME#v}" --push dist
           digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
           cosign sign --yes "$image@$digest"
-          docker buildx imagetools create --tag "$image:latest" "$image@$digest"
 
-      - name: Создать релиз с бинарниками, установщиком и подписями
+      - name: Создать релиз и обновить latest для старшей стабильной версии
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+          stable=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))')
+          newest=$(printf '%s\n' "$stable" "$GITHUB_REF_NAME" | LC_ALL=C sort -V | tail -n 1)
+          latest=false
+          if [[ "$newest" == "$GITHUB_REF_NAME" ]]; then
+            latest=true
+          fi
+
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --latest="$latest" \
             dist/retriever-linux-amd64 dist/retriever-linux-arm64 dist/install.sh \
             dist/SHA256SUMS dist/LICENSE dist/*.sigstore.json
+          if [[ "$latest" == true ]]; then
+            image="ghcr.io/${GITHUB_REPOSITORY,,}"
+            digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
+            docker buildx imagetools create --tag "$image:latest" "$image@$digest"
+          fi

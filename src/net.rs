@@ -13,7 +13,10 @@ use std::{
 	sync::{Arc, LazyLock, Mutex},
 	time::{Duration, Instant},
 };
-use tokio::{net::TcpStream, time::timeout};
+use tokio::{
+	net::{TcpListener, TcpStream},
+	time::{timeout, timeout_at},
+};
 use tokio_rustls::{
 	TlsConnector,
 	rustls::{ClientConfig, RootCertStore},
@@ -21,6 +24,28 @@ use tokio_rustls::{
 use url::Url;
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+pub async fn accept_tcp(listener: &TcpListener) -> std::io::Result<(TcpStream, SocketAddr)> {
+	use std::io::ErrorKind;
+	loop {
+		match listener.accept().await {
+			Ok(client) => return Ok(client),
+			Err(e) => match e.kind() {
+				ErrorKind::InvalidInput | ErrorKind::NotConnected | ErrorKind::Unsupported => {
+					return Err(e);
+				}
+				ErrorKind::Interrupted
+				| ErrorKind::ConnectionAborted
+				| ErrorKind::ConnectionReset => continue,
+				_ => {
+					tracing::warn!(error = %e, "TCP accept failed, retrying");
+					tokio::time::sleep(Duration::from_secs(1)).await;
+				}
+			},
+		}
+	}
+}
+
 pub struct Network {
 	exits: Vec<Exit>,
 	pub clients: tokio_util::task::TaskTracker,
@@ -88,8 +113,14 @@ pub async fn exchange(io: BoxIo, req: Request<Body>) -> Result<Response<Incoming
 	});
 	Ok(timeout(Duration::from_secs(90), client.send_request(req)).await??)
 }
-async fn via_http(p: &Proxy, secure: bool, host: &str, port: u16) -> Result<BoxIo> {
-	let mut io: BoxIo = Box::new(TcpStream::connect(&p.address).await?);
+async fn via_http(
+	socket: TcpStream,
+	p: &Proxy,
+	secure: bool,
+	host: &str,
+	port: u16,
+) -> Result<BoxIo> {
+	let mut io: BoxIo = Box::new(socket);
 	if secure {
 		io = tls(io, &authority(&p.address)?.0).await?;
 	}
@@ -111,27 +142,46 @@ async fn via_http(p: &Proxy, secure: bool, host: &str, port: u16) -> Result<BoxI
 }
 impl Exit {
 	async fn dial(&self, host: &str, port: u16) -> Result<BoxIo> {
-		match &self.kind {
-			Kind::Direct => Ok(Box::new(TcpStream::connect((host, port)).await?)),
-			Kind::Ssh(pool) => pool.connect(host, port).await,
-			Kind::Http(p, s) => via_http(p, *s, host, port).await,
-			Kind::Socks(p) => {
-				use tokio_socks::tcp::Socks5Stream;
-				let addr = host_port(host, port);
-				let stream = if let Some(a) = &p.auth {
-					Socks5Stream::connect_with_password(
-						p.address.as_str(),
-						addr.as_str(),
-						&a.username,
-						&a.password,
-					)
-					.await?
-				} else {
-					Socks5Stream::connect(p.address.as_str(), addr.as_str()).await?
-				};
-				Ok(Box::new(stream))
+		let proxy = match &self.kind {
+			Kind::Direct => {
+				return Ok(Box::new(
+					timeout(CONNECT_TIMEOUT, TcpStream::connect((host, port))).await??,
+				));
 			}
-		}
+			Kind::Ssh(pool) => return pool.connect(host, port).await,
+			Kind::Http(p, _) | Kind::Socks(p) => p,
+		};
+		let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
+		// Только сбой соединения с самим прокси влияет на маршруты к другим целям.
+		let socket = timeout_at(deadline, TcpStream::connect(&proxy.address))
+			.await
+			.context("proxy connection timed out")
+			.and_then(|r| r.map_err(Into::into));
+		*self.retry.lock().unwrap() = socket
+			.is_err()
+			.then(|| Instant::now() + Duration::from_secs(5));
+		let socket = socket?;
+		timeout_at(deadline, async {
+			if let Kind::Http(_, secure) = &self.kind {
+				return via_http(socket, proxy, *secure, host, port).await;
+			}
+			use tokio_socks::tcp::Socks5Stream;
+			let addr = host_port(host, port);
+			let stream = if let Some(a) = &proxy.auth {
+				Socks5Stream::connect_with_password_and_socket(
+					socket,
+					addr.as_str(),
+					&a.username,
+					&a.password,
+				)
+				.await?
+			} else {
+				Socks5Stream::connect_with_socket(socket, addr.as_str()).await?
+			};
+			Ok(Box::new(stream) as BoxIo)
+		})
+		.await
+		.context("proxy handshake timed out")?
 	}
 }
 impl Network {
@@ -183,25 +233,14 @@ impl Network {
 			{
 				continue;
 			}
-			let result = if matches!(exit.kind, Kind::Ssh(_)) {
-				exit.dial(host, port).await
-			} else {
-				timeout(CONNECT_TIMEOUT, exit.dial(host, port))
-					.await
-					.context("connection timed out")
-					.and_then(|r| r)
-			};
+			let result = exit.dial(host, port).await;
 			let result = match (result, server_name) {
 				(Ok(io), Some(name)) => tls(io, name).await,
 				(result, _) => result,
 			};
 			match result {
-				Ok(io) => {
-					*exit.retry.lock().unwrap() = None;
-					return Ok(io);
-				}
+				Ok(io) => return Ok(io),
 				Err(e) => {
-					*exit.retry.lock().unwrap() = Some(Instant::now() + Duration::from_secs(5));
 					tracing::debug!(index = i, "outbound connection failed");
 					last = Some(e);
 				}
@@ -277,7 +316,10 @@ fn public(ip: IpAddr) -> bool {
 
 impl Network {
 	pub async fn doctor(&self, url: &Url) -> Result<()> {
-		let host = url.host_str().context("missing host")?;
+		let host = url
+			.host_str()
+			.context("missing host")?
+			.trim_matches(['[', ']']);
 		let port = url.port_or_known_default().context("missing port")?;
 		ensure!(
 			url.scheme() == "https" && !self.exits.is_empty(),
@@ -289,7 +331,10 @@ impl Network {
 				let stream = e.dial(host, port).await?;
 				let conn = tls(stream, host).await?;
 				let req = Request::head(&url[url::Position::BeforePath..url::Position::AfterQuery])
-					.header("Host", host)
+					.header(
+						"Host",
+						&url[url::Position::BeforeHost..url::Position::AfterPort],
+					)
 					.body(Body::empty())?;
 				Ok::<_, anyhow::Error>(exchange(conn, req).await?.status())
 			};

@@ -303,3 +303,17 @@ fn go_checksum_proxy() {
 			.is_err()
 	);
 }
+
+#[test]
+fn pypi_html_links_are_rewritten_once() {
+	let route = route("/pypi/simple/pip/");
+	assert!(route.may_rewrite());
+	let html = r#"π <a href="/simple/pip/">pip</a> https://pypi.org/simple/pip/ https://files.pythonhosted.org/packages/pip.whl#sha256=1"#;
+	let output = route.rewrite(html.as_bytes(), "text/html", LOCAL).unwrap();
+	assert_eq!(
+		String::from_utf8(output).unwrap(),
+		format!(
+			r#"π <a href="{LOCAL}/pypi/simple/pip/">pip</a> {LOCAL}/pypi/simple/pip/ {LOCAL}/pypi/packages/pip.whl#sha256=1"#
+		)
+	);
+}

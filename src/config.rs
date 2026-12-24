@@ -229,7 +229,8 @@ pub fn read(path: Option<&std::path::Path>, overrides: &[String], no_auth: bool)
 impl Config {
 	pub fn validate(&self) -> Result<()> {
 		let mut listeners = std::collections::HashSet::new();
-		let mut listen = |addr| {
+		let mut listen = |addr: SocketAddr| {
+			ensure!(addr.port() != 0, "listener port must be nonzero");
 			ensure!(listeners.insert(addr), "duplicate listener {addr}");
 			Ok::<(), anyhow::Error>(())
 		};
@@ -260,6 +261,18 @@ impl Config {
 				"mirror.publicUrl must be the canonical origin (no trailing slash)"
 			);
 			if let Tls::Auto { domain, .. } = &m.tls {
+				if let Some(Tls::Auto {
+					domain: proxy_domain,
+					..
+				}) = self.http.as_ref().map(|http| &http.tls)
+				{
+					ensure!(
+						!proxy_domain
+							.trim_end_matches('.')
+							.eq_ignore_ascii_case(domain.trim_end_matches('.')),
+						"HTTP and mirror need separate ACME domains or a shared external TLS endpoint"
+					);
+				}
 				ensure!(
 					u.host_str() == Some(domain),
 					"TLS domain must match mirror.publicUrl"

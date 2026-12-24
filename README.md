@@ -14,11 +14,13 @@
 
 On Linux amd64 or arm64, the installer downloads the [latest release](https://github.com/nikoano/retriever/releases/latest), checks its SHA-256 and starts a systemd or OpenRC service. Review [install.sh](install.sh) before running it as root. The command requires a published release.
 
+When Cosign 3 is available, the installer also verifies the downloaded binary’s signature during installation and updates. Without Cosign it warns and checks SHA-256 only. The command below runs a script from the branch. To verify the publisher before running any code as root, use a [signed release](SECURITY.md#проверка-выпуска).
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- install
 ```
 
-The installer creates the short command `retr` if the name is available. For containers, see [Docker, Compose, Podman and Kubernetes](docs/deploy.md).
+The installer creates the short command `retr` if the name is available. If the installer reports a conflict, use `/usr/local/bin/retriever` in place of `retr` in all commands below. For containers, see [Docker, Compose, Podman and Kubernetes](docs/deploy.md).
 
 Use `sudo retr update` to update the service. `sudo retr uninstall` preserves data. Adding `--purge` also deletes registered instances’ configuration and working directories.
 

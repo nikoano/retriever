@@ -8,6 +8,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use axum::body::{Body, to_bytes};
+use futures_util::StreamExt;
 use hyper::{
 	Method, Request, Response, StatusCode,
 	body::Incoming,
@@ -16,6 +17,67 @@ use hyper::{
 use std::{sync::Arc, time::Duration};
 use tokio::time::timeout;
 use url::{Position, Url};
+
+const BODY_IDLE: Duration = Duration::from_secs(90);
+const METADATA_WAIT: Duration = Duration::from_secs(10);
+const CONDITIONS: [header::HeaderName; 6] = [
+	header::RANGE,
+	header::IF_RANGE,
+	header::IF_MATCH,
+	header::IF_NONE_MATCH,
+	header::IF_MODIFIED_SINCE,
+	header::IF_UNMODIFIED_SINCE,
+];
+
+fn with_idle_timeout(body: Body, idle: Duration) -> Body {
+	let mut source = body.into_data_stream();
+	Body::from_stream(async_stream::stream! {
+		// Время ожидания следующего опроса со стороны клиента не входит в таймаут.
+		loop {
+			match timeout(idle, source.next()).await {
+				Ok(Some(item)) => yield item,
+				Ok(None) => break,
+				Err(elapsed) => {
+					yield Err(axum::Error::new(elapsed));
+					break;
+				}
+			}
+		}
+	})
+}
+
+fn upstream_headers(headers: &HeaderMap, rewrite: bool) -> HeaderMap {
+	let mut out = HeaderMap::new();
+	for name in [header::ACCEPT, header::CACHE_CONTROL]
+		.iter()
+		.chain(CONDITIONS.iter().filter(|_| !rewrite))
+	{
+		for value in headers.get_all(name) {
+			out.append(name.clone(), value.clone());
+		}
+	}
+	out
+}
+
+fn rewritten_precondition(headers: &HeaderMap) -> Option<StatusCode> {
+	// У переписанного представления нет собственного ETag. Совпасть может только звёздочка.
+	if headers.get(header::IF_MATCH).is_some_and(|v| v != "*") {
+		return Some(StatusCode::PRECONDITION_FAILED);
+	}
+	if headers.get(header::IF_NONE_MATCH).is_some_and(|v| v == "*") {
+		return Some(StatusCode::NOT_MODIFIED);
+	}
+	None
+}
+
+fn bypass_cache(headers: &HeaderMap) -> bool {
+	headers.contains_key(header::CACHE_CONTROL)
+		|| CONDITIONS.iter().any(|name| headers.contains_key(name))
+		|| headers.get_all(header::ACCEPT).iter().nth(1).is_some()
+		|| headers
+			.get(header::ACCEPT)
+			.is_some_and(|v| v.to_str().is_err())
+}
 
 pub struct Gateway {
 	cfg: Mirror,
@@ -78,17 +140,8 @@ async fn send(
 			concat!("Retriever/", env!("CARGO_PKG_VERSION")),
 		)
 		.header(header::ACCEPT_ENCODING, "identity");
-	for k in [
-		header::ACCEPT,
-		header::RANGE,
-		header::IF_RANGE,
-		header::IF_NONE_MATCH,
-		header::IF_MODIFIED_SINCE,
-		header::CACHE_CONTROL,
-	] {
-		if let Some(v) = headers.get(&k) {
-			req = req.header(k, v)
-		}
+	for (name, value) in headers {
+		req = req.header(name, value);
 	}
 	if let Some(t) = token {
 		req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
@@ -183,6 +236,25 @@ impl Gateway {
 		Ok(Some(username))
 	}
 	pub async fn serve(&self, req: Request<Incoming>, net: &Network) -> Result<Reply> {
+		let mut reply = self
+			.handle(req, net)
+			.await
+			.unwrap_or_else(|_| error(StatusCode::BAD_GATEWAY));
+		if self.cfg.auth.enabled {
+			// Внешний кеш не должен выдавать ответ без проверки пароля и логина источника.
+			let headers = reply.headers_mut();
+			headers.insert(
+				header::CACHE_CONTROL,
+				header::HeaderValue::from_static("private, no-store"),
+			);
+			headers.append(
+				header::VARY,
+				header::HeaderValue::from_static("Authorization"),
+			);
+		}
+		Ok(reply)
+	}
+	async fn handle(&self, req: Request<Incoming>, net: &Network) -> Result<Reply> {
 		let method = req.method();
 		if !matches!(*method, Method::GET | Method::HEAD) {
 			return Ok(error(StatusCode::METHOD_NOT_ALLOWED));
@@ -231,18 +303,10 @@ impl Gateway {
 			}
 		};
 		let h = req.headers();
-		let cache = self.cache.as_ref().filter(|_| {
-			*method == Method::GET
-				&& source.cacheable()
-				&& ![
-					header::RANGE,
-					header::IF_NONE_MATCH,
-					header::IF_MODIFIED_SINCE,
-					header::CACHE_CONTROL,
-				]
-				.iter()
-				.any(|k| h.contains_key(k))
-		});
+		let cache = self
+			.cache
+			.as_ref()
+			.filter(|_| *method == Method::GET && source.cacheable() && !bypass_cache(h));
 		let key = cache::key(
 			source.url().as_str(),
 			h.get(header::ACCEPT)
@@ -263,19 +327,18 @@ impl Gateway {
 		} else {
 			None
 		};
-		let mut outgoing = h.clone();
-		if let Source::Package(route) = &source
-			&& route.needs_rewrite("application/json")
-		{
-			for k in [
-				header::IF_RANGE,
-				header::RANGE,
-				header::IF_NONE_MATCH,
-				header::IF_MODIFIED_SINCE,
-			] {
-				outgoing.remove(k);
-			}
-		}
+		let rewrite = matches!(&source, Source::Package(route) if route.may_rewrite());
+		let outgoing = upstream_headers(h, rewrite);
+		let slot = if rewrite && method == Method::GET {
+			let Ok(Ok(permit)) =
+				timeout(METADATA_WAIT, self.metadata.clone().acquire_owned()).await
+			else {
+				return Ok(error(StatusCode::SERVICE_UNAVAILABLE));
+			};
+			Some(permit)
+		} else {
+			None
+		};
 		let res = fetch(net, &source, method, &outgoing).await.inspect_err(
 			|e| tracing::warn!(host = source.url().host_str(), reason = %e, "mirror fetch failed"),
 		)?;
@@ -315,7 +378,7 @@ impl Gateway {
 			.unwrap_or("")
 			.to_string();
 		if status.is_success()
-			&& matches!(&source,Source::Package(route) if route.needs_rewrite(&content_type))
+			&& matches!(&source, Source::Package(route) if route.needs_rewrite(&content_type))
 		{
 			if status == 206 {
 				return Ok(error(StatusCode::RANGE_NOT_SATISFIABLE));
@@ -333,10 +396,13 @@ impl Gateway {
 			] {
 				headers.remove(k);
 			}
+			if let Some(status) = rewritten_precondition(h) {
+				return Ok(builder.status(status).body(Body::empty())?);
+			}
 			if method == Method::HEAD {
 				return Ok(builder.body(Body::empty())?);
 			}
-			let slot = self.metadata.clone().acquire_owned().await?;
+			let slot = slot.context("missing metadata permit")?;
 			let bytes = timeout(
 				Duration::from_secs(90),
 				to_bytes(Body::new(res.into_body()), METADATA_LIMIT),
@@ -355,15 +421,180 @@ impl Gateway {
 			ensure!(rewritten.len() <= METADATA_LIMIT, "metadata too large");
 			return Ok(builder.body(Body::from(rewritten))?);
 		}
-		let reply = builder.body(Body::new(res.into_body()))?;
+		let body = if method == Method::HEAD {
+			Body::empty()
+		} else {
+			with_idle_timeout(Body::new(res.into_body()), BODY_IDLE)
+		};
+		let reply = builder.body(body)?;
 		if let Some(c) = cache {
 			let digest = match source {
 				Source::Oci(r) => r.digest,
 				_ => None,
 			};
-			Ok(c.wrap(key, reply, digest, guard))
+			let cache = c.clone();
+			Ok(tokio::task::spawn_blocking(move || cache.wrap(key, reply, digest, guard)).await?)
 		} else {
 			Ok(reply)
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	async fn request(
+		gateway: Arc<Gateway>,
+		uri: &str,
+		auth: Option<&str>,
+	) -> Result<Response<Incoming>> {
+		let (client, server) = tokio::io::duplex(8192);
+		let net = Network::new(vec![])?;
+		tokio::spawn(async move {
+			let handler = hyper::service::service_fn(move |req| {
+				let g = gateway.clone();
+				let n = net.clone();
+				async move { g.serve(req, &n).await }
+			});
+			let _ = hyper::server::conn::http1::Builder::new()
+				.serve_connection(hyper_util::rt::TokioIo::new(server), handler)
+				.await;
+		});
+		let mut builder = Request::get(uri).header(header::HOST, "mirror.example.com");
+		if let Some(value) = auth {
+			builder = builder.header(header::AUTHORIZATION, value);
+		}
+		net::exchange(Box::new(client), builder.body(Body::empty())?).await
+	}
+	#[tokio::test]
+	async fn authenticated_responses_stay_private_on_hits_and_errors() -> Result<()> {
+		let dir = tempfile::tempdir()?;
+		let options = serde_json::from_value(serde_json::json!({
+			"enabled": true, "maxSize": "1MiB", "directory": dir.path(),
+		}))?;
+		let c = Cache::open(options)?;
+		let mirror: Mirror = noyalib::from_str(
+			"listen: 127.0.0.1:8080\npublicUrl: https://mirror.example.com\nauth: {password: test}\n",
+		)?;
+		let path = "/npm/fake/-/fake.tgz";
+		let key = cache::key(mirror.sources.route(path, None, true)?.url.as_str(), "");
+		let reply = Response::builder()
+			.header(header::CONTENT_LENGTH, 3)
+			.header(header::CACHE_CONTROL, "public, max-age=3600")
+			.header(header::VARY, "Accept")
+			.body(Body::from("abc"))?;
+		to_bytes(c.wrap(key.clone(), reply, None, None).into_body(), 32).await?;
+		let g = Arc::new(Gateway::new(mirror, Some(c.clone())));
+		for (uri, auth, status) in [
+			(path, None, 401),
+			("/v2/", Some("Bearer test"), 200),
+			(path, Some("Bearer test"), 200),
+		] {
+			let response = request(g.clone(), uri, auth).await?;
+			assert_eq!(response.status(), status);
+			assert_eq!(
+				response
+					.headers()
+					.get(header::CACHE_CONTROL)
+					.and_then(|v| v.to_str().ok()),
+				Some("private, no-store")
+			);
+			assert!(
+				response
+					.headers()
+					.get_all(header::VARY)
+					.iter()
+					.any(|v| v == "Authorization")
+			);
+			if uri == path && status == 200 {
+				assert!(
+					response
+						.headers()
+						.get_all(header::VARY)
+						.iter()
+						.any(|v| v == "Accept")
+				);
+				assert_eq!(to_bytes(Body::new(response.into_body()), 32).await?, "abc");
+			}
+		}
+		assert_eq!(
+			c.hit(&key).await.unwrap().headers()[header::CACHE_CONTROL],
+			"public, max-age=3600"
+		);
+		Ok(())
+	}
+	#[test]
+	fn conditions_only_apply_to_original_bytes() {
+		let mut request = HeaderMap::new();
+		request.append(
+			header::AUTHORIZATION,
+			header::HeaderValue::from_static("Bearer secret"),
+		);
+		request.append(
+			header::ACCEPT,
+			header::HeaderValue::from_static("application/json"),
+		);
+		request.append(
+			header::ACCEPT,
+			header::HeaderValue::from_static("text/html"),
+		);
+		let forwarded = upstream_headers(&request, false);
+		assert!(!forwarded.contains_key(header::AUTHORIZATION));
+		assert_eq!(forwarded.get_all(header::ACCEPT).iter().count(), 2);
+		assert!(bypass_cache(&request));
+		request.insert(
+			header::IF_MATCH,
+			header::HeaderValue::from_static("\"origin\""),
+		);
+		assert_eq!(
+			rewritten_precondition(&request),
+			Some(StatusCode::PRECONDITION_FAILED)
+		);
+		request.insert(header::IF_MATCH, header::HeaderValue::from_static("*"));
+		assert_eq!(rewritten_precondition(&request), None);
+		request.insert(header::IF_NONE_MATCH, header::HeaderValue::from_static("*"));
+		assert_eq!(
+			rewritten_precondition(&request),
+			Some(StatusCode::NOT_MODIFIED)
+		);
+		for name in CONDITIONS {
+			let mut h = HeaderMap::new();
+			h.insert(name.clone(), header::HeaderValue::from_static("test"));
+			assert!(bypass_cache(&h));
+			assert_eq!(upstream_headers(&h, false)[&name], "test");
+			assert!(!upstream_headers(&h, true).contains_key(&name));
+		}
+	}
+
+	#[tokio::test]
+	async fn idle_timeout_waits_for_demand() -> Result<()> {
+		let stream = futures_util::stream::iter([Ok::<_, std::io::Error>("a"), Ok("b")])
+			.chain(futures_util::stream::pending());
+		let mut stream = with_idle_timeout(Body::from_stream(stream), Duration::from_millis(10))
+			.into_data_stream();
+		assert_eq!(stream.next().await.unwrap()?, "a");
+		tokio::time::sleep(Duration::from_millis(25)).await;
+		assert_eq!(stream.next().await.unwrap()?, "b");
+		assert!(
+			timeout(Duration::from_secs(1), stream.next())
+				.await?
+				.unwrap()
+				.is_err()
+		);
+		assert!(stream.next().await.is_none());
+		Ok(())
+	}
+	#[tokio::test]
+	async fn metadata_permit_required_before_connecting() -> Result<()> {
+		let mirror: Mirror = noyalib::from_str(
+			"listen: 127.0.0.1:8080\npublicUrl: https://mirror.example.com\nauth: {enabled: false}\n",
+		)?;
+		let g = Arc::new(Gateway::new(mirror, None));
+		g.metadata.close();
+		let response = request(g, "/npm/lodash", None).await?;
+		assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+		assert!(!response.headers().contains_key(header::CACHE_CONTROL));
+		Ok(())
 	}
 }

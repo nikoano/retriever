@@ -147,10 +147,13 @@ async fn health(cfg: Config) -> Result<()> {
 	for l in [cfg.socks, cfg.http].into_iter().flatten() {
 		addrs.push(l.listen)
 	}
+	ensure!(
+		!addrs.is_empty() || !cfg.tunnels.is_empty(),
+		"no local listener"
+	);
 	for t in cfg.tunnels {
-		addrs.push(t.listen)
+		proxy::tunnel_health(t.listen)?;
 	}
-	ensure!(!addrs.is_empty(), "no local listener");
 	for addr in addrs {
 		proxy::healthcheck(addr).await?;
 	}

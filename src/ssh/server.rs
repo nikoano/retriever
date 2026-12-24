@@ -102,13 +102,16 @@ pub(super) async fn run(cfg: Server, socket: TcpListener) -> Result<()> {
 	let mut clients = JoinSet::new();
 	loop {
 		let (stream, _) = tokio::select! {
-			accepted = socket.accept() => accepted?,
+			accepted = crate::net::accept_tcp(&socket) => accepted?,
 			_ = clients.join_next(), if !clients.is_empty() => continue,
 		};
 		let Ok(permit) = handshakes.clone().try_acquire_owned() else {
 			continue;
 		};
-		stream.set_nodelay(true)?;
+		if let Err(error) = stream.set_nodelay(true) {
+			tracing::debug!("SSH TCP_NODELAY failed: {error}");
+			continue;
+		}
 		let (tx, rx) = oneshot::channel();
 		let peer = Peer {
 			access: access.clone(),
@@ -245,7 +248,22 @@ impl server::Handler for Peer {
 
 async fn forward(listener: TcpListener, handle: server::Handle) {
 	let slots = Arc::new(Semaphore::new(128));
-	while let Ok((mut socket, peer)) = listener.accept().await {
+	loop {
+		let (mut socket, peer) = match crate::net::accept_tcp(&listener).await {
+			Ok(connection) => connection,
+			Err(error) => {
+				tracing::warn!("SSH reverse listener failed: {error}");
+				// Клиент повторно регистрирует удалённые порты при переподключении.
+				let _ = handle
+					.disconnect(
+						russh::Disconnect::ByApplication,
+						"reverse listener failed".into(),
+						String::new(),
+					)
+					.await;
+				return;
+			}
+		};
 		let Ok(permit) = slots.clone().try_acquire_owned() else {
 			continue;
 		};

@@ -10,7 +10,8 @@ link=/usr/local/bin/retr
 etc=/etc/retriever
 data=/var/lib/retriever
 list=$etc/.instances
-release=https://github.com/nikoano/retriever/releases/latest/download
+marker=$etc/.binary-sha256
+repo=https://github.com/nikoano/retriever
 
 fail() {
 	echo "retriever: $*" >&2
@@ -144,12 +145,35 @@ fetch_binary() {
 		*) fail 'поддерживаются Linux amd64 и arm64' ;;
 	esac
 	asset=retriever-linux-$arch
+	tag=
+	release=$repo/releases/latest/download
+	if command -v cosign >/dev/null; then
+		# Файлы и identity должны относиться к одному и тому же тегу.
+		url=$(curl -qfsSL --proto '=https' "$repo/releases/latest" -o /dev/null --write-out '%{url_effective}')
+		tag=${url#"$repo/releases/tag/"}
+		case "$tag" in
+			''|*[!v0-9.]*) fail 'некорректный адрес последнего релиза' ;;
+		esac
+		[ "$url" = "$repo/releases/tag/$tag" ] || fail 'неожиданный адрес последнего релиза'
+		printf '%s\n' "$tag" | grep -Exq 'v[0-9]+[.][0-9]+[.][0-9]+' ||
+			fail 'ожидается тег релиза vX.Y.Z'
+		release=$repo/releases/download/$tag
+	fi
 	curl -qfsSL --proto '=https' "$release/SHA256SUMS" -o "$tmp/SHA256SUMS"
 	curl -qfsSL --proto '=https' "$release/$asset" -o "$tmp/new"
 	checksum=$(awk -v file="$asset" '$2 == file { print $1 }' "$tmp/SHA256SUMS")
 	[ "${#checksum}" = 64 ] || fail "не найдена контрольная сумма $asset"
 	actual=$(sha256sum "$tmp/new")
 	[ "${actual%% *}" = "$checksum" ] || fail "не совпадает SHA-256 для $asset"
+	if [ -n "$tag" ]; then
+		curl -qfsSL --proto '=https' "$release/$asset.sigstore.json" -o "$tmp/$asset.sigstore.json"
+		cosign verify-blob --bundle "$tmp/$asset.sigstore.json" \
+			--certificate-identity "$repo/.github/workflows/build.yml@refs/tags/$tag" \
+			--certificate-oidc-issuer https://token.actions.githubusercontent.com \
+			"$tmp/new" || fail "не удалось проверить подпись $asset для $tag"
+	else
+		echo 'Предупреждение: Cosign не найден, проверена только SHA-256. Подпись издателя не проверена.' >&2
+	fi
 }
 
 check_unit() {
@@ -159,9 +183,105 @@ check_unit() {
 	fi
 }
 
+# .instances сохраняется после удаления вместе с настройками. Сам по себе
+# этот файл не доказывает, что текущий бинарник установлен Retriever.
+check_binary() {
+	[ -e "$bin" ] || return 0
+	[ -f "$bin" ] || fail "$bin не обычный файл"
+	if [ -f "$marker" ]; then
+		actual=$(sha256sum "$bin")
+		[ "${actual%% *}" = "$(cat "$marker")" ] || fail "$bin изменён вне установщика"
+	elif [ -f "$list" ]; then
+		# В старых установках маркера нет. Проверяем оставшуюся управляемую службу.
+		(
+			while IFS= read -r id; do
+				instance_paths "$id"
+				if [ -f "$file" ]; then
+					check_unit
+					grep -Fxq "ExecStart=$bin run --config $conf" "$file" || grep -Fxq "command=$bin" "$file" || continue
+					exit 0
+				fi
+			done < "$list"
+			fail "$bin уже существует, принадлежность Retriever не подтверждена"
+		)
+	else
+		[ "$local_bin" = "$bin" ] || fail "$bin уже существует"
+	fi
+}
+
+mark_binary() {
+	actual=$(sha256sum "$bin")
+	printf '%s\n' "${actual%% *}" > "$tmp/marker"
+	mv -f "$tmp/marker" "$marker"
+}
+
+check_config() {
+	# Новый бинарник проверяется до замены, из каталога и с правами службы.
+	chown root:retriever "$tmp"
+	chmod 710 "$tmp"
+	# shellcheck disable=SC2016
+	set -- -c 'cd "$1" && exec "$2" check --config "$3"' retriever-check "$work" "$1" "$conf"
+	if command -v runuser >/dev/null; then
+		set -- runuser -u retriever -- /bin/sh "$@"
+	else
+		set -- su -s /bin/sh retriever "$@"
+	fi
+	if [ "$init" = systemd ]; then
+		custom=no
+		if systemctl show -p Environment -p EnvironmentFiles -p PassEnvironment --value "$unit.service" 2>/dev/null | grep -q . ||
+		   [ -d "$file.d" ] || [ -d /etc/systemd/system/retriever@.service.d ]; then
+			custom=yes
+		fi
+	elif [ -f "/etc/conf.d/$unit" ] || [ -f /etc/conf.d/retriever ]; then
+		custom=yes
+	else
+		custom=no
+	fi
+	if [ "$custom" = yes ]; then
+		echo "Для проверки $unit используется окружение установщика. Нужны те же переменные, что у службы." >&2
+		"$@"
+	else
+		env -i PATH="$PATH" "$@"
+	fi
+}
+
+# До успешной проверки конфигурации сохраняем файлы, подготовленные администратором.
+prepare_path() {
+	if [ -e "$1" ]; then
+		stat -c "%u:%g %a $1" "$1" >> "$tmp/permissions"
+	else
+		echo "$1" >> "$tmp/created"
+	fi
+}
+
+cleanup() {
+	if [ -f "$tmp/preflight" ]; then
+		if [ -f "$tmp/permissions" ]; then
+			while read -r owner mode path; do
+				chown "$owner" "$path"
+				chmod "$mode" "$path"
+			done < "$tmp/permissions"
+		fi
+		if [ -f "$tmp/created" ]; then
+			for path in "$conf" "$work" "$etc" "$data"; do
+				if grep -Fxq "$path" "$tmp/created"; then
+					if [ "$path" = "$conf" ]; then rm -f "$conf"; else rmdir "$path" 2>/dev/null || true; fi
+				fi
+			done
+		fi
+		if [ -e "$tmp/new-user" ]; then
+			if command -v userdel >/dev/null; then userdel retriever; else deluser retriever; fi
+		fi
+	fi
+	rm -rf "$tmp"
+}
+
 install_service() {
 	check_unit
 	[ ! -L "$conf" ] || fail "$conf — символическая ссылка"
+	[ ! -L "$work" ] || fail "$work — символическая ссылка"
+	[ ! -e "$conf" ] || [ -f "$conf" ] || fail "$conf не обычный файл"
+	[ ! -e "$work" ] || [ -d "$work" ] || fail "$work не каталог"
 	if [ ! -f "$conf" ] && [ "$name" != config ]; then
 		fail "подготовь $conf с отдельным портом до установки экземпляра"
 	fi
@@ -172,6 +292,7 @@ install_service() {
 			fetch_binary
 		fi
 	fi
+	: > "$tmp/preflight"
 	if [ ! -f "$list" ]; then
 		if id -u retriever >/dev/null 2>&1; then
 			fail 'пользователь retriever уже существует'
@@ -182,11 +303,15 @@ install_service() {
 			addgroup -S retriever
 			adduser -S -D -H -h "$data" -s /sbin/nologin -G retriever retriever
 		fi
+		: > "$tmp/new-user"
+		prepare_path "$etc"
+		prepare_path "$data"
 		mkdir -p "$etc" "$data"
 		chown root:retriever "$etc" "$data"
 		chmod 750 "$etc" "$data"
-		: > "$list"
 	fi
+	prepare_path "$conf"
+	prepare_path "$work"
 	if [ ! -f "$conf" ]; then
 		cat > "$conf" <<'EOF'
 socks:
@@ -197,21 +322,24 @@ EOF
 	fi
 	chown root:retriever "$conf"
 	chmod 640 "$conf"
-	[ ! -L "$work" ] || fail "$work — символическая ссылка"
 	mkdir -p "$work"
 	chown retriever:retriever "$work"
 	chmod 700 "$work"
+	candidate=$bin
 	if [ -f "$tmp/new" ]; then
 		chmod 755 "$tmp/new"
-		mv "$tmp/new" "$bin"
+		candidate=$tmp/new
 	fi
+	check_config "$candidate"
+	rm "$tmp/preflight"
+	if [ "$candidate" != "$bin" ]; then mv "$candidate" "$bin"; fi
+	mark_binary
+	grep -qx "$name" "$list" 2>/dev/null || echo "$name" >> "$list"
 	if [ ! -e "$link" ] && [ ! -L "$link" ]; then
 		ln -s retriever "$link"
 	elif [ "$(readlink "$link" || true)" != retriever ]; then
 		echo "$link уже занят, используй $bin" >&2
 	fi
-	(cd "$work" && "$bin" check --config "$conf")
-	grep -qx "$name" "$list" || echo "$name" >> "$list"
 	write_service
 	control enable
 	restart_service || fail "служба $unit не запустилась, см. журнал"
@@ -226,17 +354,19 @@ update_binary() {
 		instance_paths "$id"
 		check_unit
 		if active; then
-			(cd "$work" && "$tmp/new" check --config "$conf")
+			check_config "$tmp/new"
 			running="$running $id"
 		fi
 	done < "$list"
 	ln "$bin" "$tmp/prev"
 	mv -f "$tmp/new" "$bin"
+	mark_binary
 	for id in $running; do
 		instance_paths "$id"
 		if ! restart_service; then
 			echo "Ошибка запуска $unit, возвращаю предыдущий бинарник" >&2
 			mv -f "$tmp/prev" "$bin"
+			mark_binary
 			for old in $running; do
 				instance_paths "$old"
 				control restart || echo "Проверь службу $unit" >&2
@@ -262,7 +392,7 @@ uninstall() {
 	done < "$list"
 	if [ "$init" = systemd ]; then systemctl daemon-reload; fi
 	if [ "$(readlink "$link" || true)" = retriever ]; then rm -f "$link"; fi
-	rm -f "$bin"
+	rm -f "$bin" "$marker"
 	if [ "$purge" = yes ]; then
 		if id -u retriever >/dev/null 2>&1; then
 			if command -v userdel >/dev/null; then userdel retriever; else deluser retriever; fi
@@ -316,19 +446,19 @@ main() {
 		*) fail "неизвестная команда $command" ;;
 	esac
 	[ "$(id -u)" = 0 ] || fail 'требуются права root'
-	for path in "$etc" "$list" "$data" "$bin"; do
+	for path in "$etc" "$list" "$data" "$bin" "$marker"; do
 		[ ! -L "$path" ] || fail "$path — символическая ссылка"
 	done
 	if [ ! -f "$list" ]; then
 		[ "$command" = install ] || fail 'Retriever не установлен'
-		[ ! -e "$bin" ] || [ "$local_bin" = "$bin" ] || fail "$bin уже существует"
 	elif [ "$command" = update ] && [ ! -x "$bin" ]; then
 		fail 'Retriever не установлен'
 	fi
+	check_binary
 	if [ "$command" = uninstall ]; then uninstall; return; fi
 	(umask 022; mkdir -p /usr/local/bin)
 	tmp=$(mktemp -d /usr/local/bin/.retriever.XXXXXX)
-	trap 'rm -rf "$tmp"' EXIT
+	trap cleanup EXIT
 	trap 'exit 1' HUP INT TERM
 	case "$command" in
 		install) install_service ;;

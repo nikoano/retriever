@@ -122,11 +122,31 @@ impl Identity {
 		}
 		let private_key =
 			Arc::new(keys::load_secret_key(&cfg.private_key, None).context("SSH privateKey")?);
+		// russh читает known_hosts по пути и молча пропускает строки с маркерами.
+		let read_hosts = || std::fs::read_to_string(&cfg.known_hosts).context("SSH knownHosts");
+		let hosts = read_hosts()?;
+		for (i, line) in hosts.lines().enumerate() {
+			if let Some(marker) = line
+				.trim_start_matches('\u{feff}')
+				.split_whitespace()
+				.next()
+				.filter(|s| s.starts_with('@'))
+			{
+				anyhow::bail!(
+					"unsupported SSH knownHosts marker {marker:?} on line {}. Use a dedicated file of trusted public keys",
+					i + 1
+				);
+			}
+		}
 		let host_keys: Vec<_> =
 			keys::known_hosts::known_host_keys_path(&cfg.host, cfg.port, &cfg.known_hosts)?
 				.into_iter()
 				.map(|(_, key)| key)
 				.collect();
+		ensure!(
+			read_hosts()? == hosts,
+			"SSH knownHosts changed while loading"
+		);
 		ensure!(
 			!host_keys.is_empty(),
 			"no trusted key for {}:{} in knownHosts",
