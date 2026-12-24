@@ -2,7 +2,7 @@
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-<img src="assets/retriever.jpg" align="right" width="228" alt="Golden retriever with a red ball">
+<img src="assets/retriever.gif" align="right" width="400" alt="A slideshow of 21 dogs, starting with a Labrador retriever">
 
 **One Linux binary for SOCKS5, HTTP proxies, SSH tunnels and a read-only artifact gateway.** Run each listener separately or share an outbound connection pool. A regular OpenSSH server is enough for SSH forwarding.
 
@@ -10,30 +10,42 @@
 
 <br clear="right">
 
-## Run from source
+## Installation
 
-On Linux, use a current stable Rust toolchain, a C compiler and CMake. The sample starts a local SOCKS5 listener with direct internet access.
+On Linux amd64 or arm64, the installer downloads the [latest release](https://github.com/nikoano/retriever/releases/latest), checks its SHA-256 and starts a systemd or OpenRC service. Review [install.sh](install.sh) before running it as root. The command requires a published release.
 
 ```sh
-cargo build --release --locked
-./target/release/retriever generate-config > local.yaml
-./target/release/retriever check -c local.yaml
-./target/release/retriever run -c local.yaml
+curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- install
 ```
 
+The installer creates the short command `retr` if the name is available. For containers, see [Docker, Compose, Podman and Kubernetes](docs/deploy.md).
+
+Use `sudo retr update` to update the service. `sudo retr uninstall` preserves data. Adding `--purge` also deletes registered instances’ configuration and working directories.
+
+## Usage
+
+### Local SOCKS5 proxy
+
+On a fresh install, the service listens on `127.0.0.1:1080` and connects directly to the internet. Any local user can connect.
+
 ```sh
+sudo retr status
 curl --proxy socks5h://127.0.0.1:1080 https://example.com/
 ```
 
-## Try the artifact gateway
+### Try the artifact gateway
 
-Run this from the checkout. The sample listens inside a container. For a first test on the host, override the address to keep it on loopback. Set a fresh password and do not reuse it elsewhere.
+Start a separate mirror on loopback from Bash. Use a dedicated password. This command leaves the installed service running and does not change its configuration. Stop the mirror with Ctrl+C.
 
-```sh
-export MIRROR_URL=http://127.0.0.1:8080
-read -rs -p 'Mirror password: ' MIRROR_PASSWORD
-export MIRROR_PASSWORD
-./target/release/retriever run -c examples/mirror.yaml --set mirror.listen=127.0.0.1:8080
+```bash
+(
+  read -rs -p 'Mirror password: ' RETR_MIRROR__AUTH__PASSWORD
+  export RETR_MIRROR__AUTH__PASSWORD
+  export RETR_MIRROR__LISTEN=127.0.0.1:8080
+  export RETR_MIRROR__PUBLIC_URL=http://127.0.0.1:8080
+  export RETR_UPSTREAMS='[{type: direct}]'
+  retriever run
+)
 ```
 
 From another terminal, enter the same password at each prompt.
@@ -46,7 +58,7 @@ curl -fu reader http://127.0.0.1:8080/pypi/simple/pip/
 
 Use HTTPS for remote clients. Set `mirror.publicUrl` to the external origin without a trailing slash. The gateway rewrites download links to that origin. The mirror requires authentication by default. `--no-auth` disables it for the mirror only. Use explicit paths for npm and PyPI in this mode.
 
-## What can I fetch?
+### What can I fetch?
 
 - Docker Hub, Quay, GHCR, registry.k8s.io
 - Maven Central, Gradle Plugin Portal, Gradle Distributions, Helm
@@ -61,7 +73,17 @@ docker login mirror.example.com -u reader
 docker pull mirror.example.com/quay.io/argoproj/argocd:v3.1.7
 ```
 
-## Outbound connections
+## Configuration
+
+Edit `/etc/retriever/config.yaml`, then validate and restart the service. The example below expects a SOCKS5 proxy on port 1081 and a backup HTTP proxy on 3129.
+
+```sh
+sudo retr check -c /etc/retriever/config.yaml
+sudo retr restart
+sudo retr logs
+```
+
+### Outbound connections
 
 Choose direct access, SOCKS5, HTTP CONNECT, HTTPS or SSH. New connections try the exits in order. Include `direct` only if you want to allow direct traffic. The mirror resolves destinations locally and checks the resulting public IP before connecting through the selected exit. General SOCKS5 and SSH forwarding can resolve names remotely.
 
@@ -77,7 +99,11 @@ upstreams:
     address: 127.0.0.1:3129
 ```
 
+### Settings and cache
+
 CLI options override `RETR_` environment variables, which override YAML. For example, `--set cache.maxSize=2GiB` and `RETR_CACHE__MAX_SIZE=2GiB` set the same field. With caching enabled, at least one limit is required. Only eligible, complete mirror downloads are cached.
+
+Add this block to a configuration that includes `mirror`. The cache only serves the artifact gateway.
 
 ```yaml
 cache:
@@ -87,17 +113,18 @@ cache:
   ttl: 7d
 ```
 
-## Installation and deployment
+## Build and install from source
 
-Install the local binary as a Linux service with `sudo ./target/release/retriever install`. Once a [release](https://github.com/nikoano/retriever/releases) is published, the installer can also download the binary and verify its SHA-256. Review the script before running it as root.
+Run from the repository root on Linux with stable Rust, a C compiler and CMake. If the service is already listening on port 1080, choose a different port in `local.yaml` before running the binary.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- install
-sudo retr status
-sudo retr logs
+cargo build --release --locked
+./target/release/retriever generate-config > local.yaml
+./target/release/retriever check -c local.yaml
+./target/release/retriever run -c local.yaml
 ```
 
-The installer supports systemd and OpenRC on Linux amd64 and arm64. The default service reads `/etc/retriever/config.yaml`. Use `sudo retr uninstall` to keep your data or `sudo retr uninstall --purge` to remove registered instance data as well.
+For a first installation from this binary, stop the foreground process and run `sudo ./target/release/retriever install`.
 
 ## Guides and examples
 
@@ -107,10 +134,13 @@ Detailed guides are currently in Russian.
 - [Docker, Compose, Podman, Kubernetes](docs/deploy.md)
 - [Docker Engine, containerd, k3s, k0s, CRI-O](docs/containers.md)
 - [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/sources.md)
-- [Client](examples/client.yaml) · [Server](examples/server.yaml) · [Mirror](examples/mirror.yaml) · [Compose](examples/compose.yaml) · [Kubernetes](examples/kubernetes.yaml)
+- [Client](examples/client.yaml) · [Server](examples/server.yaml) · [Mirror](examples/mirror.yaml)
+- [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
+- [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)
+- [Changelog](CHANGELOG.md)
 
 ---
 
 Retriever is licensed under the [Apache License 2.0](LICENSE).
 
-[Golden Retriever with red ball](https://commons.wikimedia.org/wiki/File:Golden_Retriever_with_red_ball.jpg) · Simona65 · Public domain
+[Photo credits and licenses](assets/credits.md)

@@ -1,0 +1,17 @@
+services:
+  retriever:
+    image: ghcr.io/nikoano/retriever:latest
+    restart: unless-stopped
+    command: ["run"]
+    read_only: true
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      RETR_UPSTREAMS: '[{type: direct}]'
+      RETR_MIRROR__LISTEN: "0.0.0.0:8080"
+      RETR_MIRROR__PUBLIC_URL: ${MIRROR_URL:-http://127.0.0.1:8080}
+      RETR_MIRROR__AUTH__PASSWORD: ${MIRROR_PASSWORD:?Set MIRROR_PASSWORD}
+      RETR_MIRROR__SOURCES__HELM__ARGO: https://argoproj.github.io/argo-helm/
+      RETR_MIRROR__SOURCES__FIXED__NODE: https://nodejs.org/dist/
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/retriever", "health"]

@@ -1,0 +1,68 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: retriever-config
+data:
+  config.yaml: |
+    mirror:
+      listen: 0.0.0.0:8443
+      publicUrl: https://mirror.example.com
+      tls:
+        mode: manual
+        cert: /tls/tls.crt
+        key: /tls/tls.key
+    upstreams:
+      - type: direct
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: retriever
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: retriever}
+  template:
+    metadata:
+      labels: {app: retriever}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: retriever
+          image: ghcr.io/nikoano/retriever:latest
+          args: [run, --config, /etc/retriever/config.yaml]
+          ports:
+            - {name: https, containerPort: 8443}
+          env:
+            - name: RETR_MIRROR__AUTH__PASSWORD
+              valueFrom:
+                secretKeyRef: {name: retriever-auth, key: password}
+          readinessProbe:
+            tcpSocket: {port: https}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/retriever, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: retriever-config}
+        - name: tls
+          secret:
+            secretName: retriever-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: retriever
+spec:
+  selector: {app: retriever}
+  ports:
+    - {name: https, port: 443, targetPort: https}

@@ -1,3 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: retriever-config
+data:
+  RETR_UPSTREAMS: '[{type: direct}]'
+  RETR_MIRROR__LISTEN: "0.0.0.0:8443"
+  RETR_MIRROR__PUBLIC_URL: https://mirror.example.com
+  RETR_MIRROR__TLS: '{mode: manual, cert: /tls/tls.crt, key: /tls/tls.key}'
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,15 +32,9 @@ spec:
           args: [run]
           ports:
             - {name: https, containerPort: 8443}
+          envFrom:
+            - configMapRef: {name: retriever-config}
           env:
-            - name: RETR_UPSTREAMS
-              value: '[{type: direct}]'
-            - name: RETR_MIRROR__LISTEN
-              value: "0.0.0.0:8443"
-            - name: RETR_MIRROR__PUBLIC_URL
-              value: https://mirror.example.com
-            - name: RETR_MIRROR__TLS
-              value: '{mode: manual, cert: /tls/tls.crt, key: /tls/tls.key}'
             - name: RETR_MIRROR__AUTH__PASSWORD
               valueFrom:
                 secretKeyRef: {name: retriever-auth, key: password}

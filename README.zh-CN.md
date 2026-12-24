@@ -2,7 +2,7 @@
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-<img src="assets/retriever.jpg" align="right" width="228" alt="金毛寻回犬和红球">
+<img src="assets/retriever.gif" align="right" width="400" alt="21 张狗狗照片，第一张是拉布拉多寻回犬">
 
 **一个 Linux 可执行文件，提供 SOCKS5、HTTP 代理、SSH 隧道和只读软件包镜像服务。** 各服务可单独启用，也可共享出站连接池。SSH 转发可以直接使用已有的 OpenSSH 服务器。
 
@@ -10,30 +10,42 @@
 
 <br clear="right">
 
-## 从源码运行
+## 安装
 
-在 Linux 上准备最新稳定版 Rust 工具链、C 编译器和 CMake。下面的示例在本机启动直连互联网的 SOCKS5 代理。
+安装脚本适用于 Linux amd64 和 arm64。脚本会下载[最新发布版本](https://github.com/nikoano/retriever/releases/latest)，校验 SHA-256，并启动 systemd 或 OpenRC 服务。请先阅读 [install.sh](install.sh)，再以 root 身份执行。此命令需要已发布的版本。
 
 ```sh
-cargo build --release --locked
-./target/release/retriever generate-config > local.yaml
-./target/release/retriever check -c local.yaml
-./target/release/retriever run -c local.yaml
+curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- install
 ```
 
+如果命令名可用，安装脚本会创建短命令 `retr`。容器部署请参阅 [Docker、Compose、Podman 和 Kubernetes](docs/deploy.md)。
+
+使用 `sudo retr update` 更新服务。`sudo retr uninstall` 会保留数据。加上 `--purge` 还会删除已注册实例的配置和工作目录。
+
+## 使用
+
+### 本地 SOCKS5 代理
+
+首次安装时，如果没有现有配置，服务会监听 `127.0.0.1:1080` 并直连互联网。本机的所有用户都可以连接。
+
 ```sh
+sudo retr status
 curl --proxy socks5h://127.0.0.1:1080 https://example.com/
 ```
 
-## 试用软件包镜像
+### 试用软件包镜像
 
-在项目根目录执行以下命令。示例配置适用于容器。在主机上测试时，请覆盖监听地址，仅允许本机访问。请为镜像设置独立密码。
+在 Bash 中启动一个仅限本机访问的镜像实例。请设置独立密码。该命令不会更改已安装的服务或配置。按 Ctrl+C 停止镜像。
 
-```sh
-export MIRROR_URL=http://127.0.0.1:8080
-read -rs -p 'Mirror password: ' MIRROR_PASSWORD
-export MIRROR_PASSWORD
-./target/release/retriever run -c examples/mirror.yaml --set mirror.listen=127.0.0.1:8080
+```bash
+(
+  read -rs -p 'Mirror password: ' RETR_MIRROR__AUTH__PASSWORD
+  export RETR_MIRROR__AUTH__PASSWORD
+  export RETR_MIRROR__LISTEN=127.0.0.1:8080
+  export RETR_MIRROR__PUBLIC_URL=http://127.0.0.1:8080
+  export RETR_UPSTREAMS='[{type: direct}]'
+  retriever run
+)
 ```
 
 在另一个终端执行以下命令，每次提示时输入相同的密码。
@@ -46,7 +58,7 @@ curl -fu reader http://127.0.0.1:8080/pypi/simple/pip/
 
 远程访问请使用 HTTPS。将 `mirror.publicUrl` 设为外部访问地址，末尾不加斜杠。下载链接会改写为该地址。镜像默认要求身份验证。`--no-auth` 只关闭镜像的身份验证，此时 npm 和 PyPI 必须使用明确的路径前缀。
 
-## 支持的来源
+### 支持的来源
 
 - Docker Hub, Quay, GHCR, registry.k8s.io
 - Maven Central, Gradle Plugin Portal, Gradle Distributions, Helm
@@ -61,7 +73,17 @@ docker login mirror.example.com -u reader
 docker pull mirror.example.com/quay.io/argoproj/argocd:v3.1.7
 ```
 
-## 出站连接
+## 配置
+
+默认服务的配置文件为 `/etc/retriever/config.yaml`。编辑后请检查配置并重启服务。以下示例假定本机端口 1081 上已有 SOCKS5 代理，3129 上已有备用 HTTP 代理。
+
+```sh
+sudo retr check -c /etc/retriever/config.yaml
+sudo retr restart
+sudo retr logs
+```
+
+### 出站连接
 
 新连接按顺序尝试直连、SOCKS5、HTTP CONNECT、HTTPS 或 SSH 等已配置的出口。只有允许直连时才加入 `direct`。镜像服务在本地解析域名并验证公网 IP，然后通过所选出口连接。普通 SOCKS5 和 SSH 转发支持远程域名解析。
 
@@ -77,7 +99,11 @@ upstreams:
     address: 127.0.0.1:3129
 ```
 
+### 配置优先级与缓存
+
 配置优先级从高到低为命令行、`RETR_` 环境变量、YAML。例如 `--set cache.maxSize=2GiB` 和 `RETR_CACHE__MAX_SIZE=2GiB` 设置相同的字段。启用缓存时必须指定至少一个限制。只有镜像服务中符合条件且下载完整的文件才会被缓存。
+
+请将以下配置添加到包含 `mirror` 的文件中。缓存仅用于软件包镜像服务。
 
 ```yaml
 cache:
@@ -87,17 +113,18 @@ cache:
   ttl: 7d
 ```
 
-## 安装和部署
+## 从源码构建和安装
 
-使用 `sudo ./target/release/retriever install` 将本地二进制文件安装为 Linux 服务。[发布版本](https://github.com/nikoano/retriever/releases)上线后，安装脚本也可以下载文件并验证 SHA-256。请先阅读脚本再以 root 身份执行。
+在 Linux 上准备稳定版 Rust 工具链、C 编译器和 CMake，然后在仓库根目录执行以下命令。如果服务已占用 1080 端口，请在启动前修改 `local.yaml` 中的端口。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- install
-sudo retr status
-sudo retr logs
+cargo build --release --locked
+./target/release/retriever generate-config > local.yaml
+./target/release/retriever check -c local.yaml
+./target/release/retriever run -c local.yaml
 ```
 
-安装程序支持 Linux amd64 和 arm64 上的 systemd 与 OpenRC。默认服务读取 `/etc/retriever/config.yaml`。`sudo retr uninstall` 保留数据，`sudo retr uninstall --purge` 同时删除已注册实例的数据。
+首次使用本地构建的程序安装服务时，先停止前台进程，再执行 `sudo ./target/release/retriever install`。
 
 ## 使用指南与示例
 
@@ -107,10 +134,13 @@ sudo retr logs
 - [Docker, Compose, Podman, Kubernetes](docs/deploy.md)
 - [Docker Engine, containerd, k3s, k0s, CRI-O](docs/containers.md)
 - [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/sources.md)
-- [Client](examples/client.yaml) · [Server](examples/server.yaml) · [Mirror](examples/mirror.yaml) · [Compose](examples/compose.yaml) · [Kubernetes](examples/kubernetes.yaml)
+- [Client](examples/client.yaml) · [Server](examples/server.yaml) · [Mirror](examples/mirror.yaml)
+- [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
+- [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)
+- [更新日志](CHANGELOG.md)
 
 ---
 
 Retriever 源代码采用 [Apache 2.0 许可证](LICENSE)。
 
-[Golden Retriever with red ball](https://commons.wikimedia.org/wiki/File:Golden_Retriever_with_red_ball.jpg) · Simona65 · Public domain
+[照片作者与许可信息](assets/credits.md)
