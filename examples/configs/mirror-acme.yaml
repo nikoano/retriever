@@ -1,0 +1,12 @@
+mirror:
+  listen: 0.0.0.0:443
+  publicUrl: https://${MIRROR_DOMAIN}
+  auth:
+    password: ${MIRROR_PASSWORD}
+  tls:
+    mode: auto
+    domain: ${MIRROR_DOMAIN}
+    directory: ./acme
+    staging: false
+upstreams:
+  - type: direct

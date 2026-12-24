@@ -134,7 +134,7 @@ Detailed guides are currently in Russian.
 - [Docker, Compose, Podman, Kubernetes](docs/deploy.md)
 - [Docker Engine, containerd, k3s, k0s, CRI-O](docs/containers.md)
 - [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/sources.md)
-- [Client](examples/client.yaml) · [Server](examples/server.yaml) · [Mirror](examples/mirror.yaml)
+- [Configuration examples · YAML and environment variables](examples/configs/README.md)
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)
 - [Changelog](CHANGELOG.md)

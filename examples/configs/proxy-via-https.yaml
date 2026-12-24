@@ -1,0 +1,8 @@
+socks:
+  listen: 127.0.0.1:1080
+upstreams:
+  - type: https
+    address: ${UPSTREAM_ADDRESS}
+    auth:
+      username: upstream
+      password: ${UPSTREAM_PASSWORD}

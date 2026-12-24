@@ -1,0 +1,10 @@
+upstreams:
+  - type: ssh
+    host: ${SSH_HOST}
+    port: 2222
+    username: ${SSH_USER}
+    privateKey: ${SSH_KEY}
+    knownHosts: ${SSH_KNOWN_HOSTS}
+    reverse:
+      - listen: 127.0.0.1:18080
+        target: 127.0.0.1:8080

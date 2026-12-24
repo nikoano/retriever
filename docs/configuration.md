@@ -1,13 +1,15 @@
 # Настройка Retriever
 
+В [каталоге конфигураций](../examples/configs/README.md) для каждого сценария есть полный YAML и список переменных окружения. Инструкции ниже предполагают запуск из корня репозитория.
+
 ## Команды
 
 ```sh
 retriever generate-config
-retriever check --config client.yaml
-retriever run --config client.yaml
-retriever health --config client.yaml
-retriever doctor --config client.yaml --url https://repo.maven.apache.org/maven2/
+retriever check --config examples/configs/socks.yaml
+retriever run --config examples/configs/socks.yaml
+retriever health --config examples/configs/socks.yaml
+retriever doctor --config examples/configs/socks.yaml --url https://repo.maven.apache.org/maven2/
 ```
 
 - `generate-config` выводит минимальный YAML для локального SOCKS5.
@@ -97,8 +99,10 @@ cargo test --locked --bin retriever proxy::acme_test::issue_restart_renew -- --i
 
 ## Дисковый кеш
 
+Для этого примера экспортируй переменную `MIRROR_PASSWORD`. Запускай его с правом записи в текущий каталог.
+
 ```sh
-retriever run -c mirror.yaml --cache --cache-max-size 2GiB --cache-ttl 7d
+retriever run -c examples/configs/mirror-local.yaml --cache --cache-max-size 2GiB --cache-ttl 7d
 ```
 
 Эквивалентные поля — `cache.enabled`, `cache.maxSize`, `cache.ttl`. Каталог `cache.directory` по умолчанию равен `./cache`. Каждому процессу нужен отдельный каталог. Обязателен один положительный лимит или оба. Размер задаётся в байтах либо с суффиксами KB, MB, GB, KiB, MiB, GiB. Ограничение только по времени не защищает от заполнения диска. Ответы с `Set-Cookie` исключены из кеша, поэтому даже один и тот же публичный пакет может загружаться заново, например при выдаче cookie со стороны CDN.

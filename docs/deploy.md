@@ -2,6 +2,8 @@
 
 Образ `ghcr.io/nikoano/retriever` запускается от UID 65532. Выбери **один** вариант настройки для своей среды. В каждой паре примеров меняется только способ передачи настроек. Файл YAML и переменные окружения описывают одно и то же зеркало.
 
+[Другие сценарии с YAML и ENV](../examples/configs/README.md) включают прокси, SSH-сервер, TCP-туннели и зеркало с кешем.
+
 ## Docker и Podman
 
 Запускай команды из корня проекта. Для проверки до публикации образа [собери его локально](#сборка-образа) и замени `ghcr.io/nikoano/retriever:latest` на `retriever:local`. Для постоянной установки закрепи версию или digest.
@@ -18,19 +20,19 @@ export MIRROR_URL=http://127.0.0.1:8080
 
 ### С файлом конфигурации
 
-В [mirror.yaml](../examples/mirror.yaml) уже заданы порт, прямой выход, Helm-репозиторий Argo и каталог загрузок Node.js. Адрес зеркала и пароль Retriever подставляет из окружения.
+В [mirror.yaml](../examples/configs/mirror.yaml) уже заданы порт, прямой выход, Helm-репозиторий Argo и каталог загрузок Node.js. Адрес зеркала и пароль Retriever подставляет из окружения.
 
 ```sh
 docker run --rm --read-only -p 127.0.0.1:8080:8080 \
   -e MIRROR_PASSWORD -e MIRROR_URL \
-  -v "$PWD/examples/mirror.yaml:/etc/retriever/config.yaml:ro" \
+  -v "$PWD/examples/configs/mirror.yaml:/etc/retriever/config.yaml:ro" \
   ghcr.io/nikoano/retriever:latest run -c /etc/retriever/config.yaml
 ```
 
 ```sh
 podman run --rm --read-only -p 127.0.0.1:8080:8080 \
   -e MIRROR_PASSWORD -e MIRROR_URL \
-  -v "$PWD/examples/mirror.yaml:/etc/retriever/config.yaml:ro" \
+  -v "$PWD/examples/configs/mirror.yaml:/etc/retriever/config.yaml:ro" \
   ghcr.io/nikoano/retriever:latest run -c /etc/retriever/config.yaml
 ```
 
@@ -78,7 +80,7 @@ curl -fu reader http://127.0.0.1:8080/v2/
 
 ### С файлом конфигурации YAML
 
-[compose.yaml](../examples/compose.yaml) монтирует соседний [mirror.yaml](../examples/mirror.yaml) в контейнер.
+[compose.yaml](../examples/compose.yaml) монтирует [configs/mirror.yaml](../examples/configs/mirror.yaml) в контейнер.
 
 ```sh
 docker compose -f examples/compose.yaml up -d

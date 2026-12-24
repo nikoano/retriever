@@ -1,0 +1,8 @@
+http:
+  listen: 127.0.0.1:3128
+upstreams:
+  - type: socks5
+    address: 127.0.0.1:1081
+    auth:
+      username: upstream
+      password: ${UPSTREAM_PASSWORD}

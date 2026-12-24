@@ -1,0 +1,8 @@
+mirror:
+  listen: 127.0.0.1:8080
+  publicUrl: http://127.0.0.1:8080
+  auth:
+    password: ${MIRROR_PASSWORD}
+upstreams:
+  - type: http
+    address: 127.0.0.1:3129
