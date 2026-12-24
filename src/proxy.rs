@@ -6,12 +6,16 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use axum::body::Body;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::StreamExt;
 use hyper::{Method, Request, Response, StatusCode, body::Incoming, header, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use sha2::{Digest, Sha256};
 use std::{
 	convert::Infallible,
+	io,
 	net::{IpAddr, SocketAddr},
+	path::PathBuf,
 	sync::Arc,
 };
 use tokio::{
@@ -26,6 +30,7 @@ use tokio_rustls::{
 		pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
 	},
 };
+use tokio_rustls_acme::{AcmeAcceptor, AcmeConfig, CertCache, caches::DirCache};
 
 pub type Reply = Response<Body>;
 pub fn error(code: StatusCode) -> Reply {
@@ -59,10 +64,48 @@ pub fn tls_check(cfg: &Tls) -> Result<Option<ServerConfig>> {
 		Tls::Off => Ok(None),
 	}
 }
+
+struct CertificateCache(PathBuf);
+
+#[async_trait::async_trait]
+impl CertCache for CertificateCache {
+	type EC = io::Error;
+
+	async fn load_cert(&self, domains: &[String], url: &str) -> io::Result<Option<Vec<u8>>> {
+		let current = DirCache::new(&self.0).load_cert(domains, url).await?;
+		let (None, [domain]) = (&current, domains) else {
+			return Ok(current);
+		};
+
+		// rustls-acme 0.16 записывал число доменов и длины полей в формате LEB128.
+		let mut hash = Sha256::new();
+		hash.update([1]);
+		for field in [domain.as_str(), url, "ecdsa-p384"] {
+			let mut len = field.len();
+			while len >= 128 {
+				hash.update([len as u8 | 0x80]);
+				len >>= 7;
+			}
+			hash.update([len as u8]);
+			hash.update(field);
+		}
+		let name = format!("cached_cert_{}", URL_SAFE_NO_PAD.encode(hash.finalize()));
+		match tokio::fs::read(self.0.join(name)).await {
+			Ok(pem) => Ok(Some(pem)),
+			Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+			Err(e) => Err(e),
+		}
+	}
+
+	async fn store_cert(&self, domains: &[String], url: &str, pem: &[u8]) -> io::Result<()> {
+		DirCache::new(&self.0).store_cert(domains, url, pem).await
+	}
+}
+
 #[derive(Clone, Default)]
 struct Accept {
 	normal: Option<Arc<ServerConfig>>,
-	challenge: Option<Arc<ServerConfig>>,
+	challenge: Option<AcmeAcceptor>,
 }
 impl Accept {
 	fn new(cfg: &Tls) -> Result<Self> {
@@ -72,7 +115,8 @@ impl Accept {
 			staging,
 		} = cfg
 		{
-			let config = rustls_acme::AcmeConfig::new([domain]).directory_lets_encrypt(!staging);
+			let config =
+				AcmeConfig::new([domain.to_ascii_lowercase()]).directory_lets_encrypt(!staging);
 			Self::acme(config, directory)
 		} else {
 			Ok(Self {
@@ -82,16 +126,19 @@ impl Accept {
 		}
 	}
 
-	fn acme(
-		config: rustls_acme::AcmeConfig<Infallible>,
-		directory: &std::path::Path,
-	) -> Result<Self> {
+	fn acme(config: AcmeConfig<Infallible>, directory: &std::path::Path) -> Result<Self> {
 		std::fs::create_dir_all(directory)?;
 		let mut state = config
-			.cache(rustls_acme::caches::DirCache::new(directory.to_owned()))
+			.cache_compose(
+				CertificateCache(directory.to_owned()),
+				DirCache::new(directory.to_owned()),
+			)
 			.state();
-		let normal = Some(state.default_rustls_config());
-		let challenge = Some(state.challenge_rustls_config());
+		let normal = ServerConfig::builder_with_provider(state.crypto_provider())
+			.with_safe_default_protocol_versions()?
+			.with_no_client_auth()
+			.with_cert_resolver(state.resolver());
+		let challenge = state.acceptor();
 		tokio::spawn(async move {
 			while let Some(event) = state.next().await {
 				if let Err(e) = event {
@@ -99,20 +146,24 @@ impl Accept {
 				}
 			}
 		});
-		Ok(Self { normal, challenge })
+		Ok(Self {
+			normal: Some(Arc::new(normal)),
+			challenge: Some(challenge),
+		})
 	}
 
 	async fn accept(self, io: TcpStream) -> Result<Option<BoxIo>> {
 		let Some(cfg) = self.normal else {
 			return Ok(Some(Box::new(io)));
 		};
-		let start = LazyConfigAcceptor::new(Default::default(), io).await?;
-		if let Some(challenge) = self.challenge
-			&& rustls_acme::is_tls_alpn_challenge(&start.client_hello())
-		{
-			start.into_stream(challenge).await?.shutdown().await?;
-			return Ok(None);
-		}
+		let start = if let Some(challenge) = self.challenge {
+			let Some(start) = challenge.accept(io).await? else {
+				return Ok(None);
+			};
+			start
+		} else {
+			LazyConfigAcceptor::new(Default::default(), io).await?
+		};
 		Ok(Some(Box::new(start.into_stream(cfg).await?)))
 	}
 }

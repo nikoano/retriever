@@ -1,6 +1,7 @@
 use crate::proxy::Reply;
 use anyhow::{Context, Result, ensure};
 use axum::body::Body;
+use base16ct::lower::encode_string;
 use futures_util::StreamExt;
 use hyper::{Response, header};
 use serde::Deserialize;
@@ -21,7 +22,7 @@ pub struct Config {
 	pub enabled: bool,
 	directory: Option<PathBuf>,
 	max_size: Option<String>,
-	#[serde(with = "humantime_serde")]
+	#[serde(with = "awhile::serde")]
 	ttl: Option<Duration>,
 }
 fn size(s: &str) -> Result<u64> {
@@ -77,7 +78,7 @@ pub struct Cache {
 	_lock: File,
 }
 pub fn key(url: &str, accept: &str) -> String {
-	format!("{:x}", Sha256::digest(format!("{url}\n{accept}")))
+	encode_string(&Sha256::digest(format!("{url}\n{accept}")))
 }
 // Для неизменяемых объектов локальный TTL только сокращает срок, разрешённый источником.
 fn age(headers: &header::HeaderMap, created: SystemTime) -> Option<u64> {
@@ -290,7 +291,7 @@ impl Cache {
 					}
 					good = total <= len && writer.write_all(&data).await.is_ok();
 					// Hyper может больше не опрашивать поток после отправки Content-Length.
-					if good && total == len && expected.as_ref().is_none_or(|d| d == &format!("{:x}",hash.clone().finalize()))
+					if good && total == len && expected.as_ref().is_none_or(|d| d == &encode_string(&hash.clone().finalize()))
 						&& writer.flush().await.is_ok() {
 						pending.commit();
 						good = false;
@@ -415,6 +416,25 @@ impl Drop for Pending {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn ttl_units_and_limits() -> Result<()> {
+		for (value, seconds) in [
+			("1m", 60),
+			("1M", 2_630_016),
+			("1y", 31_557_600),
+			("7d", 604_800),
+		] {
+			let cfg: Config = noyalib::from_str(&format!("enabled: true\nttl: {value}"))?;
+			assert_eq!(cfg.ttl, Some(Duration::from_secs(seconds)));
+			cfg.validate()?;
+		}
+		for value in ["null", "0s"] {
+			let cfg: Config = noyalib::from_str(&format!("enabled: true\nttl: {value}"))?;
+			assert!(cfg.validate().is_err());
+		}
+		Ok(())
+	}
+
 	fn res(s: &'static str) -> Reply {
 		Response::builder()
 			.header("Content-Length", s.len())
@@ -480,6 +500,10 @@ mod tests {
 		})
 		.unwrap();
 		let k = key("blob", "");
+		assert_eq!(
+			k,
+			"bc103b4a84971ef6459b294a2b98568a2bfb72cded09d4acd1e16366a401f95b"
+		);
 		let mut response = res("incomplete");
 		response
 			.headers_mut()
@@ -502,7 +526,8 @@ mod tests {
 			.insert("cache-control", "no-store".parse().unwrap());
 		drain(c.wrap(k.clone(), private, None, None)).await;
 		assert!(c.hit(&k).await.is_none());
-		drain(c.wrap(k.clone(), res("ok"), None, None)).await;
+		let digest = "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df";
+		drain(c.wrap(k.clone(), res("ok"), Some(digest.into()), None)).await;
 		assert!(c.hit(&k).await.is_some());
 		tokio::time::sleep(Duration::from_millis(60)).await;
 		assert!(c.hit(&k).await.is_none());

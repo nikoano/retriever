@@ -54,9 +54,9 @@ pub struct Limits {
 	pub max_channels_per_connection: usize,
 	pub max_concurrent_handshakes: usize,
 	pub max_queue: usize,
-	#[serde(with = "humantime_serde")]
+	#[serde(with = "awhile::serde")]
 	pub idle_timeout: Duration,
-	#[serde(with = "humantime_serde")]
+	#[serde(with = "awhile::serde")]
 	pub timeout: Duration,
 }
 

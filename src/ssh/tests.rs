@@ -6,6 +6,20 @@ use tokio::{
 	net::TcpListener,
 };
 
+#[test]
+fn pool_durations() -> Result<()> {
+	let limits: Limits = noyalib::from_str("idleTimeout: 1h 30m\ntimeout: 1.5s")?;
+	assert_eq!(limits.idle_timeout, Duration::from_secs(5400));
+	assert_eq!(limits.timeout, Duration::from_millis(1500));
+	let limits: Limits = noyalib::from_str("idleTimeout: 0s")?;
+	assert!(limits.idle_timeout.is_zero());
+	assert_eq!(limits.timeout, Limits::default().timeout);
+	for invalid in ["-1s", "5", "10foo", "18446744073709551616s"] {
+		assert!(noyalib::from_str::<Limits>(&format!("timeout: {invalid}")).is_err());
+	}
+	Ok(())
+}
+
 async fn setup() -> Result<(tempfile::TempDir, Ssh, Server, TcpListener)> {
 	let dir = tempfile::tempdir()?;
 	for name in ["host", "client"] {

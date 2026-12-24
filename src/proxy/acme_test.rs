@@ -1,6 +1,5 @@
-use super::{Accept, Tls, tls_check};
+use super::{Accept, CertificateCache, Tls, tls_check};
 use anyhow::{Context, Result, ensure};
-use rustls_acme::AcmeConfig;
 use std::{
 	fs,
 	net::{SocketAddr, TcpListener},
@@ -16,6 +15,10 @@ use tokio_rustls::{
 		ClientConfig, RootCertStore,
 		pki_types::{CertificateDer, pem::PemObject},
 	},
+};
+use tokio_rustls_acme::{
+	AcmeConfig, CertCache,
+	acme::{LETS_ENCRYPT_PRODUCTION_DIRECTORY, LETS_ENCRYPT_STAGING_DIRECTORY},
 };
 
 struct Pebble(Child);
@@ -242,6 +245,35 @@ fn cached(dir: &Path, prefix: &str) -> Result<Vec<u8>> {
 	Ok(fs::read(path.path())?)
 }
 
+#[tokio::test]
+async fn cached_certificate_survives_upgrade_until_renewal() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let cache = CertificateCache(dir.path().to_owned());
+	let url = LETS_ENCRYPT_PRODUCTION_DIRECTORY;
+	let domains = ["example.org".to_owned()];
+	let old = dir
+		.path()
+		.join("cached_cert_6oROZ67yPlyueEVeHH2BEOC5nfxDWkpoVSeDgt77zeI");
+	fs::write(&old, b"previous")?;
+	assert_eq!(cache.load_cert(&domains, url).await?.unwrap(), b"previous");
+	assert!(
+		cache
+			.load_cert(&domains, LETS_ENCRYPT_STAGING_DIRECTORY)
+			.await?
+			.is_none()
+	);
+	assert!(
+		cache
+			.load_cert(&["other.example.org".into()], url)
+			.await?
+			.is_none()
+	);
+	cache.store_cert(&domains, url, b"renewed").await?;
+	assert_eq!(cache.load_cert(&domains, url).await?.unwrap(), b"renewed");
+	assert_eq!(fs::read(old)?, b"previous");
+	Ok(())
+}
+
 #[test]
 #[ignore = "requires pebble, openssl and curl"]
 fn issue_restart_renew() -> Result<()> {
@@ -266,8 +298,9 @@ fn issue_restart_renew() -> Result<()> {
 			.enable_all()
 			.build()?
 			.block_on(async {
-				let config = AcmeConfig::new_with_client_config(["localhost"], client_tls.clone())
-					.directory(&url);
+				let config =
+					AcmeConfig::new_with_client_tls_config(["localhost"], client_tls.clone())
+						.directory(&url);
 				let accept = Accept::acme(config, &cache)?;
 				for listener in &listeners {
 					let accept = accept.clone();
