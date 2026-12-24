@@ -1,0 +1,84 @@
+# Contributing to Retriever
+
+[Русский](CONTRIBUTING.md) · [English](CONTRIBUTING.en.md)
+
+## Prerequisites
+
+Building on Linux requires Rust, a C compiler, and CMake. The repository pins Rust 1.100.1, including `rustfmt` and `clippy`, in [rust-toolchain.toml](rust-toolchain.toml). The standard tests use `ssh-keygen` to generate SSH keys and `openssl` to test TLS key loading. On the first build, Cargo downloads dependencies from crates.io and a [pinned revision of russh](docs/en/ssh.md#ssh-library-version) from GitHub.
+
+Run all commands from the repository root.
+
+## Where to make changes
+
+- `src/main.rs` handles CLI commands and starts services. `src/config.rs` merges and validates settings from YAML, environment variables, and CLI options.
+- `src/proxy.rs` handles incoming connections and TLS. `src/net.rs` selects the outbound connection. The SSH client, server, and connection pool live in `src/ssh/`.
+- `src/mirror.rs` handles authentication and downloads through the mirror. OCI routes are in `src/oci.rs`. Other sources and metadata processing are in `src/packages/`. The disk cache is in `src/cache.rs`.
+- `install.sh` installs Retriever and manages services. The build embeds the script in the binary through `src/service.rs`, so rebuild the binary before testing script changes through the CLI.
+
+For a bug fix, add a test that reproduces the problem before the fix. Unit tests live alongside the code. Integration tests for the proxy and mirror are in `tests/proxy.rs` and `tests/gateway.rs`.
+
+When changing a setting, check the [configuration guide](docs/en/configuration.md) and both the YAML and `.env` versions of each affected [example](examples/configs/README.en.md). Use environment variable placeholders for secrets. Record changes in behavior in the [changelog](CHANGELOG.md).
+
+## GitHub Actions
+
+The [build workflow](.github/workflows/build.yml) checks formatting, runs ShellCheck, and tests the installer. CI also checks the configuration examples and runs the local ACME test with Pebble. The amd64 and arm64 runners each run Clippy and the Cargo tests and build a binary with musl. See [Building the image](docs/en/deploy.md#building-the-image) to reproduce the build on Linux.
+
+CI checks `Cargo.lock` against the RustSec database with `cargo audit` and checks dependency licenses with `cargo deny`. The RustSec audit also runs weekly. Known vulnerabilities block releases. Warnings about unmaintained dependencies appear in the logs. Dependabot checks for Cargo and GitHub Actions updates weekly.
+
+## Local checks
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+With [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit) and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) installed, run the dependency checks locally.
+
+```sh
+cargo audit
+cargo deny --locked check licenses
+```
+
+In your change description, explain what changed, how to reproduce it, and which checks passed. Mention any checks you skipped and why.
+
+### Configuration examples
+
+The [example checker](tests/config_examples.py) requires Python 3 with PyYAML, `ssh-keygen`, `openssl`, `sh`, `bash`, and `docker compose`. It generates temporary keys and a certificate, runs `retriever check`, and compares each YAML file with its `.env` counterpart as read by both shells and Compose. It does not start services or containers. Only run this check with trusted examples, since both shells execute the contents of the `.env` files.
+
+```sh
+cargo build --release --locked
+python3 tests/config_examples.py --binary target/release/retriever
+```
+
+### Release checks
+
+`python3 tests/release.py` tests release notes, assets, version ordering and recovery from interrupted releases with local stand-ins for GitHub CLI, Docker and Cosign. The tag must match the package version and its section in CHANGELOG.md.
+
+### Installer
+
+Use ShellCheck to check both scripts.
+
+```sh
+shellcheck install.sh tests/install.sh .github/release.sh
+```
+
+The [installer test](tests/install.sh) runs separately from Cargo. It requires root privileges, `chroot`, and a statically linked BusyBox (`busybox-static`). It exits with code 77 when run without root privileges. Use a disposable virtual machine for the privileged test.
+
+```sh
+sudo sh tests/install.sh
+```
+
+The test covers installation, upgrades, rollback, and removal in a temporary `chroot`. It simulates downloads, user management, and systemd and OpenRC commands. Test real service behavior separately.
+
+### ACME
+
+The default `cargo test` run skips the [certificate issuance and renewal test](docs/en/configuration.md#testing-acme-locally). It requires `pebble`, `openssl`, and `curl` on `PATH`. It uses a local certificate authority and runs without a public domain or root privileges.
+
+```sh
+cargo test --locked --bin retriever proxy::acme_test::issue_restart_renew -- --ignored --nocapture
+```
+
+### Load tests
+
+See [Local load tests](tests/load.en.md) for a quick check and a full run with HTTP CONNECT, SSH, and a preloaded OCI layer. [Metadata memory measurements](docs/en/load-test.md#memory-use-when-rewriting-metadata) contact public repositories separately.

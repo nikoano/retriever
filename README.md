@@ -2,6 +2,11 @@
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
+[![CI](https://github.com/nikoano/retriever/actions/workflows/build.yml/badge.svg)](https://github.com/nikoano/retriever/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/nikoano/retriever)](https://github.com/nikoano/retriever/releases/latest)
+[![License](https://img.shields.io/github/license/nikoano/retriever)](LICENSE)
+[![Image size (linux/amd64)](https://img.shields.io/endpoint?url=https%3A%2F%2Fgithub.com%2Fnikoano%2Fretriever%2Freleases%2Flatest%2Fdownload%2Fimage-size.json)](https://github.com/nikoano/retriever/pkgs/container/retriever)
+
 <img src="assets/retriever.gif" align="right" width="400" alt="A slideshow of 21 dogs, starting with a Labrador retriever">
 
 **One Linux binary for SOCKS5, HTTP proxies, SSH tunnels and a read-only artifact gateway.** Run each listener separately or share an outbound connection pool. A regular OpenSSH server is enough for SSH forwarding.
@@ -12,15 +17,15 @@
 
 ## Installation
 
-On Linux amd64 or arm64, the installer downloads the [latest release](https://github.com/nikoano/retriever/releases/latest), checks its SHA-256 and starts a systemd or OpenRC service. Review [install.sh](install.sh) before running it as root. The command requires a published release.
+On Linux amd64 or arm64, the installer downloads the [latest release](https://github.com/nikoano/retriever/releases/latest), checks its SHA-256 and starts a systemd or OpenRC service. Review [install.sh](https://github.com/nikoano/retriever/releases/latest/download/install.sh) before running it as root. The command requires a published release.
 
-When Cosign 3 is available, the installer also verifies the downloaded binary’s signature during installation and updates. Without Cosign it warns and checks SHA-256 only. The command below runs a script from the branch. To verify the publisher before running any code as root, use a [signed release](SECURITY.md#проверка-выпуска).
+When Cosign 3 is available, the installer also verifies the downloaded binary’s signature during installation and updates. Without Cosign it warns and checks SHA-256 only. The command below uses the installer from the latest release. To verify the publisher before running any code as root, use a [signed release](SECURITY.en.md#verifying-a-release).
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- install
+curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- install
 ```
 
-The installer creates the short command `retr` if the name is available. If the installer reports a conflict, use `/usr/local/bin/retriever` in place of `retr` in all commands below. For containers, see [Docker, Compose, Podman and Kubernetes](docs/deploy.md).
+The installer creates the short command `retr` if the name is available. If the installer reports a conflict, use `/usr/local/bin/retriever` in place of `retr` in all commands below. For containers, see [Docker, Compose, Podman and Kubernetes](docs/en/deploy.md).
 
 Use `sudo retr update` to update the service. `sudo retr uninstall` preserves data. Adding `--purge` also deletes registered instances’ configuration and working directories.
 
@@ -101,6 +106,8 @@ upstreams:
     address: 127.0.0.1:3129
 ```
 
+[SSH keys](docs/en/ssh.md#keys-in-yaml-and-environment-variables) can be supplied as file paths or text in YAML and environment variables. To verify the server, set `serverHostKey` to its public key from a `.pub` file, or use `knownHosts` or `knownHostsContent`. If all three are omitted, the client checks the service user’s `~/.ssh/known_hosts`. Unknown keys are rejected.
+
 ### Settings and cache
 
 CLI options override `RETR_` environment variables, which override YAML. For example, `--set cache.maxSize=2GiB` and `RETR_CACHE__MAX_SIZE=2GiB` set the same field. With caching enabled, at least one limit is required. Only eligible, complete mirror downloads are cached.
@@ -117,7 +124,7 @@ cache:
 
 ## Build and install from source
 
-Run from the repository root on Linux with stable Rust, a C compiler and CMake. If the service is already listening on port 1080, choose a different port in `local.yaml` before running the binary.
+The project pins Rust 1.100.1 in [rust-toolchain.toml](rust-toolchain.toml). Run from the repository root on Linux with rustup, a C compiler and CMake. If the service is already listening on port 1080, choose a different port in `local.yaml` before running the binary.
 
 ```sh
 cargo build --release --locked
@@ -130,17 +137,18 @@ For a first installation from this binary, stop the foreground process and run `
 
 ## Guides and examples
 
-Detailed guides are currently in Russian.
+Guides are available in English and [Russian](README.ru.md#инструкции-и-примеры).
 
-- [CLI, TLS, cache](docs/configuration.md) · [Linux](docs/install.md) · [SSH](docs/ssh.md)
-- [Docker, Compose, Podman, Kubernetes](docs/deploy.md)
-- [Docker Engine, containerd, k3s, k0s, CRI-O](docs/containers.md)
-- [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/sources.md)
-- [Configuration examples · YAML and environment variables](examples/configs/README.md)
+- [CLI, TLS, cache](docs/en/configuration.md) · [Linux](docs/en/install.md) · [SSH](docs/en/ssh.md)
+- [Docker, Compose, Podman, Kubernetes](docs/en/deploy.md)
+- [Docker Engine, containerd, k3s, k0s, CRI-O](docs/en/containers.md)
+- [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/en/sources.md)
+- [Configuration examples · YAML and environment variables](examples/configs/README.en.md)
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)
+- [Load tests and memory measurements](docs/en/load-test.md)
 - [Changelog](CHANGELOG.md)
-- [Security and release verification](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+- [Security and release verification](SECURITY.en.md) · [Contributing](CONTRIBUTING.en.md)
 
 ---
 

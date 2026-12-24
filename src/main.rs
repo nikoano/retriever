@@ -85,6 +85,9 @@ struct Settings {
 	cache_max_size: Option<String>,
 	#[arg(long)]
 	cache_ttl: Option<String>,
+	/// Time to drain active transfers on SIGTERM or Ctrl+C (default 30s)
+	#[arg(long)]
+	shutdown_timeout: Option<String>,
 }
 impl Settings {
 	fn load(mut self) -> Result<Config> {
@@ -96,6 +99,9 @@ impl Settings {
 		}
 		if let Some(ttl) = self.cache_ttl {
 			self.set.push(format!("cache.ttl={ttl}"))
+		}
+		if let Some(timeout) = self.shutdown_timeout {
+			self.set.push(format!("shutdownTimeout={timeout}"));
 		}
 		config::read(self.config.as_deref(), &self.set, self.no_auth)
 	}
@@ -199,7 +205,7 @@ async fn launch(mut cfg: Config, check: bool, doctor: Option<url::Url>) -> Resul
 		));
 	}
 	if let Some(s) = cfg.server {
-		jobs.spawn(ssh::serve(s));
+		jobs.spawn(ssh::serve(s, net.shutdown.clone()));
 	}
 	if let Some(s) = cfg.socks {
 		jobs.spawn(proxy::socks(s, net.clone()));
@@ -226,8 +232,24 @@ async fn launch(mut cfg: Config, check: bool, doctor: Option<url::Url>) -> Resul
 			bail!("listener stopped");
 		}
 	}
-	jobs.shutdown().await;
-	net.clients.close();
-	let _ = tokio::time::timeout(std::time::Duration::from_secs(5), net.clients.wait()).await;
+	net.shutdown.stop.cancel();
+	let limit = cfg
+		.shutdown_timeout
+		.unwrap_or(std::time::Duration::from_secs(30));
+	let drain = async {
+		// Сначала прекращаем приём, чтобы не потерять только что принятое соединение.
+		while let Some(job) = jobs.join_next().await {
+			job??;
+		}
+		net.shutdown.active.close();
+		net.shutdown.active.wait().await;
+		Ok::<_, anyhow::Error>(())
+	};
+	tokio::select! {
+		result = drain => result?,
+		_ = tokio::time::sleep(limit) => tracing::warn!(?limit, "shutdown timeout reached"),
+		_ = tokio::signal::ctrl_c() => {},
+		_ = term.recv() => {},
+	}
 	Ok(())
 }

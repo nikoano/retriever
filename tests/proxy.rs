@@ -2,7 +2,7 @@ use std::{io::Write, net::SocketAddr, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use tokio::{
-	io::{AsyncReadExt, AsyncWriteExt},
+	io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
 	net::{TcpListener, TcpStream},
 	process::{Child, Command},
 	time::{sleep, timeout},
@@ -33,21 +33,29 @@ async fn start(
 		.arg(yaml.path())
 		.env_clear()
 		.env("TOKIO_WORKER_THREADS", "2")
+		.stderr(std::process::Stdio::piped())
 		.kill_on_drop(true)
 		.spawn()?;
-	let socket = timeout(LIMIT, async {
-		loop {
-			if let Some(status) = child.try_wait()? {
-				bail!("retriever exited: {status}");
+	// Другой процесс между fork и exec может унаследовать временный слушающий сокет.
+	// Ждём открытия порта именно тем процессом, который прочитал этот YAML.
+	let mut lines = BufReader::new(child.stderr.take().context("missing stderr")?).lines();
+	timeout(LIMIT, async {
+		while let Some(line) = lines.next_line().await? {
+			if line.contains("listening on") && line.contains(&addr.to_string()) {
+				return Ok(());
 			}
-			if let Ok(socket) = TcpStream::connect(addr).await {
-				return Ok(socket);
-			}
-			sleep(Duration::from_millis(10)).await;
+			eprintln!("{line}");
 		}
+		bail!("retriever exited before listening")
 	})
 	.await
 	.context("listener failed to start")??;
+	tokio::spawn(async move {
+		while let Ok(Some(message)) = lines.next_line().await {
+			eprintln!("{message}");
+		}
+	});
+	let socket = timeout(LIMIT, TcpStream::connect(addr)).await??;
 	Ok((child, addr, socket))
 }
 
@@ -290,4 +298,90 @@ async fn one_target_error_does_not_disable_a_healthy_proxy() -> Result<()> {
 		Ok(())
 	})
 	.await?
+}
+
+async fn terminate(child: &Child) -> Result<()> {
+	let status = Command::new("kill")
+		.args(["-TERM", &child.id().context("missing pid")?.to_string()])
+		.status()
+		.await?;
+	assert!(status.success());
+	Ok(())
+}
+
+#[tokio::test]
+async fn termination_drains_established_tunnel() -> Result<()> {
+	timeout(LIMIT, async {
+		let dst = listen().await?;
+		let target = dst.local_addr()?;
+		let (mut child, listen_addr, mut socket) = start(|addr| {
+			format!(
+				"tunnels: [{{listen: '{addr}', target: '{target}'}}]\nupstreams: [{{type: direct}}]"
+			)
+		})
+		.await?;
+		let (mut remote, _) = dst.accept().await?;
+		terminate(&child).await?;
+		// Вторая проба сразу после сигнала сама могла открыть ещё один туннель до остановки.
+		sleep(Duration::from_millis(5200)).await;
+		assert!(TcpStream::connect(listen_addr).await.is_err());
+		remote.write_all(b"last bytes").await?;
+		remote.shutdown().await?;
+		let mut bytes = Vec::new();
+		socket.read_to_end(&mut bytes).await?;
+		assert_eq!(bytes, b"last bytes");
+		socket.shutdown().await?;
+		assert!(child.wait().await?.success());
+		Ok(())
+	})
+	.await?
+}
+
+#[tokio::test]
+async fn shutdown_timeout_limits_stuck_tunnel() -> Result<()> {
+	let dst = listen().await?;
+	let target = dst.local_addr()?;
+	let (mut child, _, _socket) = start(|addr| {
+		format!("shutdownTimeout: 250ms\ntunnels: [{{listen: '{addr}', target: '{target}'}}]\nupstreams: [{{type: direct}}]")
+	}).await?;
+	let (_remote, _) = timeout(LIMIT, dst.accept()).await??;
+	let started = std::time::Instant::now();
+	terminate(&child).await?;
+	assert!(
+		timeout(Duration::from_secs(3), child.wait())
+			.await??
+			.success()
+	);
+	assert!(started.elapsed() >= Duration::from_millis(200));
+	Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_closes_idle_http_keepalive() -> Result<()> {
+	let (mut child, addr, mut socket) = start(|addr| {
+		format!("mirror: {{listen: '{addr}', publicUrl: 'http://{addr}', auth: {{password: test}}}}\nupstreams: [{{type: direct}}]")
+	}).await?;
+	socket
+		.write_all(
+			format!(
+				"GET /v2/ HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Basic cmVhZGVyOnRlc3Q=\r\n\r\n"
+			)
+			.as_bytes(),
+		)
+		.await?;
+	assert!(
+		timeout(LIMIT, headers(&mut socket))
+			.await??
+			.starts_with("HTTP/1.1 200 ")
+	);
+	let mut body = [0; 2];
+	socket.read_exact(&mut body).await?;
+	assert_eq!(&body, b"{}");
+	terminate(&child).await?;
+	assert!(
+		timeout(Duration::from_secs(3), child.wait())
+			.await??
+			.success()
+	);
+	Ok(())
 }

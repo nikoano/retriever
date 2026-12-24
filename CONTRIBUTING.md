@@ -1,8 +1,10 @@
 # Участие в разработке Retriever
 
+[Русский](CONTRIBUTING.md) · [English](CONTRIBUTING.en.md)
+
 ## Подготовка
 
-Для сборки на Linux нужны стабильная версия Rust, компилятор C и CMake. Для форматирования и статического анализа нужны компоненты Rust `rustfmt` и `clippy`. Обычные тесты используют `ssh-keygen` для ключей SSH и `openssl` для проверки чтения ключей TLS. При первой сборке Cargo загружает зависимости из crates.io и закреплённую [ревизию russh](docs/ssh.md#версия-ssh-библиотеки) с GitHub.
+Для сборки на Linux нужны Rust 1.100.1 из [rust-toolchain.toml](rust-toolchain.toml), компилятор C и CMake. Для форматирования и статического анализа нужны компоненты Rust `rustfmt` и `clippy`. Обычные тесты используют `ssh-keygen` для ключей SSH и `openssl` для проверки чтения ключей TLS. При первой сборке Cargo загружает зависимости из crates.io и закреплённую [ревизию russh](docs/ssh.md#версия-ssh-библиотеки) с GitHub.
 
 Все команды выполняются из корня репозитория.
 
@@ -21,7 +23,7 @@
 
 При изменениях в исходниках, зависимостях и файлах сборки workflow проверяет форматирование, запускает ShellCheck и тест установщика. На обоих целевых раннерах выполняются Clippy, тесты Cargo и сборка с musl. Для воспроизведения сборки на Linux есть [инструкция](docs/deploy.md#сборка-образа).
 
-В CI и раз в неделю `cargo audit` проверяет `Cargo.lock` по базе RustSec. Известная уязвимость блокирует выпуск. Предупреждения о прекращении поддержки видны в журнале. Для локальной проверки с установленным [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit) достаточно выполнить `cargo audit`. Dependabot еженедельно проверяет обновления Cargo и GitHub Actions.
+В CI и раз в неделю `cargo audit` проверяет `Cargo.lock` по базе RustSec. Известная уязвимость блокирует выпуск. Предупреждения о прекращении поддержки видны в журнале. Для локальной проверки с установленным [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit) достаточно выполнить `cargo audit`. На каждом таком запуске `cargo deny --locked check licenses` сопоставляет лицензии зависимостей со списком в [deny.toml](deny.toml). Dependabot еженедельно проверяет обновления Cargo и GitHub Actions. На обеих архитектурах CI отдельно запускает тест ACME с Pebble.
 
 ## Локальные проверки
 
@@ -33,12 +35,24 @@ cargo test --locked
 
 В описании изменения полезно указать, какое поведение изменилось, как его воспроизвести и какие проверки прошли. Если часть проверок недоступна, стоит отметить причину.
 
+### Примеры и выпуск
+
+[Проверка примеров](tests/config_examples.py) требует Python 3 с PyYAML, `ssh-keygen`, `openssl`, sh, Bash и Docker Compose. Скрипт создаёт временные ключи и сертификат, выполняет `retriever check`, сопоставляет каждую пару YAML и ENV в sh, Bash и Compose. Службы и контейнеры не запускаются. Проверять следует только доверенные файлы, поскольку обе оболочки исполняют содержимое `.env`.
+
+```sh
+cargo build --release --locked
+python3 tests/config_examples.py --binary target/release/retriever
+python3 tests/release.py
+```
+
+[Проверка выпуска](tests/release.py) заменяет GitHub CLI, Docker и Cosign локальными заглушками. Она проверяет описание из CHANGELOG, состав файлов, подписи, выбор версии для `latest` и повторные запуски после сбоев. Для публикации нужен тег с номером версии из Cargo.toml и соответствующий раздел в CHANGELOG.md.
+
 ### Установщик
 
 Для статической проверки обоих скриптов нужен ShellCheck.
 
 ```sh
-shellcheck install.sh tests/install.sh
+shellcheck install.sh tests/install.sh .github/release.sh
 ```
 
 [Тест установщика](tests/install.sh) запускается отдельно от Cargo. Ему нужны права root, `chroot` и статически собранный BusyBox (`busybox-static`). Без прав root скрипт завершается с кодом 77. Для запуска с повышенными правами подходит одноразовая виртуальная машина.
@@ -56,3 +70,8 @@ sudo sh tests/install.sh
 ```sh
 cargo test --locked --bin retriever proxy::acme_test::issue_restart_renew -- --ignored --nocapture
 ```
+
+
+### Нагрузка
+
+[Локальный генератор](tests/load.md) проверяет передачу через HTTP CONNECT и SSH и чтение из кеша OCI. [Замеры памяти метаданных](docs/load-test.md#память-при-обработке-метаданных) выполняются отдельно с обращением к внешним источникам.

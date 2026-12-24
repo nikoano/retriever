@@ -720,4 +720,37 @@ mod tests {
 		assert_eq!(axum::body::to_bytes(body, 1024).await?, "second");
 		Ok(())
 	}
+
+	#[tokio::test]
+	#[ignore = "local disk benchmark"]
+	async fn full_cache_eviction() -> Result<()> {
+		let d = tempfile::tempdir()?;
+		let root = d.path().join("retriever-v1");
+		fs::create_dir(&root)?;
+		let raw = b"[[\"content-length\",\"1\"]]\na";
+		for n in 0..4096 {
+			fs::write(root.join(key(&n.to_string(), "")), raw)?;
+		}
+		let cfg = Config {
+			enabled: true,
+			directory: Some(d.path().into()),
+			max_size: Some(format!("{}B", raw.len() * 4096)),
+			ttl: None,
+		};
+		let c = Cache::open(cfg)?;
+		let t = std::time::Instant::now();
+		for n in 4096..4352 {
+			let resp = Response::builder()
+				.header("Content-Length", 1)
+				.body(Body::from("a"))?;
+			let out = c.wrap(key(&n.to_string(), ""), resp, None, None);
+			assert_eq!(
+				axum::body::to_bytes(out.into_body(), 32).await?.as_ref(),
+				b"a"
+			);
+		}
+		println!("256 evictions, 4096 entries, {:?}", t.elapsed());
+		assert_eq!(c.index.lock().unwrap().files.len(), 4096);
+		Ok(())
+	}
 }

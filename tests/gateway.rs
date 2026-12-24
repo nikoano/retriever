@@ -150,3 +150,24 @@ fn duplicate_acme_domain_requires_one_challenge_listener() -> Result<()> {
 	assert!(!run("mirror.example.org")?.status.success());
 	Ok(())
 }
+
+#[test]
+fn shutdown_timeout_precedence() -> Result<()> {
+	let mut yaml = tempfile::NamedTempFile::new()?;
+	yaml.write_all(
+		b"socks: {listen: '127.0.0.1:1080'}\nupstreams: [{type: direct}]\nshutdownTimeout: 45s\n",
+	)?;
+	let mut command = cli();
+	command.args(["check", "-c"]).arg(yaml.path());
+	assert!(command.output()?.status.success());
+	command.env("RETR_SHUTDOWN_TIMEOUT", "invalid");
+	assert!(!command.output()?.status.success());
+	assert!(
+		command
+			.args(["--shutdown-timeout", "0s"])
+			.output()?
+			.status
+			.success()
+	);
+	Ok(())
+}

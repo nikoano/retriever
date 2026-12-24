@@ -1,0 +1,31 @@
+name: Feature Request
+description: Suggest a new capability or an improvement to Retriever.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English, Russian, and Chinese are welcome.
+
+        **This issue is public.** Omit passwords, keys, tokens, authorization headers, and signed URLs.
+        [Report vulnerabilities privately](https://github.com/nikoano/retriever/security/advisories/new).
+        If the form is unavailable, ask for a private contact channel without disclosing details.
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to do?
+      description: Describe your setup and where the current behavior gets in the way.
+      placeholder: Our build workers use a package manager that the mirror does not yet support.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: How should Retriever behave?
+      description: Describe the outcome you need. A sample command or a public package URL can help illustrate it.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Current workaround
+      description: If you have one, what are its limitations?

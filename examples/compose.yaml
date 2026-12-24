@@ -2,6 +2,7 @@ services:
   retriever:
     image: ghcr.io/nikoano/retriever:latest
     restart: unless-stopped
+    stop_grace_period: 35s
     command: ["run", "--config", "/etc/retriever/config.yaml"]
     read_only: true
     ports:

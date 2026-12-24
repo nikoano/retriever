@@ -46,9 +46,15 @@ pub async fn accept_tcp(listener: &TcpListener) -> std::io::Result<(TcpStream, S
 	}
 }
 
+#[derive(Clone, Default)]
+pub struct Shutdown {
+	pub stop: tokio_util::sync::CancellationToken,
+	pub active: tokio_util::task::TaskTracker,
+}
+
 pub struct Network {
 	exits: Vec<Exit>,
-	pub clients: tokio_util::task::TaskTracker,
+	pub shutdown: Shutdown,
 }
 struct Exit {
 	kind: Kind,
@@ -187,10 +193,11 @@ impl Exit {
 impl Network {
 	pub fn new(list: Vec<Upstream>) -> Result<Arc<Self>> {
 		let mut out = Vec::new();
+		let shutdown = Shutdown::default();
 		for upstream in list {
 			let kind = match upstream {
 				Upstream::Direct => Kind::Direct,
-				Upstream::Ssh(s) => Kind::Ssh(ssh::Pool::new(s)?),
+				Upstream::Ssh(s) => Kind::Ssh(ssh::Pool::new(*s, shutdown.clone())?),
 				Upstream::Http(p) => Kind::Http(p, false),
 				Upstream::Https(p) => Kind::Http(p, true),
 				Upstream::Socks5(p) => Kind::Socks(p),
@@ -202,7 +209,7 @@ impl Network {
 		}
 		Ok(Arc::new(Self {
 			exits: out,
-			clients: tokio_util::task::TaskTracker::new(),
+			shutdown,
 		}))
 	}
 	pub fn start(&self) {

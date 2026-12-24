@@ -1867,7 +1867,7 @@ dependencies = [
 
 [[package]]
 name = "retriever"
-version = "0.1.2"
+version = "0.1.4"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -1887,6 +1887,7 @@ dependencies = [
  "noyalib",
  "percent-encoding",
  "regex",
+ "ring",
  "russh",
  "serde",
  "serde_json",
@@ -1902,6 +1903,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]

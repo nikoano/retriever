@@ -187,12 +187,19 @@ pub async fn listener(addr: SocketAddr, tls: Tls, app: App, net: Arc<Network>) -
 	let permits = Arc::new(tokio::sync::Semaphore::new(4096));
 	tracing::info!("listening on {addr}");
 	loop {
-		let slot = permits.clone().acquire_owned().await?;
-		let (io, _) = net::accept_tcp(&socket).await?;
+		let (io, slot) = tokio::select! {
+			biased;
+			_ = net.shutdown.stop.cancelled() => return Ok(()),
+			result = async {
+				let slot = permits.clone().acquire_owned().await?;
+				let (io, _) = net::accept_tcp(&socket).await?;
+				Ok::<_, anyhow::Error>((io, slot))
+			} => result?,
+		};
 		let app = app.clone();
 		let net = net.clone();
 		let accept = accept.clone();
-		net.clients.clone().spawn(async move {
+		net.shutdown.active.clone().spawn(async move {
 			let slot = Arc::new(slot);
 			if let Ok(Ok(Some(io))) = timeout(CONNECT_TIMEOUT, accept.accept(io)).await
 				&& serve(io, app, net, slot).await.is_err()
@@ -232,6 +239,7 @@ async fn serve(
 			copy_bidirectional(&mut io, &mut net.connect(host, *port).await?).await?;
 		}
 		_ => {
+			let stop = net.shutdown.stop.clone();
 			let svc = service_fn(move |req: Request<Incoming>| {
 				let slot = slot.clone();
 				let app = app.clone();
@@ -246,12 +254,19 @@ async fn serve(
 					Ok::<_, Infallible>(r)
 				}
 			});
-			hyper::server::conn::http1::Builder::new()
+			let connection = hyper::server::conn::http1::Builder::new()
 				.timer(TokioTimer::new())
 				.header_read_timeout(CONNECT_TIMEOUT)
 				.serve_connection(TokioIo::new(io), svc)
-				.with_upgrades()
-				.await?;
+				.with_upgrades();
+			tokio::pin!(connection);
+			tokio::select! {
+				result = &mut connection => result?,
+				_ = stop.cancelled() => {
+					connection.as_mut().graceful_shutdown();
+					connection.await?;
+				}
+			}
 		}
 	}
 	Ok(())
@@ -355,7 +370,7 @@ async fn forward(
 	if req.method() == Method::CONNECT {
 		let (host, port) = authority(a.as_str())?;
 		let mut tunnel = net.connect(&host, port).await?;
-		net.clients.spawn(async move {
+		net.shutdown.active.spawn(async move {
 			let _slot = slot;
 			if let Ok(upgraded) = hyper::upgrade::on(req).await {
 				let _ = copy_bidirectional(&mut TokioIo::new(upgraded), &mut tunnel).await;

@@ -2,6 +2,11 @@
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
+[![CI](https://github.com/nikoano/retriever/actions/workflows/build.yml/badge.svg)](https://github.com/nikoano/retriever/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/nikoano/retriever)](https://github.com/nikoano/retriever/releases/latest)
+[![License](https://img.shields.io/github/license/nikoano/retriever)](LICENSE)
+[![Image size (linux/amd64)](https://img.shields.io/endpoint?url=https%3A%2F%2Fgithub.com%2Fnikoano%2Fretriever%2Freleases%2Flatest%2Fdownload%2Fimage-size.json)](https://github.com/nikoano/retriever/pkgs/container/retriever)
+
 <img src="assets/retriever.gif" align="right" width="400" alt="21 фотография собак. На первом кадре лабрадор-ретривер">
 
 **Один бинарник для Linux объединяет SOCKS5, HTTP-прокси, SSH-туннели и зеркало репозиториев для чтения.** Их можно запускать независимо или подключать через общий пул. Для выхода по SSH достаточно обычного OpenSSH.
@@ -12,12 +17,12 @@
 
 ## Установка
 
-Установщик для Linux amd64 и arm64 скачивает [последний релиз](https://github.com/nikoano/retriever/releases/latest), сверяет SHA-256 и запускает службу systemd или OpenRC. Команда доступна после публикации первого релиза. Перед запуском от root стоит проверить содержимое [install.sh](install.sh).
+Установщик для Linux amd64 и arm64 скачивает [последний релиз](https://github.com/nikoano/retriever/releases/latest), сверяет SHA-256 и запускает службу systemd или OpenRC. Команда доступна после публикации первого релиза. Перед запуском от root стоит проверить содержимое [install.sh](https://github.com/nikoano/retriever/releases/latest/download/install.sh).
 
-При установке и обновлении скрипт дополнительно проверяет подпись скачанного бинарника, если доступен Cosign 3. Без Cosign остаются предупреждение и проверка SHA-256. Команда ниже запускает скрипт из ветки. Чтобы проверить издателя до запуска кода от root, можно использовать [подписанный релиз](SECURITY.md#проверка-выпуска).
+При установке и обновлении скрипт дополнительно проверяет подпись скачанного бинарника, если доступен Cosign 3. Без Cosign остаются предупреждение и проверка SHA-256. Команда ниже использует скрипт последнего релиза. Чтобы проверить издателя до запуска кода от root, можно использовать [подписанный релиз](SECURITY.md#проверка-выпуска).
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- install
+curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- install
 ```
 
 Если имя `retr` свободно, установщик создаёт короткую команду для запуска Retriever. Если установщик сообщил, что имя занято, во всех командах ниже вместо `retr` нужно использовать `/usr/local/bin/retriever`. Для контейнеров есть [примеры запуска в Docker, Compose, Podman и Kubernetes](docs/deploy.md).
@@ -103,6 +108,8 @@ upstreams:
     address: 127.0.0.1:3129
 ```
 
+[Ключи SSH](docs/ssh.md#ключи-из-yaml-и-окружения) можно передавать путями к файлам или текстом в YAML и ENV. Для проверки сервера можно указать `serverHostKey` из файла `.pub`, `knownHosts` или `knownHostsContent`. Без этих полей клиент ищет запись в `~/.ssh/known_hosts` пользователя процесса. Неизвестный ключ отклоняется.
+
 ### Приоритет настроек и кеш
 
 Приоритет настроек от высшего к низшему — CLI, переменные `RETR_`, YAML. Например, `--set cache.maxSize=2GiB` и `RETR_CACHE__MAX_SIZE=2GiB` задают одно поле. Для включения кеша нужно ограничить его размер или срок хранения файлов. В кеш попадают только полностью загруженные файлы, для которых разрешено кеширование.
@@ -119,7 +126,7 @@ cache:
 
 ## Сборка и установка из исходников
 
-Для сборки на Linux нужны стабильная версия Rust, компилятор C и CMake. Команды выполняются из корня репозитория. Если служба уже слушает порт 1080, перед запуском последней команды нужно указать свободный порт в `local.yaml`.
+В [rust-toolchain.toml](rust-toolchain.toml) закреплён Rust 1.100.1. Для сборки на Linux нужны rustup, компилятор C и CMake. Команды выполняются из корня репозитория. Если служба уже слушает порт 1080, перед запуском последней команды нужно указать свободный порт в `local.yaml`.
 
 ```sh
 cargo build --release --locked
@@ -132,7 +139,7 @@ cargo build --release --locked
 
 ## Инструкции и примеры
 
-Подробные инструкции на русском.
+Руководства доступны на русском и [английском](README.md#guides-and-examples).
 
 - [CLI, TLS, cache](docs/configuration.md) · [Linux](docs/install.md) · [SSH](docs/ssh.md)
 - [Docker, Compose, Podman, Kubernetes](docs/deploy.md)
@@ -141,6 +148,7 @@ cargo build --release --locked
 - [Примеры конфигураций · YAML и переменные окружения](examples/configs/README.md)
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)
+- [Нагрузочные тесты и замеры памяти](docs/load-test.md)
 - [История изменений](CHANGELOG.md)
 - [Безопасность и проверка подписи релиза](SECURITY.md) · [Участие в разработке](CONTRIBUTING.md)
 

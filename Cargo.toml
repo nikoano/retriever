@@ -1,6 +1,6 @@
 [package]
 name = "retriever"
-version = "0.1.2"
+version = "0.1.4"
 edition = "2024"
 license = "Apache-2.0"
 description = "Self-hosted proxy, SSH tunnels and streaming artifact gateway"
@@ -25,6 +25,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 noyalib = "0.0.65"
 percent-encoding = "2"
 regex = "1"
+ring = "0.17"
 # В 0.67.1 локально закрытые каналы остаются в памяти до разрыва SSH (russh PR 887).
 russh = { git = "https://github.com/Eugeny/russh.git", rev = "f176bac20df1784bd44affed9a9d2d268a4dea88", default-features = false, features = ["ring", "rsa", "hash-sha1"] }
 serde = { version = "1", features = ["derive"] }
@@ -41,6 +42,7 @@ tracing = "0.1"
 tracing-subscriber = "0.3"
 url = "2"
 webpki-roots = "1"
+zeroize = "1"
 
 [profile.release]
 lto = "thin"

@@ -4,7 +4,7 @@ mod server;
 mod tests;
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,8 +13,9 @@ use russh::{
 	ChannelOpenFailure, client,
 	keys::{self, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use tokio::{io::copy_bidirectional, net::TcpStream, sync::Semaphore, time::timeout};
+use zeroize::Zeroizing;
 
 pub use pool::Pool;
 pub use server::{Server, serve};
@@ -26,12 +27,142 @@ pub struct Ssh {
 	#[serde(default = "ssh_port")]
 	pub port: u16,
 	pub username: String,
-	pub private_key: PathBuf,
-	pub known_hosts: PathBuf,
+	#[serde(default, deserialize_with = "supplied")]
+	pub private_key: Option<PathBuf>,
+	#[serde(default, deserialize_with = "supplied")]
+	pub private_key_content: Option<Zeroizing<String>>,
+	#[serde(default, deserialize_with = "supplied")]
+	pub known_hosts: Option<PathBuf>,
+	#[serde(default, deserialize_with = "supplied")]
+	pub known_hosts_content: Option<String>,
+	#[serde(default, deserialize_with = "supplied")]
+	pub server_host_key: Option<String>,
 	#[serde(default)]
 	pub pool: Limits,
 	#[serde(default)]
 	pub reverse: Vec<Reverse>,
+}
+
+// Явный null не должен включать поиск в домашнем каталоге.
+fn supplied<'de, D: Deserializer<'de>, T: From<String>>(d: D) -> Result<Option<T>, D::Error> {
+	String::deserialize(d)
+		.map(|s| Some(T::from(s)))
+		.map_err(|_| serde::de::Error::custom("SSH key settings must be strings"))
+}
+
+fn key_text<'a>(
+	path: Option<&Path>,
+	content: Option<&'a str>,
+	field: &str,
+) -> Result<std::borrow::Cow<'a, str>> {
+	match (path, content) {
+		(Some(path), None) => {
+			ensure!(!path.as_os_str().is_empty(), "empty SSH {field}");
+			Ok(std::fs::read_to_string(path)
+				.with_context(|| format!("reading SSH {field}"))?
+				.into())
+		}
+		(None, Some(text)) => {
+			ensure!(!text.trim().is_empty(), "empty SSH {field}Content");
+			Ok(text.into())
+		}
+		_ => anyhow::bail!("set exactly one of SSH {field} and {field}Content"),
+	}
+}
+
+fn secret_key(
+	path: Option<&Path>,
+	content: Option<&Zeroizing<String>>,
+	field: &str,
+) -> Result<PrivateKey> {
+	let text = key_text(path, content.map(|s| s.as_str()), field)?;
+	let decode = |key: &str| {
+		keys::decode_secret_key(key, None).map_err(|_| {
+			anyhow::anyhow!("invalid SSH {field}: expected an unencrypted private key")
+		})
+	};
+	match text {
+		std::borrow::Cow::Owned(key) => decode(&Zeroizing::new(key)),
+		std::borrow::Cow::Borrowed(key) => decode(key),
+	}
+}
+
+impl Ssh {
+	fn trusted_keys(&self) -> Result<Vec<PublicKey>> {
+		if let Some(pin) = &self.server_host_key {
+			ensure!(
+				self.known_hosts.is_none() && self.known_hosts_content.is_none(),
+				"serverHostKey conflicts with knownHosts and knownHostsContent"
+			);
+			let key = pin.trim();
+			ensure!(
+				!key.is_empty() && !key.contains(['\n', '\r']),
+				"expected one SSH serverHostKey"
+			);
+			return Ok(vec![
+				PublicKey::from_openssh(key)
+					.map_err(|_| anyhow::anyhow!("invalid SSH serverHostKey"))?,
+			]);
+		}
+		let default;
+		let path = if self.known_hosts.is_none() && self.known_hosts_content.is_none() {
+			default = std::env::home_dir()
+				.filter(|dir| dir.is_absolute())
+				.context("no home directory: set knownHosts, knownHostsContent or serverHostKey")?
+				.join(".ssh/known_hosts");
+			Some(default.as_path())
+		} else {
+			self.known_hosts.as_deref()
+		};
+		let hosts = key_text(path, self.known_hosts_content.as_deref(), "knownHosts")?;
+		known_host_keys(&hosts, &self.host, self.port)
+	}
+}
+
+// Путь и текст known_hosts проходят одну и ту же проверку без промежуточного файла.
+fn known_host_keys(hosts: &str, host: &str, port: u16) -> Result<Vec<PublicKey>> {
+	use keys::ssh_key::known_hosts::{Entry, HostPatterns};
+	let target = if port == 22 {
+		host.to_owned()
+	} else {
+		format!("[{host}]:{port}")
+	};
+	let mut trusted = Vec::new();
+	for (i, line) in hosts.lines().enumerate() {
+		let line = line.trim_start_matches('\u{feff}').trim();
+		if line.is_empty() || line.starts_with('#') {
+			continue;
+		}
+		let names = line.split_whitespace().next().unwrap_or_default();
+		if names.starts_with('@') {
+			let marker = match names {
+				"@revoked" | "@cert-authority" => names,
+				_ => "unknown",
+			};
+			anyhow::bail!(
+				"unsupported SSH knownHosts marker {marker} on line {}. Use a dedicated file of trusted public keys",
+				i + 1
+			);
+		}
+		let invalid = || anyhow::anyhow!("invalid SSH knownHosts entry on line {}", i + 1);
+		let matches = match names.parse::<HostPatterns>().map_err(|_| invalid())? {
+			HostPatterns::Patterns(names) => names.contains(&target),
+			HostPatterns::HashedName { salt, hash } => {
+				// Формат |1| из ssh-keygen -H.
+				let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, &salt);
+				ring::hmac::verify(&key, target.as_bytes(), &hash).is_ok()
+			}
+		};
+		if matches {
+			let entry = line.parse::<Entry>().map_err(|_| invalid())?;
+			trusted.push(PublicKey::from(entry));
+		}
+	}
+	ensure!(
+		!trusted.is_empty(),
+		"no trusted key for {host}:{port} in knownHosts"
+	);
+	Ok(trusted)
 }
 
 fn ssh_port() -> u16 {
@@ -76,13 +207,14 @@ impl Default for Limits {
 }
 
 struct Identity {
+	shutdown: crate::net::Shutdown,
 	cfg: Ssh,
 	private_key: Arc<PrivateKey>,
 	host_keys: Vec<PublicKey>,
 }
 
 impl Identity {
-	fn load(cfg: Ssh) -> Result<Self> {
+	fn load(mut cfg: Ssh, shutdown: crate::net::Shutdown) -> Result<Self> {
 		let p = &cfg.pool;
 		ensure!(
 			!cfg.username.is_empty() && !cfg.host.is_empty() && cfg.port != 0,
@@ -120,40 +252,16 @@ impl Identity {
 				"invalid reverse target, expected host:port"
 			);
 		}
-		let private_key =
-			Arc::new(keys::load_secret_key(&cfg.private_key, None).context("SSH privateKey")?);
-		// russh читает known_hosts по пути и молча пропускает строки с маркерами.
-		let read_hosts = || std::fs::read_to_string(&cfg.known_hosts).context("SSH knownHosts");
-		let hosts = read_hosts()?;
-		for (i, line) in hosts.lines().enumerate() {
-			if let Some(marker) = line
-				.trim_start_matches('\u{feff}')
-				.split_whitespace()
-				.next()
-				.filter(|s| s.starts_with('@'))
-			{
-				anyhow::bail!(
-					"unsupported SSH knownHosts marker {marker:?} on line {}. Use a dedicated file of trusted public keys",
-					i + 1
-				);
-			}
-		}
-		let host_keys: Vec<_> =
-			keys::known_hosts::known_host_keys_path(&cfg.host, cfg.port, &cfg.known_hosts)?
-				.into_iter()
-				.map(|(_, key)| key)
-				.collect();
-		ensure!(
-			read_hosts()? == hosts,
-			"SSH knownHosts changed while loading"
-		);
-		ensure!(
-			!host_keys.is_empty(),
-			"no trusted key for {}:{} in knownHosts",
-			cfg.host,
-			cfg.port
-		);
+		let private_key = Arc::new(secret_key(
+			cfg.private_key.as_deref(),
+			cfg.private_key_content.take().as_ref(),
+			"privateKey",
+		)?);
+		let host_keys = cfg.trusted_keys()?;
+		cfg.known_hosts_content = None;
+		cfg.server_host_key = None;
 		Ok(Self {
+			shutdown,
 			cfg,
 			private_key,
 			host_keys,
@@ -227,6 +335,10 @@ impl client::Handler for Client {
 		reply: client::ChannelOpenHandle,
 		_session: &mut client::Session,
 	) -> Result<()> {
+		let shutdown = &self.identity.shutdown;
+		if shutdown.stop.is_cancelled() {
+			return Ok(());
+		}
 		let cfg = &self.identity.cfg;
 		// OpenSSH может вернуть конкретный IP вместо wildcard. Порты уникальны для одного выхода.
 		let Some(rule) = cfg
@@ -242,7 +354,7 @@ impl client::Handler for Client {
 		};
 		let target = rule.target.clone();
 		let deadline = cfg.pool.timeout;
-		tokio::spawn(async move {
+		shutdown.active.spawn(async move {
 			let _permit = permit;
 			if let Ok(Ok(mut socket)) = timeout(deadline, TcpStream::connect(target)).await {
 				reply.accept().await;

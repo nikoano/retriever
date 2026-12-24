@@ -8,6 +8,11 @@ on:
       - '**/*.rs'
       - '**/Cargo.toml'
       - 'Cargo.lock'
+      - 'CHANGELOG.md'
+      - 'deny.toml'
+      - '.gitattributes'
+      - 'examples/configs/**'
+      - '.github/release.sh'
       - 'LICENSE'
       - 'install.sh'
       - '.github/release.Dockerfile'
@@ -27,7 +32,7 @@ permissions:
 
 jobs:
   audit:
-    name: Проверка зависимостей RustSec
+    name: Проверка зависимостей и лицензий
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,6 +47,14 @@ jobs:
           echo "4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811  $RUNNER_TEMP/audit.tgz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/audit.tgz" -C "$RUNNER_TEMP" "$archive/cargo-audit"
           PATH="$RUNNER_TEMP/$archive:$PATH" cargo audit
+
+      - name: Проверить лицензии зависимостей
+        run: |
+          pkg=cargo-deny-0.22.3-x86_64-unknown-linux-musl
+          curl -fsSL --retry 3 "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$pkg.tar.gz" -o "$RUNNER_TEMP/deny.tgz"
+          echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  $RUNNER_TEMP/deny.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/deny.tgz" -C "$RUNNER_TEMP" "$pkg/cargo-deny"
+          PATH="$RUNNER_TEMP/$pkg:$PATH" cargo deny --locked check licenses
 
   checks:
     name: Версия, форматирование и установщик
@@ -63,15 +76,18 @@ jobs:
 
       - name: Проверить форматирование
         run: |
-          rustup component add rustfmt
+          rustc --version
           cargo fmt --all -- --check
 
       - name: Проверить установщик в изолированном окружении
         run: |
           sudo apt-get update
           sudo apt-get install -y shellcheck busybox-static
-          shellcheck install.sh tests/install.sh
+          shellcheck install.sh tests/install.sh .github/release.sh
           sudo sh tests/install.sh
+
+      - name: Проверить повторную публикацию на заглушках
+        run: python3 tests/release.py
 
   build:
     needs: checks
@@ -97,7 +113,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y musl-tools openssh-client openssl cmake
-          rustup component add clippy
+          rustc --version
           rustup target add "$TARGET"
 
       - name: Кешировать зависимости Cargo
@@ -110,11 +126,34 @@ jobs:
       - name: Проверить код через Clippy
         run: cargo clippy --locked --target "$TARGET" --all-targets -- -D warnings
 
+      - name: Установить локальный сервер ACME для теста
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          case "$ARCH" in
+            amd64) checksum=7e33cf3e426b67e9e647c44e8cc91683caa8ab331f7a99e5e27fcee291c4c7e2 ;;
+            arm64) checksum=1dc8fa9b1dd68529eb62fe685d3a40d5929cea8a17fefbff0940aed0901a1a47 ;;
+            *) exit 1 ;;
+          esac
+          archive="$RUNNER_TEMP/pebble.tar.gz"
+          curl -fsSL --retry 3 "https://github.com/letsencrypt/pebble/releases/download/v2.10.3/pebble-linux-$ARCH.tar.gz" -o "$archive"
+          echo "$checksum  $archive" | sha256sum -c -
+          tar xzf "$archive" -C "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/pebble-linux-$ARCH/linux/$ARCH/pebble"
+          echo "$RUNNER_TEMP/pebble-linux-$ARCH/linux/$ARCH" >> "$GITHUB_PATH"
+
       - name: Запустить тесты и собрать бинарник
         run: |
           cargo test --locked --target "$TARGET"
+          cargo test --locked --target "$TARGET" --bin retriever -- --ignored --exact proxy::acme_test::issue_restart_renew
           cargo build --locked --release --target "$TARGET" --bin retriever
           cp "target/$TARGET/release/retriever" retriever-linux-${{ matrix.arch }}
+
+      - name: Сверить примеры YAML и ENV
+        if: matrix.arch == 'amd64'
+        run: |
+          sudo apt-get install -y python3-yaml
+          /usr/bin/python3 tests/config_examples.py --binary "target/$TARGET/release/retriever"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -150,50 +189,9 @@ jobs:
         with:
           cosign-release: 'v3.1.7'
 
-      - name: Подписать файлы релиза через GitHub OIDC
-        working-directory: dist
-        run: |
-          cp ../install.sh ../LICENSE .
-          sha256sum retriever-linux-amd64 retriever-linux-arm64 install.sh LICENSE > SHA256SUMS
-          for asset in retriever-linux-amd64 retriever-linux-arm64 install.sh SHA256SUMS; do
-            cosign sign-blob --yes --bundle "$asset.sigstore.json" "$asset"
-          done
-
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Опубликовать и подписать образ для обеих архитектур
+      - name: Подписать и опубликовать выпуск или завершить прерванную публикацию
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          docker buildx build --platform linux/amd64,linux/arm64 \
-            --file .github/release.Dockerfile \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --metadata-file "$RUNNER_TEMP/image.json" \
-            --tag "$image:${GITHUB_REF_NAME#v}" --push dist
-          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
-          cosign sign --yes "$image@$digest"
-
-      - name: Создать релиз и обновить latest для старшей стабильной версии
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          stable=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))')
-          newest=$(printf '%s\n' "$stable" "$GITHUB_REF_NAME" | LC_ALL=C sort -V | tail -n 1)
-          latest=false
-          if [[ "$newest" == "$GITHUB_REF_NAME" ]]; then
-            latest=true
-          fi
-
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --latest="$latest" \
-            dist/retriever-linux-amd64 dist/retriever-linux-arm64 dist/install.sh \
-            dist/SHA256SUMS dist/LICENSE dist/*.sigstore.json
-          if [[ "$latest" == true ]]; then
-            image="ghcr.io/${GITHUB_REPOSITORY,,}"
-            digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
-            docker buildx imagetools create --tag "$image:latest" "$image@$digest"
-          fi
+        run: bash .github/release.sh

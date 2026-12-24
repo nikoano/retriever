@@ -1,8 +1,12 @@
 # Запуск в контейнерах
 
+[Русский](deploy.md) · [English](en/deploy.md)
+
 Контейнер `ghcr.io/nikoano/retriever` запускается с UID 65532. Для каждой среды достаточно **одного** варианта запуска. В каждой паре примеров настройки одного и того же зеркала передаются через файл YAML или переменные окружения.
 
 [Другие сценарии с YAML и ENV](../examples/configs/README.md) включают прокси, SSH-сервер, TCP-туннели и зеркало с кешем.
+
+В примерах на остановку контейнера отводится 35 секунд. При изменении `shutdownTimeout` нужно оставить запас до принудительной остановки процесса.
 
 ## Docker и Podman
 
@@ -23,14 +27,14 @@ export MIRROR_URL=http://127.0.0.1:8080
 В [mirror.yaml](../examples/configs/mirror.yaml) уже заданы порт, прямой выход, Helm-репозиторий Argo и каталог загрузок Node.js. Адрес зеркала и пароль Retriever подставляет из окружения.
 
 ```sh
-docker run --rm --read-only -p 127.0.0.1:8080:8080 \
+docker run --rm --read-only --stop-timeout 35 -p 127.0.0.1:8080:8080 \
   -e MIRROR_PASSWORD -e MIRROR_URL \
   -v "$PWD/examples/configs/mirror.yaml:/etc/retriever/config.yaml:ro" \
   ghcr.io/nikoano/retriever:latest run -c /etc/retriever/config.yaml
 ```
 
 ```sh
-podman run --rm --read-only -p 127.0.0.1:8080:8080 \
+podman run --rm --read-only --stop-timeout 35 -p 127.0.0.1:8080:8080 \
   -e MIRROR_PASSWORD -e MIRROR_URL \
   -v "$PWD/examples/configs/mirror.yaml:/etc/retriever/config.yaml:ro" \
   ghcr.io/nikoano/retriever:latest run -c /etc/retriever/config.yaml
@@ -45,7 +49,7 @@ podman run --rm --read-only -p 127.0.0.1:8080:8080 \
 ```sh
 export RETR_MIRROR__AUTH__PASSWORD="$MIRROR_PASSWORD"
 
-docker run --rm --read-only -p 127.0.0.1:8080:8080 \
+docker run --rm --read-only --stop-timeout 35 -p 127.0.0.1:8080:8080 \
   -e RETR_MIRROR__AUTH__PASSWORD \
   -e RETR_MIRROR__PUBLIC_URL="$MIRROR_URL" \
   -e RETR_MIRROR__LISTEN=0.0.0.0:8080 \
@@ -58,7 +62,7 @@ docker run --rm --read-only -p 127.0.0.1:8080:8080 \
 ```sh
 export RETR_MIRROR__AUTH__PASSWORD="$MIRROR_PASSWORD"
 
-podman run --rm --read-only -p 127.0.0.1:8080:8080 \
+podman run --rm --read-only --stop-timeout 35 -p 127.0.0.1:8080:8080 \
   -e RETR_MIRROR__AUTH__PASSWORD \
   -e RETR_MIRROR__PUBLIC_URL="$MIRROR_URL" \
   -e RETR_MIRROR__LISTEN=0.0.0.0:8080 \
@@ -113,7 +117,7 @@ docker compose -f examples/compose-env.yaml up -d
 
 ## Сборка образа
 
-Для сборки на Linux amd64 нужны Rust, musl-tools, компилятор C и CMake.
+Для сборки на Linux amd64 нужны Rust 1.100.1, musl-tools, компилятор C и CMake.
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
@@ -124,4 +128,7 @@ cp target/x86_64-unknown-linux-musl/release/retriever "$out/retriever-linux-amd6
 docker buildx build --platform linux/amd64 --load -t retriever:local -f .github/release.Dockerfile "$out"
 ```
 
-Для Linux arm64 в командах используются `aarch64-unknown-linux-musl` и `arm64`. В GitHub Actions для каждой архитектуры выделен отдельный раннер. Для выпуска тег `vX.Y.Z` должен совпадать с версией пакета в `Cargo.toml` с префиксом `v`. В GitHub Releases попадают бинарники, установщик, контрольные суммы, подписи и лицензия. В GHCR публикуется подписанный образ с тегом `X.Y.Z`. Обновление `latest` выполняется после успешного создания GitHub Release только для самой высокой стабильной версии. Выпуски выполняются по очереди. Если обновление тега образа завершилось ошибкой, опубликованный релиз остаётся доступен, а `latest` нужно сверить с подписанным digest. При первой публикации стоит проверить видимость пакета в GitHub.
+Для Linux arm64 в командах используются `aarch64-unknown-linux-musl` и `arm64`. В GitHub Actions для каждой архитектуры выделен отдельный раннер. Для выпуска тег `vX.Y.Z` должен совпадать с версией пакета в `Cargo.toml` с префиксом `v`. Описание релиза берётся из раздела с соответствующим номером версии в [CHANGELOG.md](../CHANGELOG.md). В GitHub Releases попадают бинарники, установщик, контрольные суммы, подписи и лицензия. В GHCR публикуется подписанный образ с тегом `X.Y.Z`. Обновление `latest` выполняется после успешного создания GitHub Release только для самой высокой стабильной версии. Выпуски выполняются по очереди. Если обновление тега образа завершилось ошибкой, опубликованный релиз остаётся доступен, а `latest` нужно сверить с подписанным digest. Бейдж размера в README показывает сумму сжатых слоёв linux/amd64 из файла `image-size.json` последнего релиза. При первой публикации стоит проверить видимость пакета в GitHub.
+
+
+Если публикация прервалась, можно повторить запуск workflow с тем же тегом и коммитом. Задача возобновит загрузку файлов в собственный черновик. Для опубликованной версии файлы и версионный тег образа сохраняются. Если это старшая версия, задача проверит подпись образа и повторит назначение `latest`. Чужой черновик или релиз без отметки этой сборки прервёт выполнение.

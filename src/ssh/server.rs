@@ -9,7 +9,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use russh::{
 	ChannelOpenFailure,
-	keys::{self, PrivateKey, PublicKey},
+	keys::{PrivateKey, PublicKey},
 	server,
 };
 use serde::Deserialize;
@@ -26,8 +26,14 @@ use tokio::{
 pub struct Server {
 	pub listen: SocketAddr,
 	pub username: String,
-	pub host_key: PathBuf,
-	pub authorized_keys: PathBuf,
+	#[serde(default, deserialize_with = "super::supplied")]
+	pub host_key: Option<PathBuf>,
+	#[serde(default, deserialize_with = "super::supplied")]
+	pub host_key_content: Option<zeroize::Zeroizing<String>>,
+	#[serde(default, deserialize_with = "super::supplied")]
+	pub authorized_keys: Option<PathBuf>,
+	#[serde(default, deserialize_with = "super::supplied")]
+	pub authorized_keys_content: Option<String>,
 	#[serde(default)]
 	pub allow_reverse: bool,
 	#[serde(default)]
@@ -41,16 +47,24 @@ impl Server {
 			!self.gateway_ports || self.allow_reverse,
 			"SSH gatewayPorts requires allowReverse"
 		);
-		let host_key = keys::load_secret_key(&self.host_key, None).context("SSH hostKey")?;
-		let file = std::fs::read_to_string(&self.authorized_keys).context("SSH authorizedKeys")?;
+		let host_key = super::secret_key(
+			self.host_key.as_deref(),
+			self.host_key_content.as_ref(),
+			"hostKey",
+		)?;
+		let file = super::key_text(
+			self.authorized_keys.as_deref(),
+			self.authorized_keys_content.as_deref(),
+			"authorizedKeys",
+		)?;
 		let mut authorized = Vec::new();
 		for (i, line) in file.lines().enumerate() {
 			let line = line.trim();
 			if !line.is_empty() && !line.starts_with('#') {
-				authorized.push(
-					PublicKey::from_openssh(line)
-						.with_context(|| format!("invalid SSH public key on line {}", i + 1))?,
-				);
+				authorized
+					.push(PublicKey::from_openssh(line).map_err(|_| {
+						anyhow::anyhow!("invalid SSH public key on line {}", i + 1)
+					})?);
 			}
 		}
 		ensure!(!authorized.is_empty(), "SSH authorizedKeys is empty");
@@ -63,6 +77,7 @@ impl Server {
 }
 
 struct Access {
+	shutdown: crate::net::Shutdown,
 	config: Server,
 	authorized: Vec<PublicKey>,
 }
@@ -81,13 +96,19 @@ impl Drop for Peer {
 	}
 }
 
-pub async fn serve(cfg: Server) -> Result<()> {
+pub async fn serve(cfg: Server, shutdown: crate::net::Shutdown) -> Result<()> {
 	let socket = TcpListener::bind(cfg.listen).await.context("SSH listen")?;
-	run(cfg, socket).await
+	run(cfg, socket, shutdown).await
 }
 
-pub(super) async fn run(cfg: Server, socket: TcpListener) -> Result<()> {
+pub(super) async fn run(
+	mut cfg: Server,
+	socket: TcpListener,
+	shutdown: crate::net::Shutdown,
+) -> Result<()> {
 	let (key, authorized) = cfg.keys()?;
+	cfg.host_key_content = None;
+	cfg.authorized_keys_content = None;
 	let mut options = server::Config::default();
 	options.keys.push(key);
 	options.methods = russh::MethodSet::from(&[russh::MethodKind::PublicKey][..]);
@@ -95,6 +116,7 @@ pub(super) async fn run(cfg: Server, socket: TcpListener) -> Result<()> {
 	options.keepalive_interval = Some(Duration::from_secs(30));
 	let options = Arc::new(options);
 	let access = Arc::new(Access {
+		shutdown,
 		config: cfg,
 		authorized,
 	});
@@ -102,6 +124,12 @@ pub(super) async fn run(cfg: Server, socket: TcpListener) -> Result<()> {
 	let mut clients = JoinSet::new();
 	loop {
 		let (stream, _) = tokio::select! {
+			biased;
+			_ = access.shutdown.stop.cancelled() => {
+				// Сессии нужны до закрытия каналов. Пустые сеансы не задерживают выход.
+				clients.detach_all();
+				return Ok(());
+			}
 			accepted = crate::net::accept_tcp(&socket) => accepted?,
 			_ = clients.join_next(), if !clients.is_empty() => continue,
 		};
@@ -178,11 +206,14 @@ impl server::Handler for Peer {
 		reply: server::ChannelOpenHandle,
 		_: &mut server::Session,
 	) -> Result<()> {
+		if self.access.shutdown.stop.is_cancelled() {
+			return Ok(());
+		}
 		let Ok(port) = u16::try_from(port) else {
 			return Ok(());
 		};
 		let host = host.to_owned();
-		tokio::spawn(async move {
+		self.access.shutdown.active.spawn(async move {
 			if let Ok(Ok(mut socket)) = timeout(
 				Duration::from_secs(15),
 				TcpStream::connect((host.as_str(), port)),
@@ -204,7 +235,7 @@ impl server::Handler for Peer {
 		port: &mut u32,
 		session: &mut server::Session,
 	) -> Result<bool> {
-		if !self.access.config.allow_reverse {
+		if self.access.shutdown.stop.is_cancelled() || !self.access.config.allow_reverse {
 			return Ok(false);
 		}
 		let ip: IpAddr = match address {
@@ -227,7 +258,11 @@ impl server::Handler for Peer {
 		*port = listener.local_addr()?.port().into();
 		self.forwards.insert(
 			(address.to_owned(), *port),
-			tokio::spawn(forward(listener, session.handle())),
+			tokio::spawn(forward(
+				listener,
+				session.handle(),
+				self.access.shutdown.clone(),
+			)),
 		);
 		Ok(true)
 	}
@@ -246,10 +281,15 @@ impl server::Handler for Peer {
 	}
 }
 
-async fn forward(listener: TcpListener, handle: server::Handle) {
+async fn forward(listener: TcpListener, handle: server::Handle, shutdown: crate::net::Shutdown) {
 	let slots = Arc::new(Semaphore::new(128));
 	loop {
-		let (mut socket, peer) = match crate::net::accept_tcp(&listener).await {
+		let accepted = tokio::select! {
+			biased;
+			_ = shutdown.stop.cancelled() => return,
+			result = crate::net::accept_tcp(&listener) => result,
+		};
+		let (mut socket, peer) = match accepted {
 			Ok(connection) => connection,
 			Err(error) => {
 				tracing::warn!("SSH reverse listener failed: {error}");
@@ -271,7 +311,7 @@ async fn forward(listener: TcpListener, handle: server::Handle) {
 			continue;
 		};
 		let handle = handle.clone();
-		tokio::spawn(async move {
+		shutdown.active.spawn(async move {
 			let _permit = permit;
 			let open = handle.channel_open_forwarded_tcpip(
 				local.ip().to_string(),

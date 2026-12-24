@@ -1,5 +1,7 @@
 # Примеры конфигураций Retriever
 
+[Русский](README.md) · [English](README.en.md)
+
 Для каждого сценария есть два варианта с одинаковыми настройками — полный YAML-файл и список переменных окружения в `.env`. Для запуска достаточно одного из них. Один процесс Retriever может обслуживать несколько входов.
 
 [Прокси](#прокси) · [SSH и туннели](#ssh-и-tcp-туннели) · [Зеркало](#зеркало) · [Кеш](#кеш-зеркала) · [Значения переменных](#значения-переменных)
@@ -70,15 +72,41 @@ retriever run -c examples/configs/mirror-local.yaml
 | Сценарий | Конфигурация | Переменные окружения |
 |---|---|---|
 | SSH-сервер Retriever на 2222 для пользователя `relay`, без обратных пробросов | [server.yaml](server.yaml) · [.env](server.env) | [SSH-сервер](#значения-переменных) |
+| SSH-сервер на 2222 для `relay` с ключами из окружения | [server-content.yaml](server-content.yaml) · [.env](server-content.env) | `SSH_HOST_KEY_CONTENT`, `SSH_AUTHORIZED_KEYS_CONTENT` |
 | SSH-сервер с обратными пробросами только на loopback | [server-reverse.yaml](server-reverse.yaml) · [.env](server-reverse.env) | [SSH-сервер](#значения-переменных) |
 | SSH-сервер разрешает клиенту открыть удалённый порт на внешнем интерфейсе | [server-gateway.yaml](server-gateway.yaml) · [.env](server-gateway.env) | [SSH-сервер](#значения-переменных) |
 | SOCKS5 и HTTP через обычный OpenSSH на 22 | [ssh-openssh.yaml](ssh-openssh.yaml) · [.env](ssh-openssh.env) | [SSH-клиент](#значения-переменных) |
+| SOCKS5 через SSH на 2222 с проверкой по публичному ключу сервера | [ssh-server-host-key.yaml](ssh-server-host-key.yaml) · [.env](ssh-server-host-key.env) | `SSH_HOST`, `SSH_USER`, `SSH_CLIENT_KEY`, `SSH_SERVER_HOST_KEY` |
+| SOCKS5 через SSH на 2222 с содержимым `known_hosts` из окружения | [ssh-known-hosts-content.yaml](ssh-known-hosts-content.yaml) · [.env](ssh-known-hosts-content.env) | `SSH_HOST`, `SSH_USER`, `SSH_CLIENT_KEY`, `SSH_KNOWN_HOSTS_CONTENT` |
 | SOCKS5 через пул Retriever, который поддерживает от 1 до 8 SSH-соединений | [ssh-pool.yaml](ssh-pool.yaml) · [.env](ssh-pool.env) | [SSH-клиент](#значения-переменных) |
 | Прямой TCP-проброс с порта 15432 на `db.example.org:5432`. В примере требуется заменить адрес назначения | [tunnel.yaml](tunnel.yaml) · [.env](tunnel.env) | — |
 | Два TCP-проброса через SSH к портам 5432 и 6379 на сервере | [ssh-tunnel.yaml](ssh-tunnel.yaml) · [.env](ssh-tunnel.env) | [SSH-клиент](#значения-переменных) |
 | Обратный проброс с 127.0.0.1:18080 сервера на 127.0.0.1:8080 клиента | [ssh-reverse.yaml](ssh-reverse.yaml) · [.env](ssh-reverse.env) | [SSH-клиент](#значения-переменных) |
 | Обратный проброс на явно заданный адрес и порт сервера | [ssh-gateway.yaml](ssh-gateway.yaml) · [.env](ssh-gateway.env) | [SSH-клиент](#значения-переменных), `REVERSE_LISTEN` |
 | SOCKS5, HTTP и зеркало через общий SSH-пул Retriever. В простое пул может закрыть все соединения | [client.yaml](client.yaml) · [.env](client.env) | [SSH-клиент](#значения-переменных), `MIRROR_PASSWORD` |
+
+### Ключи SSH из окружения
+
+В трёх примерах с ключами из окружения переменные содержат текст ключей с сохранением переводов строк. В примерах используются закрытые ключи OpenSSH без парольной фразы. Передавать значения лучше из хранилища секретов. Окружение контейнера и вывод `docker compose config` могут содержать ключи.
+
+- На клиенте `SSH_CLIENT_KEY` содержит закрытый ключ клиента. Для подключения к `server-content` нужны `SSH_HOST` без порта и `SSH_USER=relay`.
+- В `ssh-server-host-key` переменная `SSH_SERVER_HOST_KEY` содержит проверенный публичный ключ сервера в одну строку (`ssh-ed25519 AAAA…`) без имени хоста. Файл `known_hosts` не требуется.
+- В `ssh-known-hosts-content` переменная `SSH_KNOWN_HOSTS_CONTENT` содержит текст проверенного `known_hosts` с записью для `[ssh.example.org]:2222`. Имя хоста должно совпадать с `SSH_HOST`.
+- На сервере `SSH_HOST_KEY_CONTENT` содержит закрытый ключ сервера, а `SSH_AUTHORIZED_KEYS_CONTENT` — разрешённые публичные ключи клиентов, по одному на строку. Закрытый ключ клиента остаётся на клиенте, закрытый ключ сервера — на сервере.
+
+В клиентских `.env` обратная косая черта перед `$` откладывает подстановку ключей до запуска Retriever. Например, `\${SSH_CLIENT_KEY}` попадает в `RETR_UPSTREAMS` как `${SSH_CLIENT_KEY}`. Retriever подставляет текст ключа после разбора списка. В sh и Bash для этого переменные с ключами должны быть экспортированы до запуска.
+
+В Compose поле `env_file` само по себе не передаёт переменные хоста, на которые ссылается Retriever. Для клиентского `.env` в секции `environment` нужны имена двух переменных с ключами. Фрагмент настроек сервиса для Compose-файла в корне репозитория приведён ниже.
+
+```yaml
+env_file:
+  - ./examples/configs/ssh-server-host-key.env
+environment:
+  - SSH_CLIENT_KEY
+  - SSH_SERVER_HOST_KEY
+```
+
+Для `ssh-known-hosts-content.env` вместо `SSH_SERVER_HOST_KEY` указывается `SSH_KNOWN_HOSTS_CONTENT`. В `server-content.env` оболочка или Compose сразу подставляет значения в `RETR_SERVER__HOST_KEY_CONTENT` и `RETR_SERVER__AUTHORIZED_KEYS_CONTENT`. Повторно передавать их через `environment` не нужно. Если исходные переменные экспортированы в оболочке, после подключения `server-content.env` в подоболочке можно выполнить `unset SSH_HOST_KEY_CONTENT SSH_AUTHORIZED_KEYS_CONTENT` до запуска Retriever.
 
 ## Зеркало
 
@@ -89,7 +117,7 @@ retriever run -c examples/configs/mirror-local.yaml
 | Локальное зеркало на 8080 с паролем и прямым выходом | [mirror-local.yaml](mirror-local.yaml) · [.env](mirror-local.env) | `MIRROR_PASSWORD` |
 | Зеркало в контейнере или за обратным прокси с источниками Helm Argo и Node.js | [mirror.yaml](mirror.yaml) · [.env](mirror.env) | `MIRROR_URL`, `MIRROR_PASSWORD` |
 | Локальное зеркало без авторизации, только на 127.0.0.1 | [mirror-no-auth.yaml](mirror-no-auth.yaml) · [.env](mirror-no-auth.env) | — |
-| HTTPS-зеркало на порту 8443. Сертификат и ключ загружаются из файлов из файлов | [mirror-tls.yaml](mirror-tls.yaml) · [.env](mirror-tls.env) | `MIRROR_DOMAIN`, `MIRROR_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
+| HTTPS-зеркало на порту 8443. Сертификат и ключ загружаются из файлов | [mirror-tls.yaml](mirror-tls.yaml) · [.env](mirror-tls.env) | `MIRROR_DOMAIN`, `MIRROR_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
 | Зеркало на 443 с автоматическим получением сертификата | [mirror-acme.yaml](mirror-acme.yaml) · [.env](mirror-acme.env) | `MIRROR_DOMAIN`, `MIRROR_PASSWORD` |
 | Зеркало через SOCKS5 на 1081 | [mirror-via-socks5.yaml](mirror-via-socks5.yaml) · [.env](mirror-via-socks5.env) | `MIRROR_PASSWORD` |
 | Зеркало через HTTP CONNECT на 3129 | [mirror-via-http.yaml](mirror-via-http.yaml) · [.env](mirror-via-http.env) | `MIRROR_PASSWORD` |
@@ -109,11 +137,11 @@ retriever run -c examples/configs/mirror-local.yaml
 
 ## Значения переменных
 
-- **SSH-клиент** — `SSH_HOST` без порта, имя пользователя `SSH_USER`, путь к закрытому ключу без парольной фразы `SSH_KEY` и путь к проверенному файлу known_hosts `SSH_KNOWN_HOSTS`. Для подключения к серверу Retriever в этих примерах нужны `SSH_USER=relay` и запись `[хост]:2222` в known_hosts. Для OpenSSH используется порт 22.
-- **SSH-сервер** — `SSH_HOST_KEY` задаёт путь к закрытому ключу сервера, а `SSH_AUTHORIZED_KEYS` — к списку разрешённых публичных ключей клиентов. Во всех примерах сервер слушает `0.0.0.0:2222`.
+- **SSH-клиент с файлами** — `SSH_HOST` без порта, имя пользователя `SSH_USER`, путь к закрытому ключу без парольной фразы `SSH_KEY` и путь к проверенному файлу known_hosts `SSH_KNOWN_HOSTS`. Для подключения к серверу Retriever в этих примерах нужны `SSH_USER=relay` и запись `[хост]:2222` в known_hosts. Для OpenSSH используется порт 22.
+- **SSH-сервер с файлами** — `SSH_HOST_KEY` задаёт путь к закрытому ключу сервера, а `SSH_AUTHORIZED_KEYS` — к списку разрешённых публичных ключей клиентов. Во всех примерах сервер слушает `0.0.0.0:2222`.
 - **Обратный туннель** — конфигурация клиента `ssh-reverse` работает в паре с `server-reverse`. Чтобы открыть порт за пределами loopback, нужны `ssh-gateway` и `server-gateway`. Переменная `REVERSE_LISTEN` задаёт IP-адрес и порт на сервере. При значении `0.0.0.0:18080` к локальному сервису клиента сможет обратиться любой, кому доступен этот порт сервера.
 - **Прокси** — `PROXY_PASSWORD` защищает вход в Retriever. Для подключения к внешнему прокси с авторизацией в примерах используются логин `upstream` и пароль `UPSTREAM_PASSWORD`. Для HTTPS-прокси переменная `UPSTREAM_ADDRESS` задаёт адрес без схемы, например `proxy.example.org:443`. Примеры с адресами `127.0.0.1:1081` и `127.0.0.1:3129` предполагают, что на этих портах уже работают прокси.
 - **Зеркало** — `MIRROR_PASSWORD` задаёт отдельный пароль. Для конфигурации `mirror` нужен `MIRROR_URL` с протоколом и без завершающего слеша. В этом варианте зеркало принимает HTTP-запросы на `0.0.0.0:8080`. Важно ограничить доступ к порту на хосте или разместить зеркало за обратным HTTPS-прокси. Для работы на одной машине подходит `mirror-local`.
 - **TLS** — `TLS_CERT` и `TLS_KEY` задают пути к PEM-файлам. В `MIRROR_DOMAIN` и `PROXY_DOMAIN` указываются доменные имена без схемы и порта. Для ACME сервер должен принимать внешние подключения на TCP-порту 443. Процессу Retriever нужно право на запись в `./acme`. Для тестовой выдачи сертификата используются `staging: true` и отдельный каталог. Подробности в [настройках TLS](../../docs/configuration.md#зеркало-и-tls).
 
-Списки `upstreams` и `tunnels` задаются целиком в `RETR_UPSTREAMS` и `RETR_TUNNELS`. В файлах `.env` значения переменных внутри списков подставляет оболочка или Compose. Если значение содержит апостроф или перевод строки, лучше выбрать YAML-файл того же сценария. В этом случае Retriever подставляет значения после разбора YAML. Реальные пароли и ключи нельзя сохранять в репозитории.
+Списки `upstreams` и `tunnels` задаются целиком в `RETR_UPSTREAMS` и `RETR_TUNNELS`. В файлах `.env` значения переменных внутри списков обычно подставляет оболочка или Compose. Исключение составляют [ключи SSH из окружения](#ключи-ssh-из-окружения). Для других значений с апострофом или переводом строки лучше выбрать YAML-файл того же сценария. В этом случае Retriever подставляет значения после разбора YAML. Реальные пароли и ключи нельзя сохранять в репозитории.

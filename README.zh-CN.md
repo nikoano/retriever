@@ -2,6 +2,11 @@
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
+[![CI](https://github.com/nikoano/retriever/actions/workflows/build.yml/badge.svg)](https://github.com/nikoano/retriever/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/nikoano/retriever)](https://github.com/nikoano/retriever/releases/latest)
+[![License](https://img.shields.io/github/license/nikoano/retriever)](LICENSE)
+[![Image size (linux/amd64)](https://img.shields.io/endpoint?url=https%3A%2F%2Fgithub.com%2Fnikoano%2Fretriever%2Freleases%2Flatest%2Fdownload%2Fimage-size.json)](https://github.com/nikoano/retriever/pkgs/container/retriever)
+
 <img src="assets/retriever.gif" align="right" width="400" alt="21 张狗狗照片，第一张是拉布拉多寻回犬">
 
 **一个 Linux 可执行文件，提供 SOCKS5、HTTP 代理、SSH 隧道和只读软件包镜像服务。** 各服务可单独启用，也可共享出站连接池。SSH 转发可以直接使用已有的 OpenSSH 服务器。
@@ -12,15 +17,15 @@
 
 ## 安装
 
-安装脚本适用于 Linux amd64 和 arm64。脚本会下载[最新发布版本](https://github.com/nikoano/retriever/releases/latest)，校验 SHA-256，并启动 systemd 或 OpenRC 服务。请先阅读 [install.sh](install.sh)，再以 root 身份执行。此命令需要已发布的版本。
+安装脚本适用于 Linux amd64 和 arm64。脚本会下载[最新发布版本](https://github.com/nikoano/retriever/releases/latest)，校验 SHA-256，并启动 systemd 或 OpenRC 服务。请先阅读 [install.sh](https://github.com/nikoano/retriever/releases/latest/download/install.sh)，再以 root 身份执行。此命令需要已发布的版本。
 
-安装或更新时，如果系统中有 Cosign 3，安装脚本还会验证所下载二进制文件的签名。如果没有 Cosign，脚本会发出警告并只校验 SHA-256。下方命令会执行分支中的脚本。如需在以 root 身份执行代码前验证发布者，请使用[已签名的发布版本](SECURITY.md#проверка-выпуска)。
+安装或更新时，如果系统中有 Cosign 3，安装脚本还会验证所下载二进制文件的签名。如果没有 Cosign，脚本会发出警告并只校验 SHA-256。下方命令会执行最新发布版本中的安装脚本。如需在以 root 身份执行代码前验证发布者，请使用[已签名的发布版本](SECURITY.en.md#verifying-a-release)。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- install
+curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- install
 ```
 
-如果命令名可用，安装脚本会创建短命令 `retr`。如果提示名称已被占用，请将下方命令中的 `retr` 替换为 `/usr/local/bin/retriever`。容器部署请参阅 [Docker、Compose、Podman 和 Kubernetes](docs/deploy.md)。
+如果命令名可用，安装脚本会创建短命令 `retr`。如果提示名称已被占用，请将下方命令中的 `retr` 替换为 `/usr/local/bin/retriever`。容器部署请参阅 [Docker、Compose、Podman 和 Kubernetes](docs/en/deploy.md)。
 
 使用 `sudo retr update` 更新服务。`sudo retr uninstall` 会保留数据。加上 `--purge` 还会删除已注册实例的配置和工作目录。
 
@@ -101,6 +106,8 @@ upstreams:
     address: 127.0.0.1:3129
 ```
 
+[SSH 密钥](docs/en/ssh.md#keys-in-yaml-and-environment-variables)可通过文件路径、YAML 文本或环境变量提供。可以用 `serverHostKey` 指定服务器的 `.pub` 公钥，也可以用 `knownHosts` 或 `knownHostsContent` 验证服务器身份。若三者都未设置，客户端会读取运行用户的 `~/.ssh/known_hosts`，并拒绝未知密钥。
+
 ### 配置优先级与缓存
 
 配置优先级从高到低为命令行、`RETR_` 环境变量、YAML。例如 `--set cache.maxSize=2GiB` 和 `RETR_CACHE__MAX_SIZE=2GiB` 设置相同的字段。启用缓存时必须指定至少一个限制。只有镜像服务中符合条件且下载完整的文件才会被缓存。
@@ -117,7 +124,7 @@ cache:
 
 ## 从源码构建和安装
 
-在 Linux 上准备稳定版 Rust 工具链、C 编译器和 CMake，然后在仓库根目录执行以下命令。如果服务已占用 1080 端口，请在启动前修改 `local.yaml` 中的端口。
+项目在 [rust-toolchain.toml](rust-toolchain.toml) 中指定了 Rust 1.100.1。在 Linux 上安装 rustup、C 编译器和 CMake，然后在仓库根目录执行以下命令。如果服务已占用 1080 端口，请在启动前修改 `local.yaml` 中的端口。
 
 ```sh
 cargo build --release --locked
@@ -130,17 +137,18 @@ cargo build --release --locked
 
 ## 使用指南与示例
 
-详细指南目前使用俄语。
+详细指南提供英语和[俄语](README.ru.md#инструкции-и-примеры)版本。
 
-- [CLI, TLS, cache](docs/configuration.md) · [Linux](docs/install.md) · [SSH](docs/ssh.md)
-- [Docker, Compose, Podman, Kubernetes](docs/deploy.md)
-- [Docker Engine, containerd, k3s, k0s, CRI-O](docs/containers.md)
-- [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/sources.md)
-- [配置示例 · YAML 和环境变量](examples/configs/README.md)
+- [CLI, TLS, cache](docs/en/configuration.md) · [Linux](docs/en/install.md) · [SSH](docs/en/ssh.md)
+- [Docker, Compose, Podman, Kubernetes](docs/en/deploy.md)
+- [Docker Engine, containerd, k3s, k0s, CRI-O](docs/en/containers.md)
+- [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/en/sources.md)
+- [配置示例 · YAML 和环境变量](examples/configs/README.en.md)
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)
+- [负载测试与内存测量](docs/en/load-test.md)
 - [更新日志](CHANGELOG.md)
-- [安全与发布签名验证](SECURITY.md) · [参与开发](CONTRIBUTING.md)
+- [安全与发布签名验证](SECURITY.en.md) · [参与开发](CONTRIBUTING.en.md)
 
 ---
 

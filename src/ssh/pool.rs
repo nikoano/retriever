@@ -84,8 +84,8 @@ impl AsyncWrite for Stream {
 }
 
 impl Pool {
-	pub fn new(cfg: Ssh) -> Result<Self> {
-		let identity = Arc::new(Identity::load(cfg)?);
+	pub fn new(cfg: Ssh, shutdown: crate::net::Shutdown) -> Result<Self> {
+		let identity = Arc::new(Identity::load(cfg, shutdown)?);
 		Ok(Self {
 			queue: Arc::new(Semaphore::new(identity.cfg.pool.max_queue)),
 			identity,
@@ -161,8 +161,7 @@ async fn open(identity: Arc<Identity>, reverse: bool) -> Result<Connection> {
 
 async fn manage(identity: Arc<Identity>, mut rx: mpsc::UnboundedReceiver<Request>) {
 	let limits = &identity.cfg.pool;
-	let needs_reverse = !identity.cfg.reverse.is_empty();
-	let minimum = limits.min_connections.max(usize::from(needs_reverse));
+
 	let wake = Arc::new(Notify::new());
 	let mut pending: VecDeque<Request> = VecDeque::new();
 	let mut ready: Vec<Connection> = Vec::new();
@@ -171,6 +170,13 @@ async fn manage(identity: Arc<Identity>, mut rx: mpsc::UnboundedReceiver<Request
 	let mut check = tokio::time::interval(Duration::from_secs(1));
 	let mut failures = 0u32;
 	loop {
+		let stopping = identity.shutdown.stop.is_cancelled();
+		let needs_reverse = !stopping && !identity.cfg.reverse.is_empty();
+		let minimum = if stopping {
+			0
+		} else {
+			limits.min_connections.max(usize::from(needs_reverse))
+		};
 		let now = Instant::now();
 		pending.retain(|p| !p.send.is_closed());
 		ready.retain(|s| !s.handle.is_closed());

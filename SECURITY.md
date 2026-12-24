@@ -1,5 +1,7 @@
 # Безопасность Retriever
 
+[Русский](SECURITY.md) · [English](SECURITY.en.md)
+
 ## Как сообщить о проблеме
 
 Для конфиденциального отчёта предназначена [форма GitHub Security Advisories](https://github.com/nikoano/retriever/security/advisories/new). Она доступна после включения владельцем репозитория [приватных отчётов](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository). Если форма недоступна, в публичном issue достаточно попросить о закрытом канале связи без описания уязвимости.
@@ -10,11 +12,11 @@
 
 Для тегов вида `vX.Y.Z` [workflow выпуска](.github/workflows/build.yml) подписывает оба бинарника, `install.sh` и `SHA256SUMS` с помощью [Cosign и GitHub OIDC](https://docs.sigstore.dev/quickstart/quickstart-ci/). Для каждого файла в GitHub Releases публикуется отдельный файл `.sigstore.json`. У образа в GHCR подписан digest общего индекса для amd64 и arm64.
 
-Нужен [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/). Пример рассчитан на Linux amd64 после публикации версии 0.1.2. Для другой версии меняется `tag`, для arm64 — имя бинарника. Важно указать точный тег ожидаемого выпуска. Команды запускаются в отдельном пустом каталоге.
+Нужен [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/). Пример рассчитан на Linux amd64 после публикации версии 0.1.4. Для другой версии меняется `tag`, для arm64 — имя бинарника. Важно указать точный тег ожидаемого выпуска. Команды запускаются в отдельном пустом каталоге.
 
 ```sh
 set -eu
-tag=v0.1.2
+tag=v0.1.4
 asset=retriever-linux-amd64
 url="https://github.com/nikoano/retriever/releases/download/$tag"
 identity="https://github.com/nikoano/retriever/.github/workflows/build.yml@refs/tags/$tag"
@@ -45,5 +47,6 @@ cosign verify --certificate-identity "$identity" \
 
 - Для зеркала, обычных прокси и SSH нужны раздельные учётные данные. Пользователю обычного прокси доступны адреса, видимые с точки выхода. У зеркала разрешены только настроенные источники.
 - Режим `--no-auth` подходит только для зеркала в изолированной сети. Незашифрованные подключения к SOCKS5 и HTTP требуют защищённого сетевого канала.
-- В [конфигурации SSH](docs/ssh.md) ключ сервера проверяется по `knownHosts`. Файлы `authorizedKeys` и `knownHosts` и их родительские каталоги должны быть недоступны для записи пользователю службы. Для `knownHosts` нужен отдельный список действующих ключей без маркеров OpenSSH. Публичный обратный туннель открывает доступ к сервису клиента всем, кто может подключиться к проброшенному порту.
+- [Клиент SSH](docs/ssh.md#проверка-хоста) проверяет ключ сервера по `knownHosts`, `knownHostsContent` или `serverHostKey`. Без этих настроек используется `~/.ssh/known_hosts` пользователя процесса. Списки `known_hosts` с маркерами OpenSSH отклоняются.
+- Пользователь службы не должен иметь права изменять файлы `authorizedKeys`, `knownHosts`, конфигурацию или родительские каталоги этих файлов. Закрытые ключи нельзя передавать в аргументах командной строки. Публичный обратный туннель открывает доступ к сервису клиента всем, кто может подключиться к проброшенному порту.
 - Доступ к закрытым ключам, каталогу ACME, кешу и конфигурации с паролями следует ограничить пользователем службы и администратором.

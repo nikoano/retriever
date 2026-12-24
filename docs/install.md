@@ -1,5 +1,7 @@
 # Установка Retriever на Linux
 
+[Русский](install.md) · [English](en/install.md)
+
 Для запуска службы нужны Linux amd64 или arm64, systemd либо OpenRC и права root. Для загрузки релиза понадобятся `curl`, корневые сертификаты и `sha256sum`. Для проверки конфигурации установщик использует `runuser` или `su` (включая BusyBox). Установщик работает с POSIX sh, в том числе с BusyBox ash. На Alpine команды можно выполнять от root без `sudo`.
 
 Установка и управление службой проверены в изолированных виртуальных машинах amd64 на Ubuntu 22.04, Debian 12, Rocky Linux 9, Alpine 3.22 и 3.24. Тест использовал штатные systemd или OpenRC, два экземпляра Retriever и локальный HTTPS-сервер с файлами релиза. Доступность GitHub в этой проверке не требовалась.
@@ -9,7 +11,7 @@
 После публикации релиза в GitHub Releases для установки достаточно одной команды.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- install
+curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- install
 ```
 
 Команда запускает загруженный скрипт от root. Чтобы изучить скрипт перед установкой, можно скачать `install.sh` отдельно, проверить его содержимое и выполнить `sudo sh install.sh install`.
@@ -99,6 +101,6 @@ sudo retr uninstall
 Аналогичные команды доступны через скрипт.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- update
-curl -fsSL https://raw.githubusercontent.com/nikoano/retriever/master/install.sh | sudo sh -s -- uninstall
+curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- update
+curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- uninstall
 ```

@@ -3,12 +3,15 @@ use anyhow::{Context, Result, bail, ensure};
 use noyalib::Value;
 use serde::Deserialize;
 use std::{net::SocketAddr, path::PathBuf, sync::LazyLock};
+use zeroize::Zeroizing;
 
 pub const SAMPLE: &str = "socks:\n  listen: 127.0.0.1:1080\nupstreams:\n  - type: direct\n";
 
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+	#[serde(rename = "shutdownTimeout", with = "awhile::serde")]
+	pub shutdown_timeout: Option<std::time::Duration>,
 	pub socks: Option<Listener>,
 	pub http: Option<Listener>,
 	pub mirror: Option<Mirror>,
@@ -95,7 +98,7 @@ impl Default for MirrorAuth {
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Upstream {
 	Direct,
-	Ssh(ssh::Ssh),
+	Ssh(Box<ssh::Ssh>),
 	Socks5(Proxy),
 	Http(Proxy),
 	Https(Proxy),
@@ -152,6 +155,15 @@ fn expand(v: &mut Value) -> Result<()> {
 	Ok(())
 }
 
+fn expand_key_fields(value: &mut Value, fields: &[&str]) -> Result<()> {
+	for field in fields {
+		if let Some(text @ Value::String(_)) = value.get_mut(*field) {
+			expand(text)?;
+		}
+	}
+	Ok(())
+}
+
 fn field<'a>(mut cursor: &'a mut Value, path: &str) -> Result<&'a mut Value> {
 	for part in path.split('.') {
 		ensure!(!part.is_empty(), "invalid override path: {path}");
@@ -169,50 +181,74 @@ fn field<'a>(mut cursor: &'a mut Value, path: &str) -> Result<&'a mut Value> {
 
 pub fn read(path: Option<&std::path::Path>, overrides: &[String], no_auth: bool) -> Result<Config> {
 	let mut yaml: Value = if let Some(path) = path {
-		let input =
-			std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+		let input = Zeroizing::new(
+			std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?,
+		);
 		noyalib::from_str(&input)
 			.map_err(|e| anyhow::anyhow!("invalid YAML at {:?}", e.location()))?
 	} else {
 		Value::Mapping(Default::default())
 	};
 	expand(&mut yaml)?;
-	let mut env: Vec<_> = std::env::vars()
-		.filter_map(|(k, v)| {
-			k.strip_prefix("RETR_").and_then(|key| {
-				if matches!(key, "CONFIG" | "INSTANCE") {
-					return None;
-				}
-				let path = key
-					.split("__")
-					.map(|part| {
-						let part = part.to_ascii_lowercase();
-						let mut pieces = part.split('_');
-						let mut s = pieces.next().unwrap().to_owned();
-						for item in pieces {
-							let mut chars = item.chars();
-							if let Some(c) = chars.next() {
-								s.push(c.to_ascii_uppercase());
-								s.push_str(chars.as_str());
+	let mut env = Zeroizing::new(
+		std::env::vars()
+			.filter_map(|(k, v)| {
+				k.strip_prefix("RETR_").and_then(|key| {
+					if matches!(key, "CONFIG" | "INSTANCE") {
+						return None;
+					}
+					let path = key
+						.split("__")
+						.map(|part| {
+							let part = part.to_ascii_lowercase();
+							let mut pieces = part.split('_');
+							let mut s = pieces.next().unwrap().to_owned();
+							for item in pieces {
+								let mut chars = item.chars();
+								if let Some(c) = chars.next() {
+									s.push(c.to_ascii_uppercase());
+									s.push_str(chars.as_str());
+								}
 							}
-						}
-						s
-					})
-					.collect::<Vec<_>>()
-					.join(".");
-				Some(format!("{path}={v}"))
+							s
+						})
+						.collect::<Vec<_>>()
+						.join(".");
+					Some(format!("{path}={v}"))
+				})
 			})
-		})
-		.collect();
+			.collect::<Vec<_>>(),
+	);
 	env.sort();
 	for arg in env.iter().chain(overrides) {
 		let (path, value) = arg.split_once('=').context("expected --set key=value")?;
 		let cursor = field(&mut yaml, path)?;
-		*cursor = if matches!(path.rsplit('.').next(), Some("password" | "username")) {
+		*cursor = if matches!(
+			path.rsplit('.').next(),
+			Some("password" | "username" | "hostKeyContent" | "authorizedKeysContent")
+		) {
 			Value::String(value.into())
 		} else {
-			noyalib::from_str(value)
-				.map_err(|_| anyhow::anyhow!("invalid override value for {path}"))?
+			let mut parsed = noyalib::from_str(value)
+				.map_err(|_| anyhow::anyhow!("invalid override value for {path}"))?;
+			// Подставляем многострочные ключи только в разобранные значения, а не в синтаксис YAML.
+			match (path, &mut parsed) {
+				("upstreams", Value::Sequence(items)) => {
+					for item in items {
+						if item.get("type").and_then(Value::as_str) == Some("ssh") {
+							expand_key_fields(
+								item,
+								&["privateKeyContent", "knownHostsContent", "serverHostKey"],
+							)?;
+						}
+					}
+				}
+				("server", _) => {
+					expand_key_fields(&mut parsed, &["hostKeyContent", "authorizedKeysContent"])?
+				}
+				_ => (),
+			}
+			parsed
 		};
 	}
 	if no_auth {
