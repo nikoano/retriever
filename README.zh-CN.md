@@ -111,4 +111,6 @@ sudo retr logs
 
 ---
 
+Retriever 源代码采用 [Apache 2.0 许可证](LICENSE)。
+
 [Golden Retriever with red ball](https://commons.wikimedia.org/wiki/File:Golden_Retriever_with_red_ball.jpg) · Simona65 · Public domain

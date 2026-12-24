@@ -128,3 +128,33 @@ async fn reject_changed_host_key_and_unknown_user() -> Result<()> {
 	task.abort();
 	Ok(())
 }
+
+#[tokio::test]
+async fn locally_closed_channels_finish_on_one_connection() -> Result<()> {
+	let (_dir, cfg, server, listener) = setup().await?;
+	let task = tokio::spawn(server::run(server, listener));
+	let destination = TcpListener::bind("127.0.0.1:0").await?;
+	let port = destination.local_addr()?.port();
+	timeout(Duration::from_secs(8), async {
+		let client = Arc::new(Identity::load(cfg)?)
+			.login(false, Arc::new(Semaphore::new(1)))
+			.await?;
+		for _ in 0..32 {
+			let mut channel = client
+				.channel_open_direct_tcpip("127.0.0.1", port.into(), "127.0.0.1", 0)
+				.await?;
+			let (_peer, _) = destination.accept().await?;
+			// Закрываем первыми. До ответа сервера получатель событий ещё жив.
+			channel.close().await?;
+			assert!(matches!(
+				channel.wait().await,
+				Some(russh::ChannelMsg::Close)
+			));
+			assert!(channel.wait().await.is_none());
+		}
+		Ok::<_, anyhow::Error>(())
+	})
+	.await??;
+	task.abort();
+	Ok(())
+}

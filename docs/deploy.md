@@ -6,6 +6,7 @@
 rustup target add x86_64-unknown-linux-musl
 cargo build --locked --release --target x86_64-unknown-linux-musl
 out=$(mktemp -d)
+cp LICENSE "$out/"
 cp target/x86_64-unknown-linux-musl/release/retriever "$out/retriever-linux-amd64"
 docker buildx build --platform linux/amd64 --load -t retriever:local -f .github/release.Dockerfile "$out"
 ```

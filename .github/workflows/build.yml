@@ -8,6 +8,7 @@ on:
       - '**/*.rs'
       - '**/Cargo.toml'
       - 'Cargo.lock'
+      - 'LICENSE'
       - 'install.sh'
       - '.github/release.Dockerfile'
       - '.github/workflows/build.yml'
@@ -90,6 +91,7 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          cp LICENSE dist/
           docker buildx build --platform linux/amd64,linux/arm64 \
             --file .github/release.Dockerfile \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
@@ -101,4 +103,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
-            dist/retriever-linux-amd64 dist/retriever-linux-arm64 dist/SHA256SUMS
+            dist/retriever-linux-amd64 dist/retriever-linux-arm64 dist/SHA256SUMS dist/LICENSE

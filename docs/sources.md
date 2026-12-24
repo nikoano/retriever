@@ -138,6 +138,53 @@ helm pull retriever-argo/argo-cd --version 8.5.7
 
 Каждому источнику соответствует собственный индекс. Retriever переписывает ссылки на архивы внутри настроенного каталога и на файлы GitHub Releases. Версии, для которых в индексе нет ни одной такой ссылки, отфильтровываются. Индекс изменяется, поэтому подпись файла `index.yaml` не сохраняется. Архивы передаются без изменений.
 
+### Argo CD
+
+Для HTTP-чарта добавь в `mirror.sources.helm` запись `podinfo: https://stefanprodan.github.io/podinfo/`. В Argo CD создай Secret репозитория и Application. Подставь пароль через свой механизм доставки секретов. Если сертификат зеркала выдан внутренним центром сертификации, добавь доверенный CA в [argocd-tls-certs-cm](https://argo-cd.readthedocs.io/en/stable/operator-manual/declarative-setup/#repositories-using-self-signed-tls-certificates-or-are-signed-by-custom-ca) по имени хоста.
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: retriever-podinfo
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+type: Opaque
+stringData:
+  type: helm
+  name: retriever-podinfo
+  url: https://mirror.example.com/helm/podinfo/
+  username: reader
+  password: REPLACE_ME
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: podinfo
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://mirror.example.com/helm/podinfo/
+    chart: podinfo
+    targetRevision: 6.7.1
+    helm:
+      values: |
+        replicaCount: 1
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: app
+  syncPolicy:
+    automated: {}
+```
+
+Пример рассчитан на существующий namespace `app` и проект, который разрешает указанные источник и назначение. Для другого кластера укажи его зарегистрированный адрес в `destination.server`.
+
+Для того же чарта в **OCI** укажи `mirror.example.com/ghcr.io/stefanprodan/charts` без схемы и в `stringData.url`, и в `spec.source.repoURL`. Добавь в `stringData` поле `enableOCI: "true"`, оставив `type: helm`. Секция `mirror.sources.helm` для OCI не требуется.
+
+Argo CD загружает через зеркало сам чарт. Образы из полученных манифестов скачивает контейнерный runtime на нодах. Для него [зеркало настраивается отдельно](containers.md).
+
 ### Cargo и Go
 
 Для Cargo добавь эти секции в `~/.cargo/config.toml`.

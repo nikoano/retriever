@@ -98,6 +98,18 @@ for init in systemd openrc; do
 	echo custom > /etc/retriever/test.yaml
 	sh /install.sh install --instance test
 	test -e "/run/$named"
+	if [ "$init" = openrc ]; then
+		(
+			. /etc/init.d/retriever.test
+			checkpath() { test "$*" = "-f -m 0600 -o retriever:retriever /var/log/retriever.test.log"; }
+			start_pre
+			service_started() { return 0; }
+			service_get_value() { test "$1" = child_pid && echo 123; }
+			default_status() { return 0; }
+			eerror() { :; }
+			if status; then exit 1; else test "$?" = 32; fi
+		)
+	fi
 	sh /install.sh stop --instance test
 	test ! -e "/run/$named"
 	cp /artifact /old

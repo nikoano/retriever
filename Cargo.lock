@@ -1612,8 +1612,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 [[package]]
 name = "pageant"
 version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0bc922d9aa8cfcf598de27b3c6122cb2eeda9d6fe71527a22ebcb7f633540ff"
+source = "git+https://github.com/Eugeny/russh.git?rev=f176bac20df1784bd44affed9a9d2d268a4dea88#f176bac20df1784bd44affed9a9d2d268a4dea88"
 dependencies = [
  "base16ct",
  "byteorder",
@@ -1915,8 +1914,7 @@ dependencies = [
 [[package]]
 name = "russh"
 version = "0.67.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40833aaf5f9a97e05238fc541e7439389c61588b5b9249bc74bf93e13821b50f"
+source = "git+https://github.com/Eugeny/russh.git?rev=f176bac20df1784bd44affed9a9d2d268a4dea88#f176bac20df1784bd44affed9a9d2d268a4dea88"
 dependencies = [
  "bitflags",
  "byteorder",
@@ -1960,8 +1958,7 @@ dependencies = [
 [[package]]
 name = "russh-cryptovec"
 version = "0.66.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5f36f9894959e0e6a49b09c20acbb77edcf651d34640925c934bd21ff1b13d6"
+source = "git+https://github.com/Eugeny/russh.git?rev=f176bac20df1784bd44affed9a9d2d268a4dea88#f176bac20df1784bd44affed9a9d2d268a4dea88"
 dependencies = [
  "log",
  "nix",
@@ -1972,8 +1969,7 @@ dependencies = [
 [[package]]
 name = "russh-util"
 version = "0.66.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "39f57502a1b07a682f5591d8b3d89cccbd88c7d0984cc777d5f12295cad55603"
+source = "git+https://github.com/Eugeny/russh.git?rev=f176bac20df1784bd44affed9a9d2d268a4dea88#f176bac20df1784bd44affed9a9d2d268a4dea88"
 dependencies = [
  "tokio",
  "wasm-bindgen",

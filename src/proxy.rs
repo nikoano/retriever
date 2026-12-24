@@ -67,22 +67,8 @@ impl Accept {
 			staging,
 		} = cfg
 		{
-			use rustls_acme::{AcmeConfig, caches::DirCache};
-			std::fs::create_dir_all(directory)?;
-			let mut state = AcmeConfig::new([domain])
-				.cache(DirCache::new(directory.clone()))
-				.directory_lets_encrypt(!staging)
-				.state();
-			let normal = Some(state.default_rustls_config());
-			let challenge = Some(state.challenge_rustls_config());
-			tokio::spawn(async move {
-				while let Some(event) = state.next().await {
-					if let Err(e) = event {
-						tracing::warn!("ACME: {e:?}");
-					}
-				}
-			});
-			Ok(Self { normal, challenge })
+			let config = rustls_acme::AcmeConfig::new([domain]).directory_lets_encrypt(!staging);
+			Self::acme(config, directory)
 		} else {
 			Ok(Self {
 				normal: tls_check(cfg)?.map(Arc::new),
@@ -90,6 +76,27 @@ impl Accept {
 			})
 		}
 	}
+
+	fn acme(
+		config: rustls_acme::AcmeConfig<Infallible>,
+		directory: &std::path::Path,
+	) -> Result<Self> {
+		std::fs::create_dir_all(directory)?;
+		let mut state = config
+			.cache(rustls_acme::caches::DirCache::new(directory.to_owned()))
+			.state();
+		let normal = Some(state.default_rustls_config());
+		let challenge = Some(state.challenge_rustls_config());
+		tokio::spawn(async move {
+			while let Some(event) = state.next().await {
+				if let Err(e) = event {
+					tracing::warn!("ACME: {e:?}");
+				}
+			}
+		});
+		Ok(Self { normal, challenge })
+	}
+
 	async fn accept(self, io: TcpStream) -> Result<Option<BoxIo>> {
 		let Some(cfg) = self.normal else {
 			return Ok(Some(Box::new(io)));
@@ -329,3 +336,6 @@ pub async fn healthcheck(addr: SocketAddr) -> Result<()> {
 	println!("{addr}: listening");
 	Ok(())
 }
+
+#[cfg(test)]
+mod acme_test;

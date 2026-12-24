@@ -111,4 +111,6 @@ Detailed guides are currently in Russian.
 
 ---
 
+Retriever is licensed under the [Apache License 2.0](LICENSE).
+
 [Golden Retriever with red ball](https://commons.wikimedia.org/wiki/File:Golden_Retriever_with_red_ball.jpg) · Simona65 · Public domain

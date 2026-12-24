@@ -107,6 +107,24 @@ umask=0077
 output_log=/var/log/$unit.log
 error_log=/var/log/$unit.log
 
+start_pre() {
+	# supervise-daemon открывает лог уже после смены пользователя.
+	checkpath -f -m 0600 -o retriever:retriever "\$output_log"
+}
+
+status() {
+	# Во время паузы перед перезапуском жив только supervise-daemon.
+	if service_started; then
+		local pid
+		pid=\$(service_get_value child_pid)
+		if [ -n "\$pid" ] && [ ! -d "/proc/\$pid" ]; then
+			eerror "Процесс Retriever завершился, проверьте \$error_log"
+			return 32
+		fi
+	fi
+	default_status
+}
+
 depend() {
 	need net
 }
@@ -236,7 +254,7 @@ uninstall() {
 			if [ "$init" = systemd ]; then
 				systemctl disable --now "$unit.service"
 			else
-				if active; then control stop; fi
+				control stop
 				if [ -L "/etc/runlevels/default/$unit" ]; then control disable; fi
 			fi
 			rm -f "$file"
