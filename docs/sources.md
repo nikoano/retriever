@@ -1,6 +1,6 @@
 # Зеркала пакетов и файлов
 
-Укажи клиентам свой домен вместо `mirror.example.com`. В этом примере HTTPS принимает внешний reverse proxy на той же машине. Он должен передавать `Authorization` и исходный путь, включая экранированные символы. В `publicUrl` укажи внешний адрес без пути и завершающего слеша. По нему Retriever строит ссылки на архивы.
+В настройках клиентов вместо `mirror.example.com` нужно указать домен зеркала. В примере HTTPS-запросы принимает внешний reverse proxy на той же машине. Он должен передавать `Authorization` и исходный путь, включая экранированные символы. Для ссылок на архивы Retriever использует внешний адрес из `publicUrl`. Адрес указывается без пути и завершающего слеша.
 
 ```yaml
 mirror:
@@ -17,13 +17,13 @@ upstreams:
   - type: direct
 ```
 
-Выбери один из способов адресации.
+Retriever поддерживает три способа адресации.
 
 - **Явный путь** работает с общим логином `reader`. Например, `/maven/org/…`.
 - **Специальный логин** выбирает источник при запросах от корня. Например, клиент с логином `maven` может обращаться к `/org/…`. У всех логинов один пароль. При конфликте логина и явного пути запрос отклоняется.
-- **Распознавание по запросу** доступно для файлов GitHub Releases, ряда Maven-артефактов, Go Modules и NuGet. Если настроен единственный репозиторий Helm, его индекс доступен по `/index.yaml`. Для клиентов, которые запрашивают несколько разных типов файлов или хранят одни учётные данные на домен, выбирай явные пути.
+- **Распознавание по запросу** доступно для файлов GitHub Releases, ряда Maven-артефактов, Go Modules и NuGet. Если настроен единственный репозиторий Helm, его индекс доступен по `/index.yaml`. Явные пути предпочтительны для клиентов, которые запрашивают файлы разных типов или хранят только один набор учётных данных на домен.
 
-Для закрытой сети можно указать `mirror.auth.enabled: false`. Тогда для npm и PyPI обязательны явные префиксы. При работе через HTTPS с авторизацией используй хранилища учётных данных клиентов или файлы, доступные только владельцу. Не добавляй пароль в исходники и URL.
+Для закрытой сети можно указать `mirror.auth.enabled: false`. Тогда для npm и PyPI обязательны явные префиксы. При работе через HTTPS с авторизацией для пароля подходит хранилище учётных данных клиента или файл, доступный только владельцу. Пароль нельзя включать в исходный код или URL.
 
 ## Адреса
 
@@ -58,13 +58,13 @@ curl -fu reader -O https://mirror.example.com/fixed/node/v22.0.0/SHASUMS256.txt
 
 Поддерживаются пути `/<owner>/<repo>/releases/download/<tag>/<file>` и `/<owner>/<repo>/releases/latest/download/<file>`. Ссылка должна вести на отдельный файл релиза. Ссылки на ветки и файлы из дерева Git не поддерживаются.
 
-Для других сайтов со статическими файлами задай `mirror.sources.fixed.<имя>`. Retriever добавляет остаток пути к настроенному каталогу HTTPS. Внешний клиент не может сменить адрес назначения, передать строку запроса или уйти по редиректу за пределы того же каталога. Содержимое файлов не изменяется. Выбирай каталог без закрытых данных, доступный всем пользователям зеркала.
+Для других сайтов со статическими файлами адрес каталога HTTPS задаётся в `mirror.sources.fixed.<имя>`. Retriever добавляет к нему оставшуюся часть пути. Клиент не может сменить адрес назначения, передать строку запроса или перейти по редиректу за пределы каталога. Содержимое файлов не изменяется. Каталог доступен всем пользователям зеркала, поэтому в нём не должно быть закрытых данных.
 
 ## Настройка клиентов
 
 ### Maven и Gradle
 
-В `~/.m2/settings.xml` добавь элементы в существующие секции `mirrors` и `servers`. Идентификаторы должны совпадать.
+В `~/.m2/settings.xml` нужно добавить записи в существующие секции `mirrors` и `servers`. Идентификаторы зеркала и сервера должны совпадать.
 
 ```xml
 <settings>
@@ -85,7 +85,7 @@ curl -fu reader -O https://mirror.example.com/fixed/node/v22.0.0/SHASUMS256.txt
 </settings>
 ```
 
-Для Gradle укажи в `settings.gradle.kts` репозитории плагинов и зависимостей.
+В Gradle репозитории плагинов и зависимостей задаются в `settings.gradle.kts`.
 
 ```kotlin
 pluginManagement {
@@ -110,20 +110,20 @@ dependencyResolutionManagement {
 }
 ```
 
-Для самого Wrapper в `gradle-wrapper.properties` сохрани имя архива своей версии и проверенную `distributionSha256Sum`. Пример адреса — `distributionUrl=https\://mirror.example.com/gradle-distributions/gradle-8.14.2-bin.zip`. Авторизация Wrapper настраивается [отдельно](https://docs.gradle.org/current/userguide/gradle_wrapper.html#sec:authenticated_download).
+Для Gradle Wrapper при изменении адреса в `gradle-wrapper.properties` важно сохранить имя архива используемой версии и проверенную контрольную сумму `distributionSha256Sum`. Пример адреса — `distributionUrl=https\://mirror.example.com/gradle-distributions/gradle-8.14.2-bin.zip`. Авторизация Wrapper настраивается [отдельно](https://docs.gradle.org/current/userguide/gradle_wrapper.html#sec:authenticated_download).
 
 ### npm и pip
 
-В пользовательском `.npmrc` привяжи токен к пути реестра.
+В пользовательском `.npmrc` токен привязывается к пути реестра.
 
 ```ini
 registry=https://mirror.example.com/npm/
 //mirror.example.com/npm/:_authToken=${MIRROR_PASSWORD}
 ```
 
-Зеркало принимает запросы на чтение. Публикация, `npm login` и отправка отчёта `npm audit` через него не поддерживаются. Зависимости с URL на другие хосты в lock-файле могут идти напрямую.
+Зеркало принимает запросы на чтение. Публикация, `npm login` и отправка отчёта `npm audit` через него не поддерживаются. Если в lock-файле указаны URL других хостов, клиент может загрузить зависимости напрямую.
 
-Для pip сохрани учётные данные в `~/.netrc` с правами `0600`. Например, строка `machine mirror.example.com login reader password <пароль>`. В Windows используй файл `_netrc`. Пример загрузки файла приведён ниже.
+Для pip учётные данные хранятся в `~/.netrc` с правами `0600`. Пример записи — `machine mirror.example.com login reader password <пароль>`. В Windows файл называется `_netrc`. Следующая команда скачивает пакет без зависимостей.
 
 ```sh
 python3 -m pip download --index-url https://mirror.example.com/pypi/simple/ --no-deps pip
@@ -140,7 +140,7 @@ helm pull retriever-argo/argo-cd --version 8.5.7
 
 ### Argo CD
 
-Для HTTP-чарта добавь в `mirror.sources.helm` запись `podinfo: https://stefanprodan.github.io/podinfo/`. В Argo CD создай Secret репозитория и Application. Подставь пароль через свой механизм доставки секретов. Если сертификат зеркала выдан внутренним центром сертификации, добавь доверенный CA в [argocd-tls-certs-cm](https://argo-cd.readthedocs.io/en/stable/operator-manual/declarative-setup/#repositories-using-self-signed-tls-certificates-or-are-signed-by-custom-ca) по имени хоста.
+Для HTTP-чарта в `mirror.sources.helm` нужна запись `podinfo: https://stefanprodan.github.io/podinfo/`. В Argo CD нужно создать Secret репозитория и Application. Пароль подставляется через принятый в проекте механизм доставки секретов. Если сертификат зеркала выдан внутренним центром сертификации, доверенный сертификат CA нужно добавить в [argocd-tls-certs-cm](https://argo-cd.readthedocs.io/en/stable/operator-manual/declarative-setup/#repositories-using-self-signed-tls-certificates-or-are-signed-by-custom-ca) по имени хоста.
 
 ```yaml
 apiVersion: v1
@@ -179,15 +179,15 @@ spec:
     automated: {}
 ```
 
-Пример рассчитан на существующий namespace `app` и проект, который разрешает указанные источник и назначение. Для другого кластера укажи его зарегистрированный адрес в `destination.server`.
+Пример рассчитан на существующий namespace `app` и проект, который разрешает указанные источник и назначение. Для другого кластера в `destination.server` нужно указать его зарегистрированный адрес.
 
-Для того же чарта в **OCI** укажи `mirror.example.com/ghcr.io/stefanprodan/charts` без схемы и в `stringData.url`, и в `spec.source.repoURL`. Добавь в `stringData` поле `enableOCI: "true"`, оставив `type: helm`. Секция `mirror.sources.helm` для OCI не требуется.
+Для того же чарта в **OCI** адрес `mirror.example.com/ghcr.io/stefanprodan/charts` без схемы указывается в обоих полях — `stringData.url` и `spec.source.repoURL`. В `stringData` нужно добавить `enableOCI: "true"` и сохранить `type: helm`. Секция `mirror.sources.helm` для OCI не требуется.
 
-Argo CD загружает через зеркало сам чарт. Образы из полученных манифестов скачивает контейнерный runtime на нодах. Для него [зеркало настраивается отдельно](containers.md).
+Argo CD загружает через зеркало сам чарт. Образы из полученных манифестов скачивает среда выполнения контейнеров на узлах. Для неё [зеркало настраивается отдельно](containers.md).
 
 ### Cargo и Go
 
-Для Cargo добавь эти секции в `~/.cargo/config.toml`.
+Для Cargo нужны следующие секции в `~/.cargo/config.toml`.
 
 ```toml
 [source.crates-io]
@@ -201,21 +201,21 @@ index = "sparse+https://mirror.example.com/cargo/"
 credential-provider = "cargo:token"
 ```
 
-Передай токен реестра через `CARGO_REGISTRIES_RETRIEVER_TOKEN`. Для Go можно использовать `.netrc` и `GOPROXY=https://mirror.example.com/go/`. При стандартном значении `GOSUMDB` Retriever передаёт запросы проверки контрольных сумм через тот же выход к `sum.golang.org`. Клиент Go самостоятельно проверяет ответы.
+Токен реестра Cargo передаётся через `CARGO_REGISTRIES_RETRIEVER_TOKEN`. Для Go можно использовать `.netrc` и `GOPROXY=https://mirror.example.com/go/`. При стандартном значении `GOSUMDB` Retriever передаёт запросы проверки контрольных сумм через тот же выход к `sum.golang.org`. Клиент Go самостоятельно проверяет ответы.
 
 ### NuGet, RubyGems и Composer
 
-Для NuGet укажи URL `https://mirror.example.com/nuget/v3/index.json` в списке источников и в настройках источника задай логин и пароль. Используй HTTPS даже при отключённой авторизации. NuGet может отклонить HTTP при обращении к метаданным проверки подписей.
+В список источников NuGet нужно добавить `https://mirror.example.com/nuget/v3/index.json`, а в настройках источника указать логин и пароль. HTTPS нужен даже при отключённой авторизации, поскольку NuGet может отклонить HTTP при обращении к метаданным проверки подписей.
 
-В RubyGems задай `https://mirror.example.com/gems/` как источник пакетов. В Composer 2 укажи репозиторий типа `composer` с адресом `https://mirror.example.com/composer/` и учётные данные HTTP Basic для домена зеркала. Для скачивания архивов через зеркало Composer нужен ZIP-модуль PHP или утилита unzip. Иначе клиент может перейти к клонированию из Git.
+В RubyGems источником пакетов служит `https://mirror.example.com/gems/`. Для Composer 2 нужны репозиторий типа `composer` с адресом `https://mirror.example.com/composer/` и учётные данные HTTP Basic для домена зеркала. Для скачивания архивов через зеркало Composer нужен ZIP-модуль PHP или утилита unzip. Иначе клиент может перейти к клонированию из Git.
 
 ### Системные репозитории
 
-Замени в существующих настройках клиента только базовый URL. Сохрани имя дистрибутива, архитектуру, компоненты и параметры доверия к подписям.
+В настройках клиента меняется только базовый URL. Имя дистрибутива, архитектура, компоненты и параметры доверия к подписям остаются прежними.
 
-- APT для Debian — `https://mirror.example.com/debian/` и `https://mirror.example.com/debian-security/`. Для авторизации задай учётные данные по домену в `/etc/apt/auth.conf.d/` с правами `0600`.
-- APK — `https://mirror.example.com/alpine/v3.24/main`. Для клиента без поддержки авторизации используй отдельное зеркало в закрытой сети.
-- DNF для Fedora — `baseurl=https://mirror.example.com/rpm/releases/$releasever/Everything/$basearch/os/`. Замени `metalink` соответствующего репозитория этим `baseurl`.
+- APT для Debian — `https://mirror.example.com/debian/` и `https://mirror.example.com/debian-security/`. Для авторизации в каталоге `/etc/apt/auth.conf.d/` нужен файл с правами `0600` и учётными данными для домена зеркала.
+- APK — `https://mirror.example.com/alpine/v3.24/main`. Для клиента без поддержки авторизации подойдёт отдельное зеркало в закрытой сети.
+- DNF для Fedora — `baseurl=https://mirror.example.com/rpm/releases/$releasever/Everything/$basearch/os/`. В настройках соответствующего репозитория вместо `metalink` нужно указать этот `baseurl`.
 
 ## Ограничения
 
