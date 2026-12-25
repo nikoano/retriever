@@ -53,7 +53,17 @@ python3 tests/config_examples.py --binary target/release/retriever
 
 ### Release checks
 
-`python3 tests/release.py` tests release notes, assets, version ordering and recovery from interrupted releases with local stand-ins for GitHub CLI, Docker and Cosign. The tag must match the package version and its section in CHANGELOG.md.
+`python3 tests/release.py` tests tag creation, dispatch, release notes, assets, version ordering and recovery from interrupted releases with local stand-ins for Git, GitHub CLI, Docker and Cosign.
+
+### Publishing a release
+
+The selected branch must contain version `X.Y.Z` in `Cargo.toml` and one nonempty `## X.Y.Z` section in `CHANGELOG.md`. Leave GitHub Release creation to the workflow.
+
+1. Open [Actions → Release](https://github.com/nikoano/retriever/actions/workflows/release.yml), click **Run workflow**, choose the branch and confirm. The button appears once the workflow is on the default branch.
+2. The job creates `vX.Y.Z` at the commit selected when the run started. Follow the link in **Summary** to the separate tag run for test, signing and publication results.
+3. If a run fails, retry it on the same commit. A tag pointing to a different commit stops the job. The workflow never moves tags. For the next release, update the version and changelog.
+
+Pushing an existing local tag with `git push origin vX.Y.Z` also triggers publication. Both paths use the [same tag workflow](.github/workflows/build.yml) and [signature verification](SECURITY.en.md#verifying-a-release).
 
 ### Installer
 

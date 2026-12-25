@@ -32,7 +32,27 @@ def stub(tool, args):
 		if event == os.environ["FAIL"]:
 			sys.exit(42)
 
-	if tool == "gh" and args[0] == "api":
+	if tool == "git":
+		ref = "refs/tags/v1.10.0"
+		if args[:3] == ["show-ref", "--verify", "--quiet"]:
+			if args[3] == "refs/remotes/origin/v1.10.0":
+				sys.exit(0 if os.environ["BRANCH_COLLISION"] else 1)
+			assert args[3] == ref
+			sys.exit(0 if os.environ["TAG_COMMIT"] else 1)
+		assert args == ["rev-parse", "--verify", ref + "^{commit}"]
+		print(os.environ["TAG_COMMIT"])
+	elif tool == "gh" and args[:3] == ["api", "--method", "POST"]:
+		repo = "repos/Owner/Retriever"
+		if args[3] == f"{repo}/git/refs":
+			assert args[4:] == ["-f", "ref=refs/tags/v1.10.0", "-f", f"sha={SHA}", "--silent"]
+			record("create-tag")
+		else:
+			assert args[3] == f"{repo}/actions/workflows/build.yml/dispatches"
+			assert option("-f") == "ref=v1.10.0"
+			assert option("--jq") == ".html_url"
+			record("dispatch")
+			print("https://github.invalid/Owner/Retriever/actions/runs/42")
+	elif tool == "gh" and args[0] == "api":
 		assert "--paginate" in args and "repos/Owner/Retriever/releases?per_page=100" in args
 		pages = json.loads(os.environ["PAGES"])
 		print(json.dumps(pages[0]))
@@ -106,7 +126,7 @@ def test(root):
 	for name in ("bash", "awk", "mktemp", "rm", "jq", "sort", "tail", "cp", "sha256sum"):
 		(bin_dir / name).symlink_to(shutil.which(name))
 	(bin_dir / "python3").symlink_to(sys.executable)
-	for name in ("gh", "docker", "cosign"):
+	for name in ("gh", "git", "docker", "cosign"):
 		shutil.copyfile(__file__, bin_dir / name)
 		(bin_dir / name).chmod(0o700)
 	for name in ("install.sh", "LICENSE"):
@@ -141,6 +161,36 @@ def test(root):
 			assert json.loads((dist / "image-size.json").read_text())["message"] == "1.3 MiB"
 			assert "  image-size.json\n" in (dist / "SHA256SUMS").read_text()
 
+	def manual(expected, *, commit="", version="1.10.0", collision="", fail="", rejected=False):
+		(root / "Cargo.toml").write_text(f'[package]\nversion = "{version}"\n')
+		events = root / "events"
+		summary = root / "summary"
+		events.write_text("")
+		summary.write_text("")
+		env = dict(PATH=str(bin_dir), HOME=str(root), TMPDIR=str(root), GH_TOKEN="test",
+			GITHUB_REPOSITORY="Owner/Retriever", GITHUB_SHA=SHA, GITHUB_REF_NAME="release/next",
+			GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF_TYPE="branch",
+			GITHUB_SERVER_URL="https://github.invalid", GITHUB_STEP_SUMMARY=str(summary),
+			TAG_COMMIT=commit, BRANCH_COLLISION=collision, FAIL=fail)
+		result = subprocess.run(["bash", script, "--dispatch"], cwd=root, env=env,
+			capture_output=True, text=True, timeout=20)
+		assert events.read_text().splitlines() == expected.split(), result.stderr
+		assert bool(result.returncode) == bool(fail or rejected), (version, result.stderr)
+		if not result.returncode:
+			assert "v1.10.0" in summary.read_text() and "/actions/runs/42" in summary.read_text()
+		else:
+			assert not summary.read_text()
+
+	manual("create-tag dispatch")
+	manual("dispatch", commit=SHA)
+	manual("", commit="d" * 40, rejected=True)
+	manual("", collision="yes", rejected=True)
+	for invalid in ["1.9.7", "1.12.0", "1.10.0-beta", "1.2", "v1.10.0"]:
+		manual("", version=invalid, rejected=True)
+	manual("create-tag", fail="create-tag")
+	manual("create-tag dispatch", fail="dispatch")
+	manual("dispatch", commit=SHA)
+
 	build = "api login build sign"
 	retry = "api login inspect verify"
 	run("", version="v1.12.0", rejected=True)
@@ -160,7 +210,7 @@ def test(root):
 
 if __name__ == "__main__":
 	tool = Path(sys.argv[0]).name
-	if tool in ("gh", "docker", "cosign"):
+	if tool in ("gh", "git", "docker", "cosign"):
 		stub(tool, sys.argv[1:])
 	else:
 		with tempfile.TemporaryDirectory(prefix="retriever-release-") as directory:

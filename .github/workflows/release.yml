@@ -1,0 +1,28 @@
+name: Release
+run-name: Запуск выпуска из ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Создать тег и запустить сборку
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Нужны существующие теги, включая аннотированные, и имена веток.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Выбрать версию из Cargo.toml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/release.sh --dispatch

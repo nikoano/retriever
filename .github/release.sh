@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
-# Запускается только для проверенного тега, после получения обоих бинарников.
 set -euo pipefail
 
-tag=${GITHUB_REF_NAME:?}
-[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+if [[ ${1:-} == --dispatch ]]; then
+	[[ ${GITHUB_EVENT_NAME:?} == workflow_dispatch && ${GITHUB_REF_TYPE:?} == branch ]]
+	tag=v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+else
+	tag=${GITHUB_REF_NAME:?}
+fi
+if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+	echo 'Ожидается стабильная версия X.Y.Z в Cargo.toml и тег vX.Y.Z' >&2
+	exit 1
+fi
 version=${tag#v}
 image="ghcr.io/${GITHUB_REPOSITORY,,}"
 export GH_REPO="$GITHUB_REPOSITORY"
@@ -15,6 +22,33 @@ awk -v heading="## $version" '
 	selected { print; if (NF) content = 1 }
 	END { if (count != 1 || !content) exit 1 }
 ' CHANGELOG.md > "$tmp/notes" || { echo "Нет единственной непустой секции CHANGELOG.md для $version" >&2; exit 1; }
+
+if [[ ${1:-} == --dispatch ]]; then
+	ref="refs/tags/$tag"
+	if git show-ref --verify --quiet "refs/remotes/origin/$tag"; then
+		echo "Имя $tag уже занято веткой. Для запуска по тегу нужно однозначное имя." >&2
+		exit 1
+	fi
+	if git show-ref --verify --quiet "$ref"; then
+		commit=$(git rev-parse --verify "$ref^{commit}")
+		if [[ $commit != "$GITHUB_SHA" ]]; then
+			echo "Тег $tag уже указывает на $commit. Для нового коммита обновите Cargo.toml и CHANGELOG.md." >&2
+			exit 1
+		fi
+		echo "Повторный запуск для $tag ($commit)"
+	else
+		gh api --method POST "repos/$GH_REPO/git/refs" -f ref="$ref" -f sha="$GITHUB_SHA" --silent
+		echo "Создан $tag для $GITHUB_SHA"
+	fi
+
+	# Создание тега с GITHUB_TOKEN не вызывает push-workflow. Для Cosign нужен запуск именно на теге.
+	url=$(gh api --method POST "repos/$GH_REPO/actions/workflows/build.yml/dispatches" \
+		-H 'X-GitHub-Api-Version: 2026-03-10' -f ref="$tag" --jq '.html_url')
+	[[ $url == "$GITHUB_SERVER_URL/$GH_REPO/actions/runs/"* ]]
+	printf 'Сборка и публикация %s — %s\n' "$tag" "$url"
+	printf 'Запущена [сборка и публикация %s](%s) для коммита %s.\n' "$tag" "$url" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+	exit 0
+fi
 
 # Ошибку API нельзя принимать за отсутствие выпуска.
 gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -s 'add // []' > "$tmp/releases"
