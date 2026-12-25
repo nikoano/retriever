@@ -1,6 +1,6 @@
 # Configuring Retriever
 
-[Русский](../configuration.md) · [English](configuration.md)
+[English](configuration.md) · [Русский](../configuration.md) · [简体中文](../zh-CN/configuration.md)
 
 The [configuration examples](../../examples/configs/README.en.md) include a complete YAML file and a list of environment variables for each scenario. Run the commands in this guide from the repository root.
 
@@ -20,7 +20,7 @@ retriever doctor --config examples/configs/socks.yaml --url https://repo.maven.a
 - `health` checks local TCP ports. For local tunnels it looks for a listening socket in `/proc/self/net/tcp` or `/proc/self/net/tcp6` in the process’s network namespace. This requires access to procfs. The check neither opens a tunnel to the destination nor tests connectivity to the remote server. Use `doctor` to check upstreams without local listeners.
 - `doctor` loads the configuration, establishes a TLS connection through each upstream, and sends an HTTP HEAD request. The default URL is `https://registry-1.docker.io/v2/`. Docker Hub’s 401 response means the server is reachable and requires authentication. A 5xx response counts as an error. To test another registry, supply its HTTPS URL without any secrets.
 
-After a host installation, the short command `retr` is available if the installer could create the symlink. See the [installation guide](install.md).
+After a host installation, you can use `retr` in place of `retriever` if the installer could create the symlink. See the [installation guide](install.md).
 
 ## Settings
 

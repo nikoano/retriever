@@ -1,5 +1,7 @@
 # История изменений
 
+[English](CHANGELOG.en.md) · [Русский](CHANGELOG.md) · [简体中文](CHANGELOG.zh-CN.md)
+
 ## 0.3.0
 
 - Добавлен [SOCKS5 UDP ASSOCIATE](docs/udp.md) для прямых подключений и внешних SOCKS5. По умолчанию UDP выключен. Для включения нужен `socks.udp: true` и совместимый выход.

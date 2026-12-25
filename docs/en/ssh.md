@@ -1,6 +1,6 @@
 # SSH with Retriever
 
-[Русский](../ssh.md) · [English](ssh.md)
+[English](ssh.md) · [Русский](../ssh.md) · [简体中文](../zh-CN/ssh.md)
 
 The client can connect to a standard OpenSSH server or to Retriever’s built-in SSH server. A single entry in `upstreams` lets the mirror, both proxies, and local TCP tunnels share one pool of SSH connections. Configure remote port forwarding on the specific SSH upstream that will host the port.
 

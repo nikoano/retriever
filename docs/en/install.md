@@ -1,6 +1,6 @@
 # Installing Retriever on Linux
 
-[Русский](../install.md) · [English](install.md)
+[English](install.md) · [Русский](../install.md) · [简体中文](../zh-CN/install.md)
 
 The service runs on Linux amd64 and arm64 with systemd or OpenRC. Installation requires root privileges. Downloading a release requires `curl`, a set of trusted CA certificates, and `sha256sum`. The installer uses `runuser` or `su` (including BusyBox `su`) to validate the configuration. It runs under POSIX sh, including BusyBox ash. On Alpine, run the commands as root and omit `sudo`.
 
@@ -33,7 +33,7 @@ The installer checks SHA-256 whenever it downloads a binary for installation or 
 
 Without `cosign`, installation and updates proceed with a warning. In this case the installer checks only the SHA-256 checksum from the same release. This detects file corruption but cannot establish the publisher’s identity.
 
-Automatic signature verification covers only the downloaded binary. To [verify the installer itself with Cosign](../../SECURITY.en.md#verifying-a-release) before running it, download the script and signature from a specific release. Running `install` from a local binary requires no network access.
+Automatic signature verification covers only the downloaded binary. To [verify the installer itself with Cosign](../../SECURITY.en.md#verifying-a-release) before running it, download the script and signature from a specific release. The script on a branch may differ from the signed `install.sh`. Running `install` from a local binary requires no network access.
 
 The installer creates the `retriever` system user and group, then validates the configuration as that user. If validation fails, the installer stops before installing the binary or registering the instance. It preserves any configuration prepared in advance.
 

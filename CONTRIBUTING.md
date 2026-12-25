@@ -1,6 +1,6 @@
 # Участие в разработке Retriever
 
-[Русский](CONTRIBUTING.md) · [English](CONTRIBUTING.en.md)
+[English](CONTRIBUTING.en.md) · [Русский](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh-CN.md)
 
 ## Подготовка
 
@@ -17,13 +17,13 @@
 
 При исправлении ошибки стоит добавить тест, который воспроизводит её до правки. Модульные тесты находятся рядом с кодом, интеграционные проверки прокси и зеркала — в `tests/proxy.rs` и `tests/gateway.rs`.
 
-При изменении настроек нужно сверить [документацию](docs/configuration.md) и оба варианта затронутого [примера](examples/configs/README.md) — YAML и `.env`. В примерах используются подстановки переменных окружения для секретов. При изменении поведения обновляется [история изменений](CHANGELOG.md).
+При изменении настроек нужно сверить [документацию](docs/configuration.md) и оба варианта затронутого [примера](examples/configs/README.md) — YAML и `.env`. В примерах используются подстановки переменных окружения для секретов. При изменении поведения обновляется [история изменений](CHANGELOG.md) на всех трёх языках. Для описания выпуска GitHub Actions использует русский файл `CHANGELOG.md`.
 
 ## Проверки GitHub Actions
 
-При изменениях в исходниках, зависимостях и файлах сборки workflow проверяет форматирование, запускает ShellCheck и тест установщика. На обоих целевых раннерах выполняются Clippy, тесты Cargo и сборка с musl. Для воспроизведения сборки на Linux есть [инструкция](docs/deploy.md#сборка-образа).
+При изменениях в исходниках, зависимостях и файлах сборки [GitHub Actions](.github/workflows/build.yml) проверяет форматирование, запускает ShellCheck и тест установщика. На раннерах amd64 и arm64 выполняются Clippy, тесты Cargo, сборка с musl и проверка примеров конфигурации. Для воспроизведения сборки на Linux есть [инструкция](docs/deploy.md#сборка-образа).
 
-В CI и раз в неделю `cargo audit` проверяет `Cargo.lock` по базе RustSec. Известная уязвимость блокирует выпуск. Предупреждения о прекращении поддержки видны в журнале. Для локальной проверки с установленным [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit) достаточно выполнить `cargo audit`. На каждом таком запуске `cargo deny --locked check licenses` сопоставляет лицензии зависимостей со списком в [deny.toml](deny.toml). Dependabot еженедельно проверяет обновления Cargo и GitHub Actions. На обеих архитектурах CI отдельно запускает тест ACME с Pebble.
+В CI и раз в неделю `cargo audit` проверяет `Cargo.lock` по базе RustSec. Известная уязвимость блокирует выпуск. Предупреждения о прекращении поддержки видны в журнале. На каждом таком запуске `cargo deny --locked check licenses` сопоставляет лицензии зависимостей со списком в [deny.toml](deny.toml). Dependabot еженедельно проверяет обновления Cargo и GitHub Actions. На обеих архитектурах CI отдельно запускает тест ACME с Pebble.
 
 ## Локальные проверки
 
@@ -33,15 +33,27 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
+Для проверки зависимостей нужно установить [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit) и [cargo-deny](https://github.com/EmbarkStudios/cargo-deny).
+
+```sh
+cargo audit
+cargo deny --locked check licenses
+```
+
 В описании изменения полезно указать, какое поведение изменилось, как его воспроизвести и какие проверки прошли. Если часть проверок недоступна, стоит отметить причину.
 
-### Примеры и выпуск
+### Примеры конфигураций
 
-[Проверка примеров](tests/config_examples.py) требует Python 3 с PyYAML, `ssh-keygen`, `openssl`, sh, Bash и Docker Compose. Скрипт создаёт временные ключи и сертификат, выполняет `retriever check`, сопоставляет каждую пару YAML и ENV в sh, Bash и Compose. Службы и контейнеры не запускаются. Проверять следует только доверенные файлы, поскольку обе оболочки исполняют содержимое `.env`.
+[Проверка примеров](tests/config_examples.py) требует Python 3 с PyYAML, `ssh-keygen`, `openssl`, `sh`, `bash` и `docker compose`. Скрипт создаёт временные ключи и сертификат, выполняет `retriever check`, сопоставляет каждую пару файлов YAML и `.env` в sh, Bash и Compose. Службы и контейнеры не запускаются. Проверять следует только доверенные файлы, поскольку обе оболочки исполняют содержимое `.env`.
 
 ```sh
 cargo build --release --locked
 python3 tests/config_examples.py --binary target/release/retriever
+```
+
+### Проверка выпуска
+
+```sh
 python3 tests/release.py
 ```
 
@@ -59,7 +71,7 @@ python3 tests/release.py
 
 ### Установщик
 
-Для статической проверки обоих скриптов нужен ShellCheck.
+Для статической проверки скриптов нужен ShellCheck.
 
 ```sh
 shellcheck install.sh tests/install.sh .github/release.sh
@@ -80,7 +92,6 @@ sudo sh tests/install.sh
 ```sh
 cargo test --locked --bin retriever proxy::acme_test::issue_restart_renew -- --ignored --nocapture
 ```
-
 
 ### Нагрузка
 

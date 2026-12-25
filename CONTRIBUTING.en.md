@@ -1,6 +1,6 @@
 # Contributing to Retriever
 
-[Русский](CONTRIBUTING.md) · [English](CONTRIBUTING.en.md)
+[English](CONTRIBUTING.en.md) · [Русский](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh-CN.md)
 
 ## Prerequisites
 
@@ -17,13 +17,13 @@ Run all commands from the repository root.
 
 For a bug fix, add a test that reproduces the problem before the fix. Unit tests live alongside the code. Integration tests for the proxy and mirror are in `tests/proxy.rs` and `tests/gateway.rs`.
 
-When changing a setting, check the [configuration guide](docs/en/configuration.md) and both the YAML and `.env` versions of each affected [example](examples/configs/README.en.md). Use environment variable placeholders for secrets. Record changes in behavior in the [changelog](CHANGELOG.md).
+When changing a setting, check the [configuration guide](docs/en/configuration.md) and both the YAML and `.env` versions of each affected [example](examples/configs/README.en.md). Use environment variable placeholders for secrets. Record changes in behavior in all three versions of the [changelog](CHANGELOG.en.md). GitHub Actions uses the Russian `CHANGELOG.md` for release notes.
 
 ## GitHub Actions
 
 The [build workflow](.github/workflows/build.yml) checks formatting, runs ShellCheck, and tests the installer. CI also checks the configuration examples and runs the local ACME test with Pebble. The amd64 and arm64 runners each run Clippy and the Cargo tests and build a binary with musl. See [Building the image](docs/en/deploy.md#building-the-image) to reproduce the build on Linux.
 
-CI checks `Cargo.lock` against the RustSec database with `cargo audit` and checks dependency licenses with `cargo deny`. The RustSec audit also runs weekly. Known vulnerabilities block releases. Warnings about unmaintained dependencies appear in the logs. Dependabot checks for Cargo and GitHub Actions updates weekly.
+CI checks `Cargo.lock` against the RustSec database with `cargo audit` and checks dependency licenses with `cargo deny --locked check licenses` using [deny.toml](deny.toml). Both checks also run weekly. Known vulnerabilities block releases. Warnings about unmaintained dependencies appear in the logs. Dependabot checks for Cargo and GitHub Actions updates weekly.
 
 ## Local checks
 
@@ -53,7 +53,11 @@ python3 tests/config_examples.py --binary target/release/retriever
 
 ### Release checks
 
-`python3 tests/release.py` tests tag creation, dispatch, release notes, assets, version ordering and recovery from interrupted releases with local stand-ins for Git, GitHub CLI, Docker and Cosign.
+```sh
+python3 tests/release.py
+```
+
+[The release test](tests/release.py) checks tag creation, dispatch, release notes, assets, signatures, version selection for `latest` and recovery from interrupted releases with local stand-ins for Git, GitHub CLI, Docker and Cosign.
 
 ### Publishing a release
 
@@ -67,7 +71,7 @@ Pushing an existing local tag with `git push origin vX.Y.Z` also triggers public
 
 ### Installer
 
-Use ShellCheck to check both scripts.
+Run ShellCheck on the following scripts.
 
 ```sh
 shellcheck install.sh tests/install.sh .github/release.sh

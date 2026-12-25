@@ -1,6 +1,6 @@
 # Загрузка образов через Retriever
 
-[Русский](containers.md) · [English](en/containers.md)
+[English](en/containers.md) · [Русский](containers.md) · [简体中文](zh-CN/containers.md)
 
 Вместо `mirror.example.com` в примерах нужно подставить домен Retriever с доверенным сертификатом HTTPS. Для доступа к зеркалу используются логин `reader` и отдельный пароль, который не применяется в других сервисах. Примеры рассчитаны на загрузку публичных образов из Docker Hub, Quay, GHCR и registry.k8s.io.
 

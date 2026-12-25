@@ -1,6 +1,6 @@
 # UDP через SOCKS5
 
-[Русский](udp.md) · [English](en/udp.md)
+[English](en/udp.md) · [Русский](udp.md) · [简体中文](zh-CN/udp.md)
 
 Для приложений с поддержкой [SOCKS5 UDP ASSOCIATE](https://www.rfc-editor.org/rfc/rfc1928.html#section-7) можно включить UDP на входе `socks`. По умолчанию доступны только TCP-подключения. Зеркало, HTTP-прокси и TCP-туннели работают независимо от этой настройки.
 

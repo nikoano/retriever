@@ -1,6 +1,6 @@
 # Prometheus metrics
 
-[Русский](../metrics.md) · [English](metrics.md)
+[English](metrics.md) · [Русский](../metrics.md) · [简体中文](../zh-CN/metrics.md)
 
 Metrics are off by default. The `metrics` section enables a separate HTTP listener. It accepts GET and HEAD on `/metrics`. Successful responses include `Cache-Control: private, no-store`. Both the mirror and metrics are local to the host in the [YAML example](../../examples/configs/metrics.yaml). An [environment file](../../examples/configs/metrics.env) is also available.
 

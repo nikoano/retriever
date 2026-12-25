@@ -1,6 +1,6 @@
 # Безопасность Retriever
 
-[Русский](SECURITY.md) · [English](SECURITY.en.md)
+[English](SECURITY.en.md) · [Русский](SECURITY.md) · [简体中文](SECURITY.zh-CN.md)
 
 ## Как сообщить о проблеме
 
@@ -12,7 +12,7 @@
 
 Для тегов вида `vX.Y.Z` [workflow выпуска](.github/workflows/build.yml) подписывает оба бинарника, `install.sh` и `SHA256SUMS` с помощью [Cosign и GitHub OIDC](https://docs.sigstore.dev/quickstart/quickstart-ci/). Для каждого файла в GitHub Releases публикуется отдельный файл `.sigstore.json`. У образа в GHCR подписан digest общего индекса для amd64 и arm64.
 
-Нужен [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/). Пример рассчитан на Linux amd64 после публикации версии 0.3.0. Для другой версии меняется `tag`, для arm64 — имя бинарника. Важно указать точный тег ожидаемого выпуска. Команды запускаются в отдельном пустом каталоге.
+Нужен [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/). Пример рассчитан на Linux amd64 после публикации версии 0.3.0. Для другой версии меняется `tag`, для arm64 нужно указать `asset=retriever-linux-arm64`. Важно указать точный тег ожидаемого выпуска. Команды запускаются в отдельном пустом каталоге.
 
 ```sh
 set -eu

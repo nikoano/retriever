@@ -1,6 +1,6 @@
 # Local load tests for Retriever
 
-[Русский](load.md) · [English](load.en.md)
+[English](load.en.md) · [Русский](load.md) · [简体中文](load.zh-CN.md)
 
 The tests require Linux with `/proc`, Python 3.9 or later, `ssh-keygen`, and about 60 MiB of free space in the temporary directory. They use only the Python standard library. Run these commands from the repository root.
 

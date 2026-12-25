@@ -1,6 +1,6 @@
 # Pulling container images through Retriever
 
-[Русский](../containers.md) · [English](containers.md)
+[English](containers.md) · [Русский](../containers.md) · [简体中文](../zh-CN/containers.md)
 
 Replace `mirror.example.com` with the domain name of a Retriever instance that has a trusted HTTPS certificate. The examples use the username `reader` and a password unique to the mirror. They cover public images from Docker Hub, Quay, GHCR, and registry.k8s.io.
 

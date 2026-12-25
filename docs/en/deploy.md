@@ -1,6 +1,6 @@
 # Running Retriever in containers
 
-[Русский](../deploy.md) · [English](deploy.md)
+[English](deploy.md) · [Русский](../deploy.md) · [简体中文](../zh-CN/deploy.md)
 
 The `ghcr.io/nikoano/retriever` container runs as UID 65532. Choose **one** deployment method for each environment. Each pair of examples configures the same mirror, either through a YAML file or through environment variables.
 
@@ -130,8 +130,10 @@ docker buildx build --platform linux/amd64 --load -t retriever:local -f .github/
 
 For Linux arm64, use `aarch64-unknown-linux-musl` and `arm64` in the commands above. GitHub Actions uses a separate runner for each architecture.
 
-For a release, the `vX.Y.Z` tag must match the package version in `Cargo.toml` prefixed with `v`. The workflow takes the release notes from the matching section of [CHANGELOG.md](../../CHANGELOG.md). It publishes the binaries, installer, checksums, signatures, and license to GitHub Releases and a signed image tagged `X.Y.Z` to GHCR.
+For a release, the `vX.Y.Z` tag must match the package version in `Cargo.toml` prefixed with `v`. The workflow uses the matching section of the Russian `CHANGELOG.md` for the release notes. The [English changelog](../../CHANGELOG.en.md) covers the same versions. It publishes the binaries, installer, checksums, signatures, and license to GitHub Releases and a signed image tagged `X.Y.Z` to GHCR.
 
-Releases run one at a time. The workflow updates `latest` only after it successfully creates the GitHub release and only for the highest stable version. If updating the image tag fails, the published release remains available. Rerun the workflow for the same tag to complete missing steps without overwriting the published release. Check that `latest` points to the signed digest of the highest stable version.
+Releases run one at a time. The workflow updates `latest` only after it successfully creates the GitHub release and only for the highest stable version. If updating the image tag fails, the published release remains available.
+
+If publication stops partway through, rerun the workflow for the same tag and commit. It resumes uploads to its own draft. For an existing published release it keeps the files and the versioned image tag. If this is the highest stable version, it verifies the image signature and retries the `latest` update. The workflow stops if it finds someone else’s draft or a release without this build’s marker. Check that `latest` points to the signed digest of the highest stable version.
 
 The image size badge in the README uses `image-size.json` from the latest release. It shows the sum of the compressed layer sizes for linux/amd64. When publishing for the first time, check the package visibility on GitHub.

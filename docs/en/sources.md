@@ -1,5 +1,7 @@
 # Mirroring packages and files
 
+[English](sources.md) · [Русский](../sources.md) · [简体中文](../zh-CN/sources.md)
+
 Replace `mirror.example.com` with the mirror’s domain name in each client configuration. In this example, a separate reverse proxy on the same host handles HTTPS. It must forward the `Authorization` header and preserve the original path, including any escaped characters. Retriever builds archive links using the external address in `publicUrl`. Set this address without a path or trailing slash.
 
 ```yaml

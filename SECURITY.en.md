@@ -1,6 +1,6 @@
 # Retriever security
 
-[Русский](SECURITY.md) · [English](SECURITY.en.md)
+[English](SECURITY.en.md) · [Русский](SECURITY.md) · [简体中文](SECURITY.zh-CN.md)
 
 ## Reporting a vulnerability
 

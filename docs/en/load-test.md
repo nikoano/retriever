@@ -1,6 +1,6 @@
 # Load testing Retriever
 
-[Русский](../load-test.md) · [English](load-test.md)
+[English](load-test.md) · [Русский](../load-test.md) · [简体中文](../zh-CN/load-test.md)
 
 Versions 0.1.1 and 0.1.2 completed every transfer without errors. Under a one-core CPU limit, version 0.1.2 delivered 265–269 MiB/s in the mixed workload. Peak process RSS stayed at or below 14.14 MiB in both main runs of 0.1.2. Cache reads had lower P95 latency but higher median latency. SSH transfers took longer while the mirror was serving cached files. Account for both types of traffic when setting resource limits.
 
@@ -16,7 +16,7 @@ python3 tests/load.py --profile smoke
 The `smoke` profile runs a short check. For the full workload, including a separate SSH-only control run, use the following command.
 
 ```sh
-python3 tests/load.py --profile full
+python3 tests/load.py --profile full > result.json
 ```
 
 To run just the SSH control, use `python3 tests/load.py --profile ssh-only`. The generator runs `target/release/retriever` by default. Pass `--binary` to select another executable.

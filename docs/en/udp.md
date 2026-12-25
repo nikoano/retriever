@@ -1,6 +1,6 @@
 # UDP over SOCKS5
 
-[Русский](../udp.md) · [English](udp.md)
+[English](udp.md) · [Русский](../udp.md) · [简体中文](../zh-CN/udp.md)
 
 For applications that support [SOCKS5 UDP ASSOCIATE](https://www.rfc-editor.org/rfc/rfc1928.html#section-7), you can enable UDP on the `socks` listener. The default is TCP only. The mirror, HTTP proxy and TCP tunnels operate independently of this setting.
 

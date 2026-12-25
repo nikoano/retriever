@@ -55,7 +55,7 @@ Start a separate mirror on loopback from Bash. Use a dedicated password. This co
 )
 ```
 
-From another terminal, enter the same password at each prompt.
+Run these checks in another terminal. Each `curl` command prompts for the password you set when starting the mirror.
 
 ```sh
 curl -fu reader http://127.0.0.1:8080/v2/
@@ -139,9 +139,9 @@ For a first installation from this binary, stop the foreground process and run `
 
 ## Guides and examples
 
-Guides are available in English and [Russian](README.ru.md#инструкции-и-примеры).
+All guides are available in English, Russian and Simplified Chinese. Use the links at the top of each page to switch languages.
 
-- [CLI, TLS, cache](docs/en/configuration.md) · [Linux](docs/en/install.md) · [SSH](docs/en/ssh.md)
+- [CLI, TLS and caching](docs/en/configuration.md) · [Linux](docs/en/install.md) · [SSH](docs/en/ssh.md)
 - [Docker, Compose, Podman, Kubernetes](docs/en/deploy.md)
 - [Docker Engine, containerd, k3s, k0s, CRI-O](docs/en/containers.md)
 - [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/en/sources.md)
@@ -152,11 +152,11 @@ Guides are available in English and [Russian](README.ru.md#инструкции-
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)
 - [Load tests and memory measurements](docs/en/load-test.md)
-- [Changelog](CHANGELOG.md)
+- [Changelog](CHANGELOG.en.md) · [Backlog](BACKLOG.en.md)
 - [Security and release verification](SECURITY.en.md) · [Contributing](CONTRIBUTING.en.md)
 
 ---
 
 Retriever is licensed under the [Apache License 2.0](LICENSE).
 
-[Photo credits and licenses](assets/credits.md)
+[Photo credits and licenses](assets/credits.en.md)

@@ -1,6 +1,6 @@
 # VLESS + REALITY + Vision
 
-[Русский](vless.md) · [English](en/vless.md)
+[English](en/vless.md) · [Русский](vless.md) · [简体中文](zh-CN/vless.md)
 
 В Retriever 0.3.0 проверена работа через SOCKS5-порт отдельно запущенного Xray-core или sing-box. Собственной реализации VLESS в бинарнике нет. Кандидат на Rust не прошёл проверку совместимости с обеих сторон.
 

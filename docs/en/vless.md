@@ -1,6 +1,6 @@
 # VLESS + REALITY + Vision
 
-[Русский](../vless.md) · [English](vless.md)
+[English](vless.md) · [Русский](../vless.md) · [简体中文](../zh-CN/vless.md)
 
 Retriever 0.3.0 was tested with a separate Xray-core or sing-box process exposing a SOCKS5 listener. The binary has no built-in VLESS implementation. The Rust candidate failed interoperability tests in both directions.
 

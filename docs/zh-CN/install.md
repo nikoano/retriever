@@ -1,0 +1,112 @@
+# 在 Linux 上安装 Retriever
+
+[English](../en/install.md) · [Русский](../install.md) · [简体中文](install.md)
+
+Retriever 可在使用 systemd 或 OpenRC 的 Linux amd64 和 arm64 系统上作为服务运行。安装需要 root 权限。下载发行版需要 `curl`、受信任的 CA 证书和 `sha256sum`。安装程序使用 `runuser` 或 `su`（包括 BusyBox 的 `su`）验证配置。安装脚本可在符合 POSIX 标准的 sh 中运行，包括 BusyBox ash。在 Alpine 上，请以 root 身份执行命令，省略 `sudo`。
+
+已在运行 Ubuntu 22.04、Debian 12、Rocky Linux 9 以及 Alpine 3.22 和 3.24 的独立 amd64 虚拟机中测试安装和服务管理。每次测试都使用发行版自带的 systemd 或 OpenRC，运行两个 Retriever 实例，并从本地 HTTPS 服务器下载发行文件。测试期间无需访问 GitHub。
+
+## 首次安装
+
+项目在 GitHub 上发布版本后，可用以下命令从最新版本下载 `install.sh` 并以 root 身份运行。
+
+```sh
+curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- install
+```
+
+如需先审查脚本，可单独下载 `install.sh`，检查后执行 `sudo sh install.sh install`。
+
+如需安装指定版本，请从同一版本的发布页下载 `retriever-linux-amd64` 或 `retriever-linux-arm64`，以及 `SHA256SUMS`。以下示例在下载目录中校验 amd64 二进制文件。
+
+```sh
+grep '  retriever-linux-amd64$' SHA256SUMS | sha256sum -c -
+```
+
+校验和一致后，为二进制文件添加执行权限并安装服务。
+
+```sh
+chmod +x retriever-linux-amd64
+sudo ./retriever-linux-amd64 install
+```
+
+每次为安装或更新下载二进制文件时，安装程序都会校验 SHA-256。若安装程序能通过系统 `PATH` 找到 `cosign`（如 `/usr/local/bin/cosign`），它会先确定最新版本对应的 `vX.Y.Z` 标签，再下载该标签下的文件，并使用 Cosign 3 验证二进制文件的签名。验证范围包括 Retriever 的发布工作流、版本标签和 GitHub OIDC 签发者。若无法确定标签、下载签名或验证签名，安装程序会在运行新的二进制文件前停止。
+
+如果没有安装 `cosign`，安装程序会发出警告并继续安装或更新。此时只检查同一版本提供的 SHA-256 校验和。这项检查可以发现文件损坏，无法确认发布者身份。
+
+自动签名验证仅适用于下载的二进制文件。要在运行前[使用 Cosign 验证安装脚本](../../SECURITY.zh-CN.md#验证发布版本)，请从指定版本的发布页下载脚本和签名。分支中的脚本可能与签名的 `install.sh` 不同。使用本地二进制文件执行 `install` 无需联网。
+
+安装程序会创建系统用户和用户组 `retriever`，再以该用户的身份验证配置。若验证失败，安装程序会在安装二进制文件或注册实例前停止，并保留事先准备好的配置。
+
+验证通过后，安装程序将二进制文件安装到 `/usr/local/bin/retriever`，设置服务开机自启并立即启动。只有在 `/usr/local/bin/retr` 未被占用时才会创建这个符号链接。如果该名称已被占用，请将本指南中的 `retr` 替换为 `/usr/local/bin/retriever`。
+
+再次执行 `install` 会保留现有二进制文件和 YAML 配置，重写服务定义并重启服务。如果安装路径上的二进制文件已被其他程序替换，安装程序会停止。请先确认该文件属于哪个程序，再处理冲突。
+
+如果 `/etc/retriever/config.yaml` 不存在，安装程序将在 `127.0.0.1:1080` 启动直接访问互联网的 SOCKS5 代理，所有本地用户均可连接。若要在首次安装时使用其他模式，请事先准备好 `/etc/retriever/config.yaml`。
+
+安装、更新和卸载操作应逐一执行。
+
+## 服务管理
+
+```sh
+sudo retr status
+sudo retr logs
+sudo retr stop
+sudo retr start
+sudo retr restart
+sudo retr disable
+sudo retr enable
+```
+
+`enable` 和 `disable` 控制服务是否开机自启。`logs` 显示 journald 中最近的 100 行日志，在 OpenRC 上则读取 `/var/log/retriever.log` 的最后 100 行。也可以使用标准的 `systemctl` 和 `rc-service` 命令。
+
+如果服务启动失败，请运行 `sudo retr logs` 查看日志。例如，端口冲突可能导致 OpenRC 反复重启子进程。在两次尝试之间，`retr status` 会显示 Retriever 已退出。两个命令都接受 `--instance office` 参数，可用于指定实例。
+
+停止或重启服务时，请为[正在进行的传输](configuration.md#优雅关闭)留出足够的完成时间。服务管理器的停止超时时间必须大于 Retriever 的 `shutdownTimeout`，后者默认为 `30s`。
+
+配置文件的属主和属组为 `root:retriever`，权限为 `0640`。请确保服务账户有权读取密钥和证书。修改 YAML 文件后，请验证配置并重启服务。
+
+```sh
+sudo -u retriever sh -c 'cd /var/lib/retriever/config && retriever check --config /etc/retriever/config.yaml'
+sudo retr restart
+```
+
+服务以工作目录 `/var/lib/retriever/config/` 为基准解析相对路径。为密钥和证书指定绝对路径，可确保从任意目录验证配置时都能用到相同的文件。服务不会继承终端的环境变量。服务具有 `CAP_NET_BIND_SERVICE` 权限，可以绑定低于 1024 的端口。
+
+通常，安装程序会在安装或更新时清空验证进程的环境变量，并在各实例的工作目录中验证配置。如果检测到自定义的 systemd 环境设置、服务的 drop-in 目录或 `/etc/conf.d/` 中的 OpenRC 配置文件，安装程序会发出警告并使用调用者的环境验证配置。安装程序不会自动加载服务的环境变量文件。
+
+如果 YAML 文件包含 `${NAME}` 形式的变量替换，请向安装程序传入服务将使用的同一组值。请注意，`sudo` 可能会过滤这些变量。如果多个实例需要为同一变量设置不同的值，请为每个实例单独准备限制访问权限的配置文件，直接写入相应的值。
+
+## 多个实例
+
+每个额外的实例都需要单独的配置文件（如 `/etc/retriever/office.yaml`）和不同的端口。实例名必须以 ASCII 字母或数字开头，其余字符还可包含 `-` 和 `_`。`config` 是保留名称。
+
+```sh
+sudo retr install --instance office
+sudo retr status --instance office
+sudo retr logs --instance office
+sudo retr restart --instance office
+```
+
+在 systemd 上，服务名为 `retriever@office.service`，在 OpenRC 上则为 `retriever.office`。工作目录为 `/var/lib/retriever/office/`。所有实例都以同一用户身份运行。若要将各实例的密钥等敏感信息分开管理，请隔离实例，例如将它们部署到不同的容器中。
+
+## 更新与卸载
+
+```sh
+sudo retr update
+sudo retr uninstall
+```
+
+这两个操作都影响所有实例。`update` 命令更新二进制文件。若需更新某个实例的服务定义，请为该实例重新执行 `install`。
+
+更新时，安装程序会用新的二进制文件验证所有运行中服务的配置，再以原子操作替换旧的二进制文件，并且只重启正在运行的服务。重启后，安装程序会立即检查服务状态。如果发现有服务未运行，安装程序会恢复上一个版本的二进制文件，并尝试用它重启这些服务。
+
+卸载无需联网。`uninstall` 命令会移除服务、二进制文件和指向它的短名称符号链接。用户账户、配置和工作目录（包括密钥和缓存文件）都会保留，以便日后重新安装。
+
+如需**彻底卸载**，请用 `sudo retr uninstall --purge` 代替常规的 `uninstall` 命令。该命令还会删除系统用户、已注册实例的 YAML 文件及其工作目录中的全部内容。其他目录中的文件不受影响。
+
+最新版本的安装脚本也支持更新和卸载。
+
+```sh
+curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- update
+curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- uninstall
+```

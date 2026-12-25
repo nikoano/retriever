@@ -1,6 +1,6 @@
 # FRP compatibility
 
-[Русский](../frp.md) · [English](frp.md)
+[English](frp.md) · [Русский](../frp.md) · [简体中文](../zh-CN/frp.md)
 
 Both Rust implementations forwarded TCP traffic when paired with the official FRP client or server. **rfrp** provides libraries for both endpoints, but Cargo could not resolve the dependencies of either tested SDK pairing with Retriever. These tests used standalone executables. Retriever does not currently have a built-in FRP transport or FRP configuration options.
 

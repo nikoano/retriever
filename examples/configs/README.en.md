@@ -1,6 +1,6 @@
 # Retriever configuration examples
 
-[Русский](README.md) · [English](README.en.md)
+[English](README.en.md) · [Русский](README.md) · [简体中文](README.zh-CN.md)
 
 Each example comes in two equivalent formats, a complete YAML file and a list of environment variables in a `.env` file. Choose either format. A single Retriever process can run multiple listeners.
 

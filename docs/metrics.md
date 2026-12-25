@@ -1,6 +1,6 @@
 # Метрики Prometheus
 
-[Русский](metrics.md) · [English](en/metrics.md)
+[English](en/metrics.md) · [Русский](metrics.md) · [简体中文](zh-CN/metrics.md)
 
 По умолчанию метрики отключены. Секция `metrics` включает отдельный HTTP-порт. На пути `/metrics` доступны GET и HEAD. Успешный ответ содержит `Cache-Control: private, no-store`. В [примере YAML](../examples/configs/metrics.yaml) зеркало и метрики доступны только на локальной машине. Есть также [вариант с переменными окружения](../examples/configs/metrics.env).
 
@@ -67,7 +67,7 @@ scrape_configs:
 | `retriever_sent_bytes_total` | Байты, отправленные клиентам. |
 | `retriever_http_responses_total` | Ответы HTTP-прокси и зеркала по классам `code` от `1xx` до `5xx`. |
 | `retriever_udp_associations` | Текущее число установленных ассоциаций SOCKS5 UDP. |
-| `retriever_upstream_udp_associations_total` | Попытки создать ассоциацию UDP по выходам `direct` и `socks5` с результатом `success` или `error`. |
+| `retriever_upstream_udp_associations_total` | Попытки создать ассоциацию UDP по выходам `direct` и `socks5` со значением `result`, равным `success` или `error`. |
 | `retriever_udp_datagrams_total` | Переданные датаграммы, `direction` равен `to_target` или `to_client`. |
 | `retriever_udp_bytes_total` | Байты UDP по тому же направлению без заголовков SOCKS5. |
 | `retriever_upstream_dials_total` | Попытки подключения к целям по выходу и типу транспорта. Значения `result` — `success` или `error`. |

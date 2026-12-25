@@ -3,9 +3,9 @@
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/nikoano/retriever/actions/workflows/build.yml/badge.svg)](https://github.com/nikoano/retriever/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/nikoano/retriever)](https://github.com/nikoano/retriever/releases/latest)
-[![License](https://img.shields.io/github/license/nikoano/retriever)](LICENSE)
-[![Image size (linux/amd64)](https://img.shields.io/endpoint?url=https%3A%2F%2Fgithub.com%2Fnikoano%2Fretriever%2Freleases%2Flatest%2Fdownload%2Fimage-size.json)](https://github.com/nikoano/retriever/pkgs/container/retriever)
+[![Релиз](https://img.shields.io/github/v/release/nikoano/retriever)](https://github.com/nikoano/retriever/releases/latest)
+[![Лицензия](https://img.shields.io/github/license/nikoano/retriever)](LICENSE)
+[![Размер образа (linux/amd64)](https://img.shields.io/endpoint?url=https%3A%2F%2Fgithub.com%2Fnikoano%2Fretriever%2Freleases%2Flatest%2Fdownload%2Fimage-size.json)](https://github.com/nikoano/retriever/pkgs/container/retriever)
 
 <img src="assets/retriever.gif" align="right" width="400" alt="21 фотография собак. На первом кадре лабрадор-ретривер">
 
@@ -141,9 +141,9 @@ cargo build --release --locked
 
 ## Инструкции и примеры
 
-Руководства доступны на русском и [английском](README.md#guides-and-examples).
+Все руководства доступны на русском, английском и упрощённом китайском. Ссылки для переключения языка есть в начале каждой страницы.
 
-- [CLI, TLS, cache](docs/configuration.md) · [Linux](docs/install.md) · [SSH](docs/ssh.md)
+- [CLI, TLS и кеш](docs/configuration.md) · [Linux](docs/install.md) · [SSH](docs/ssh.md)
 - [Docker, Compose, Podman, Kubernetes](docs/deploy.md)
 - [Docker Engine, containerd, k3s, k0s, CRI-O](docs/containers.md)
 - [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/sources.md)
@@ -154,7 +154,7 @@ cargo build --release --locked
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)
 - [Нагрузочные тесты и замеры памяти](docs/load-test.md)
-- [История изменений](CHANGELOG.md)
+- [История изменений](CHANGELOG.md) · [Бэклог](BACKLOG.md)
 - [Безопасность и проверка подписи релиза](SECURITY.md) · [Участие в разработке](CONTRIBUTING.md)
 
 ---

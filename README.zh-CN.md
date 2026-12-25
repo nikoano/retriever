@@ -3,9 +3,9 @@
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/nikoano/retriever/actions/workflows/build.yml/badge.svg)](https://github.com/nikoano/retriever/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/nikoano/retriever)](https://github.com/nikoano/retriever/releases/latest)
-[![License](https://img.shields.io/github/license/nikoano/retriever)](LICENSE)
-[![Image size (linux/amd64)](https://img.shields.io/endpoint?url=https%3A%2F%2Fgithub.com%2Fnikoano%2Fretriever%2Freleases%2Flatest%2Fdownload%2Fimage-size.json)](https://github.com/nikoano/retriever/pkgs/container/retriever)
+[![发布版本](https://img.shields.io/github/v/release/nikoano/retriever)](https://github.com/nikoano/retriever/releases/latest)
+[![许可证](https://img.shields.io/github/license/nikoano/retriever)](LICENSE)
+[![镜像大小（linux/amd64）](https://img.shields.io/endpoint?url=https%3A%2F%2Fgithub.com%2Fnikoano%2Fretriever%2Freleases%2Flatest%2Fdownload%2Fimage-size.json)](https://github.com/nikoano/retriever/pkgs/container/retriever)
 
 <img src="assets/retriever.gif" align="right" width="400" alt="21 张狗狗照片，第一张是拉布拉多寻回犬">
 
@@ -19,13 +19,13 @@
 
 安装脚本适用于 Linux amd64 和 arm64。脚本会下载[最新发布版本](https://github.com/nikoano/retriever/releases/latest)，校验 SHA-256，并启动 systemd 或 OpenRC 服务。请先阅读 [install.sh](https://github.com/nikoano/retriever/releases/latest/download/install.sh)，再以 root 身份执行。此命令需要已发布的版本。
 
-安装或更新时，如果系统中有 Cosign 3，安装脚本还会验证所下载二进制文件的签名。如果没有 Cosign，脚本会发出警告并只校验 SHA-256。下方命令会执行最新发布版本中的安装脚本。如需在以 root 身份执行代码前验证发布者，请使用[已签名的发布版本](SECURITY.en.md#verifying-a-release)。
+安装或更新时，如果系统中有 Cosign 3，安装脚本还会验证所下载二进制文件的签名。如果没有 Cosign，脚本会发出警告并只校验 SHA-256。下方命令会执行最新发布版本中的安装脚本。如需在以 root 身份执行代码前验证发布者，请使用[已签名的发布版本](SECURITY.zh-CN.md#验证发布版本)。
 
 ```sh
 curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- install
 ```
 
-如果命令名可用，安装脚本会创建短命令 `retr`。如果提示名称已被占用，请将下方命令中的 `retr` 替换为 `/usr/local/bin/retriever`。容器部署请参阅 [Docker、Compose、Podman 和 Kubernetes](docs/en/deploy.md)。
+如果命令名可用，安装脚本会创建短命令 `retr`。如果提示名称已被占用，请将下方命令中的 `retr` 替换为 `/usr/local/bin/retriever`。容器部署请参阅 [Docker、Compose、Podman 和 Kubernetes](docs/zh-CN/deploy.md)。
 
 使用 `sudo retr update` 更新服务。`sudo retr uninstall` 会保留数据。加上 `--purge` 还会删除已注册实例的配置和工作目录。
 
@@ -55,7 +55,7 @@ curl --proxy socks5h://127.0.0.1:1080 https://example.com/
 )
 ```
 
-在另一个终端执行以下命令，每次提示时输入相同的密码。
+在另一个终端执行以下检查。每次运行 `curl` 时，请输入启动镜像服务时设置的密码。
 
 ```sh
 curl -fu reader http://127.0.0.1:8080/v2/
@@ -106,9 +106,9 @@ upstreams:
     address: 127.0.0.1:3129
 ```
 
-[SSH 密钥](docs/en/ssh.md#keys-in-yaml-and-environment-variables)可通过文件路径、YAML 文本或环境变量提供。可以用 `serverHostKey` 指定服务器的 `.pub` 公钥，也可以用 `knownHosts` 或 `knownHostsContent` 验证服务器身份。若三者都未设置，客户端会读取运行用户的 `~/.ssh/known_hosts`，并拒绝未知密钥。
+[SSH 密钥](docs/zh-CN/ssh.md#在-yaml-和环境变量中配置密钥)可通过文件路径、YAML 文本或环境变量提供。可以用 `serverHostKey` 指定服务器的 `.pub` 公钥，也可以用 `knownHosts` 或 `knownHostsContent` 验证服务器身份。若三者都未设置，客户端会读取运行用户的 `~/.ssh/known_hosts`，并拒绝未知密钥。
 
-设置 `socks.udp: true` 可启用 [SOCKS5 UDP](docs/en/udp.md)。此功能需要 `direct` 或 `socks5` 出口，客户端还需能够访问动态分配的 UDP 端口。可使用 `--metrics-listen 127.0.0.1:9091` 单独启用 [Prometheus 指标](docs/en/metrics.md)。两项功能默认均关闭。
+设置 `socks.udp: true` 可启用 [SOCKS5 UDP](docs/zh-CN/udp.md)。此功能需要 `direct` 或 `socks5` 出口，客户端还需能够访问动态分配的 UDP 端口。可使用 `--metrics-listen 127.0.0.1:9091` 单独启用 [Prometheus 指标](docs/zh-CN/metrics.md)。两项功能默认均关闭。
 
 ### 配置优先级与缓存
 
@@ -139,24 +139,24 @@ cargo build --release --locked
 
 ## 使用指南与示例
 
-详细指南提供英语和[俄语](README.ru.md#инструкции-и-примеры)版本。
+所有指南均提供简体中文、英语和俄语版本。可通过每页顶部的链接切换语言。
 
-- [CLI, TLS, cache](docs/en/configuration.md) · [Linux](docs/en/install.md) · [SSH](docs/en/ssh.md)
-- [Docker, Compose, Podman, Kubernetes](docs/en/deploy.md)
-- [Docker Engine, containerd, k3s, k0s, CRI-O](docs/en/containers.md)
-- [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/en/sources.md)
-- [同一主机上的多个用户名](docs/en/sources.md#multiple-usernames-on-one-host)
-- [SSH 连接选择与测试](docs/en/ssh.md#choosing-a-connection-under-load)
-- [UDP](docs/en/udp.md) · [Prometheus](docs/en/metrics.md) · [FRP 兼容性](docs/en/frp.md) · [VLESS 测试](docs/en/vless.md)
-- [配置示例 · YAML 和环境变量](examples/configs/README.en.md)
+- [命令行、TLS 与缓存](docs/zh-CN/configuration.md) · [Linux](docs/zh-CN/install.md) · [SSH](docs/zh-CN/ssh.md)
+- [Docker, Compose, Podman, Kubernetes](docs/zh-CN/deploy.md)
+- [Docker Engine, containerd, k3s, k0s, CRI-O](docs/zh-CN/containers.md)
+- [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/zh-CN/sources.md)
+- [同一主机上的多个用户名](docs/zh-CN/sources.md#同一主机上的多个用户名)
+- [SSH 连接选择与测试](docs/zh-CN/ssh.md#根据负载选择连接)
+- [UDP](docs/zh-CN/udp.md) · [Prometheus](docs/zh-CN/metrics.md) · [FRP 兼容性](docs/zh-CN/frp.md) · [VLESS 测试](docs/zh-CN/vless.md)
+- [配置示例 · YAML 和环境变量](examples/configs/README.zh-CN.md)
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)
-- [负载测试与内存测量](docs/en/load-test.md)
-- [更新日志](CHANGELOG.md)
-- [安全与发布签名验证](SECURITY.en.md) · [参与开发](CONTRIBUTING.en.md)
+- [负载测试与内存测量](docs/zh-CN/load-test.md)
+- [更新日志](CHANGELOG.zh-CN.md) · [任务清单](BACKLOG.zh-CN.md)
+- [安全与发布签名验证](SECURITY.zh-CN.md) · [参与开发](CONTRIBUTING.zh-CN.md)
 
 ---
 
 Retriever 源代码采用 [Apache 2.0 许可证](LICENSE)。
 
-[照片作者与许可信息](assets/credits.md)
+[照片作者与许可信息](assets/credits.zh-CN.md)
