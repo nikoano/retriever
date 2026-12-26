@@ -2,9 +2,9 @@
 
 [English](README.en.md) · [Русский](README.md) · [简体中文](README.zh-CN.md)
 
-Для каждого сценария есть два варианта с одинаковыми настройками — полный YAML-файл и список переменных окружения в `.env`. Для запуска достаточно одного из них. Один процесс Retriever может обслуживать несколько входов.
+Для каждого из 56 сценариев есть два варианта с одинаковыми настройками — полный YAML-файл и список переменных окружения в `.env`. Для запуска достаточно одного из них. Один процесс Retriever может обслуживать несколько входов.
 
-[Прокси](#прокси) · [SSH и туннели](#ssh-и-tcp-туннели) · [Зеркало](#зеркало) · [Кеш](#кеш-зеркала) · [Значения переменных](#значения-переменных)
+[Прокси](#прокси) · [DNS](#dns) · [SmartDNS](#smartdns) · [Telegram](#telegram) · [SSH и туннели](#ssh-и-tcp-туннели) · [Зеркало](#зеркало) · [Кеш](#кеш-зеркала) · [Значения переменных](#значения-переменных)
 
 ## Быстрый запуск
 
@@ -51,20 +51,63 @@ retriever run -c examples/configs/mirror-local.yaml
 
 ## Прокси
 
-Входы SOCKS5 и HTTP используют порты 1080 и 3128 на loopback, если не указан другой адрес. В именах с `via` последний компонент обозначает выход. В `proxy-tls` и `proxy-acme` шифруется подключение клиента к Retriever.
+Входы SOCKS5 и HTTP используют порты 1080 и 3128 на loopback, если не указан другой адрес. В именах с `via` последний компонент обозначает выход. В `proxy-tls`, `proxy-acme` и `proxy-site` шифруется подключение клиента к Retriever.
 
 | Сценарий | Конфигурация | Переменные окружения |
 |---|---|---|
 | Локальный SOCKS5 на 1080 с прямым выходом | [socks.yaml](socks.yaml) · [.env](socks.env) | — |
+| SOCKS5 с DoH, дополнительным сервером и исключениями | [proxy-dns.yaml](proxy-dns.yaml) · [.env](proxy-dns.env) | — |
 | Локальный SOCKS5 на 1080 с [UDP ASSOCIATE](../../docs/udp.md) и прямым выходом | [socks-udp.yaml](socks-udp.yaml) · [.env](socks-udp.env) | — |
 | Локальный HTTP-прокси с CONNECT на 3128 | [http.yaml](http.yaml) · [.env](http.env) | — |
 | SOCKS5 и HTTP на loopback с логином `proxy` и паролем | [proxy-auth.yaml](proxy-auth.yaml) · [.env](proxy-auth.env) | `PROXY_PASSWORD` |
 | Входящий HTTPS-прокси на порту 8443 с логином `proxy` и сертификатом из PEM-файла | [proxy-tls.yaml](proxy-tls.yaml) · [.env](proxy-tls.env) | `PROXY_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
 | HTTPS-прокси на 443, логин `proxy` и автоматический сертификат | [proxy-acme.yaml](proxy-acme.yaml) · [.env](proxy-acme.env) | `PROXY_PASSWORD`, `PROXY_DOMAIN` |
+| [Публичный сайт и HTTPS-прокси](../../docs/https.md) на 443, логин прокси `upstream`, автоматический сертификат | [proxy-site.yaml](proxy-site.yaml) · [.env](proxy-site.env) | `PROXY_DOMAIN`, `UPSTREAM_PASSWORD`, `SITE_DIRECTORY` |
+| HTTPS-прокси на 443 со встроенным сайтом `ceramics`, логином `upstream` и автоматическим сертификатом | [proxy-theme.yaml](proxy-theme.yaml) · [.env](proxy-theme.env) | `PROXY_DOMAIN`, `UPSTREAM_PASSWORD` |
 | HTTP на 3128 через SOCKS5 на 1081 с авторизацией на выходе | [proxy-via-socks5.yaml](proxy-via-socks5.yaml) · [.env](proxy-via-socks5.env) | `UPSTREAM_PASSWORD` |
 | SOCKS5 на 1080 через HTTP CONNECT на 3129 | [proxy-via-http.yaml](proxy-via-http.yaml) · [.env](proxy-via-http.env) | — |
 | SOCKS5 на 1080 через HTTPS-прокси с авторизацией | [proxy-via-https.yaml](proxy-via-https.yaml) · [.env](proxy-via-https.env) | `UPSTREAM_ADDRESS`, `UPSTREAM_PASSWORD` |
+| [Сервер VLESS поверх TLS](../../docs/vless.md) на 443 с автоматическим сертификатом | [vless-server.yaml](vless-server.yaml) · [.env](vless-server.env) | `VLESS_DOMAIN`, `VLESS_UUID` |
+| Локальный SOCKS5 на 1080 с выходом через VLESS поверх TLS | [vless-client.yaml](vless-client.yaml) · [.env](vless-client.env) | `UPSTREAM_ADDRESS`, `VLESS_UUID` |
+| Сервер VLESS с TLS и Vision на 443 с автоматическим сертификатом | [vless-vision-server.yaml](vless-vision-server.yaml) · [.env](vless-vision-server.env) | `VLESS_DOMAIN`, `VLESS_UUID` |
+| Локальный SOCKS5 на 1080 с выходом через VLESS с TLS и Vision | [vless-vision-client.yaml](vless-vision-client.yaml) · [.env](vless-vision-client.env) | `UPSTREAM_ADDRESS`, `VLESS_UUID` |
+| Сервер VLESS с REALITY на 443 | [vless-reality-server.yaml](vless-reality-server.yaml) · [.env](vless-reality-server.env) | `VLESS_UUID`, `REALITY_PRIVATE_KEY`, `REALITY_SHORT_ID`, `REALITY_SERVER_NAME`, `REALITY_TARGET` |
+| Локальный SOCKS5 на 1080 с выходом через VLESS с REALITY | [vless-reality-client.yaml](vless-reality-client.yaml) · [.env](vless-reality-client.env) | `VLESS_UUID`, `REALITY_PUBLIC_KEY`, `REALITY_SHORT_ID`, `REALITY_SERVER_NAME`, `UPSTREAM_ADDRESS` |
+| Сервер VLESS с REALITY и Vision на 443 | [vless-reality-vision-server.yaml](vless-reality-vision-server.yaml) · [.env](vless-reality-vision-server.env) | `VLESS_UUID`, `REALITY_PRIVATE_KEY`, `REALITY_SHORT_ID`, `REALITY_SERVER_NAME`, `REALITY_TARGET` |
+| Локальный SOCKS5 на 1080 с выходом через VLESS с REALITY и Vision | [vless-reality-vision-client.yaml](vless-reality-vision-client.yaml) · [.env](vless-reality-vision-client.env) | `VLESS_UUID`, `REALITY_PUBLIC_KEY`, `REALITY_SHORT_ID`, `REALITY_SERVER_NAME`, `UPSTREAM_ADDRESS` |
 | Два локальных входа с основным SOCKS5 и резервным HTTP-прокси | [proxy-failover.yaml](proxy-failover.yaml) · [.env](proxy-failover.env) | — |
+
+## DNS
+
+Оба примера работают как DNS-серверы без подмены адресов. Для `dns-plain` нужны свободные порты UDP и TCP 53. Для прослушивания вне loopback требуется ограничить адреса клиентов в `smartDns.access.allow` или `smartDns.plain.access.allow`. Входящие запросы и [исходящие запросы DNS](../../docs/configuration.md#dns) настраиваются отдельно.
+
+| Сценарий | Конфигурация | Переменные окружения |
+|---|---|---|
+| DNS по UDP и TCP на `127.0.0.1:53` без TLS | [dns-plain.yaml](dns-plain.yaml) · [.env](dns-plain.env) | — |
+| DoT на 853 и DoH на 443 с автоматической выдачей сертификата, без SNI-прокси | [dns-only.yaml](dns-only.yaml) · [.env](dns-only.env) | `SMART_DNS_DOMAIN` |
+
+## SmartDNS
+
+Выборочное проксирование описано в руководствах по [настройке Android](../../docs/smart-dns.md) и [маршрутизации](../../docs/routing.md). DNS и SNI работают без пароля. В `smart-dns-countries` перед запуском нужно заменить демонстрационные сети в обоих списках `allow` на адреса своих клиентов. Поля `direct.cidrs` и `direct.countries` относятся к адресам назначения.
+
+| Сценарий | Конфигурация | Переменные окружения |
+|---|---|---|
+| DoT на 853, DoH и SNI на 443, автоматический сертификат и встроенные профили `openai` и `youtube` | [smart-dns.yaml](smart-dns.yaml) · [.env](smart-dns.env) | `SMART_DNS_DOMAIN`, `SMART_DNS_IP` |
+| Список itdoginfo по полной HTTPS-ссылке в `proxy.sources`, обновление каждые 6 часов, локальные правила для обоих маршрутов | [smart-dns-lists.yaml](smart-dns-lists.yaml) · [.env](smart-dns-lists.env) | `SMART_DNS_DOMAIN`, `SMART_DNS_IP` |
+| Прокси по умолчанию, исключения по стране, профилю и сети, отдельные списки разрешённых клиентов DNS и SNI | [smart-dns-countries.yaml](smart-dns-countries.yaml) · [.env](smart-dns-countries.env) | `SMART_DNS_DOMAIN`, `SMART_DNS_IP` |
+| SmartDNS и HTTPS-зеркало с паролем на общем порту 443, два домена и два сертификата | [smart-dns-shared.yaml](smart-dns-shared.yaml) · [.env](smart-dns-shared.env) | `SMART_DNS_DOMAIN`, `SMART_DNS_IP`, `SMART_DNS_CERT`, `SMART_DNS_KEY`, `MIRROR_DOMAIN`, `MIRROR_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
+
+Для автоматической выдачи сертификатов во всех примерах DNS и SmartDNS нужен постоянный каталог `./acme` с правом записи. В `smart-dns-lists` и `smart-dns-countries` также нужен каталог `./smartdns` для последних рабочих копий внешних списков или базы GeoIP.
+
+## Telegram
+
+Для [управления через Telegram](../../docs/telegram.md) используется отдельный бот без активного вебхука. Он отвечает только администраторам в личных чатах. Входящий порт для него не требуется. Чтобы добавить бота к другому сценарию, достаточно перенести секцию `telegram` или переменные `RETR_TELEGRAM__*`.
+
+В мастере можно создать конфигурацию кнопками или импортировать YAML. Временная конфигурация остаётся в памяти до возврата к исходным настройкам или перезапуска процесса. Бот сохраняет стартовую секцию `telegram` и её транспорт. Выгрузка исходной конфигурации, временных настроек или черновика в YAML требует отдельного подтверждения. Файл отправляется в Telegram со всеми секретами.
+
+| Сценарий | Конфигурация | Переменные окружения |
+|---|---|---|
+| Локальный SOCKS5 на 1080 и Telegram-бот с уведомлениями через заданные `upstreams` | [telegram.yaml](telegram.yaml) · [.env](telegram.env) | `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_ID`, `INSTANCE_NAME`, `SERVER_IP` |
 
 ## SSH и TCP-туннели
 
@@ -122,6 +165,7 @@ environment:
 | HTTPS-зеркало на порту 8443. Сертификат и ключ загружаются из файлов | [mirror-tls.yaml](mirror-tls.yaml) · [.env](mirror-tls.env) | `MIRROR_DOMAIN`, `MIRROR_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
 | Зеркало на 443 с автоматическим получением сертификата | [mirror-acme.yaml](mirror-acme.yaml) · [.env](mirror-acme.env) | `MIRROR_DOMAIN`, `MIRROR_PASSWORD` |
 | Зеркало через SOCKS5 на 1081 | [mirror-via-socks5.yaml](mirror-via-socks5.yaml) · [.env](mirror-via-socks5.env) | `MIRROR_PASSWORD` |
+| Зеркало с DNS over HTTPS и загрузкой через один SOCKS5 на 1081 | [mirror-doh.yaml](mirror-doh.yaml) · [.env](mirror-doh.env) | `MIRROR_PASSWORD` |
 | Зеркало через HTTP CONNECT на 3129 | [mirror-via-http.yaml](mirror-via-http.yaml) · [.env](mirror-via-http.env) | `MIRROR_PASSWORD` |
 | Зеркало через HTTPS-прокси с авторизацией | [mirror-via-https.yaml](mirror-via-https.yaml) · [.env](mirror-via-https.env) | `MIRROR_PASSWORD`, `UPSTREAM_ADDRESS`, `UPSTREAM_PASSWORD` |
 | Зеркало через OpenSSH на 22 без локального прокси | [mirror-via-ssh.yaml](mirror-via-ssh.yaml) · [.env](mirror-via-ssh.env) | [SSH-клиент](#значения-переменных), `MIRROR_PASSWORD` |
@@ -142,9 +186,14 @@ environment:
 - **SSH-клиент с файлами** — `SSH_HOST` без порта, имя пользователя `SSH_USER`, путь к закрытому ключу без парольной фразы `SSH_KEY` и путь к проверенному файлу known_hosts `SSH_KNOWN_HOSTS`. Для подключения к серверу Retriever в этих примерах нужны `SSH_USER=relay` и запись `[хост]:2222` в known_hosts. Для OpenSSH используется порт 22.
 - **SSH-сервер с файлами** — `SSH_HOST_KEY` задаёт путь к закрытому ключу сервера, а `SSH_AUTHORIZED_KEYS` — к списку разрешённых публичных ключей клиентов. Во всех примерах сервер слушает `0.0.0.0:2222`.
 - **Обратный туннель** — конфигурация клиента `ssh-reverse` работает в паре с `server-reverse`. Чтобы открыть порт за пределами loopback, нужны `ssh-gateway` и `server-gateway`. Переменная `REVERSE_LISTEN` задаёт IP-адрес и порт на сервере. При значении `0.0.0.0:18080` к локальному сервису клиента сможет обратиться любой, кому доступен этот порт сервера.
-- **Прокси** — `PROXY_PASSWORD` защищает вход в Retriever. Для подключения к внешнему прокси с авторизацией в примерах используются логин `upstream` и пароль `UPSTREAM_PASSWORD`. Для HTTPS-прокси переменная `UPSTREAM_ADDRESS` задаёт адрес без схемы, например `proxy.example.org:443`. Примеры с адресами `127.0.0.1:1081` и `127.0.0.1:3129` предполагают, что на этих портах уже работают прокси.
+- **Прокси** — в примерах с логином `proxy` вход защищён паролем `PROXY_PASSWORD`. Для подключения к внешнему прокси с авторизацией в примерах используются логин `upstream` и пароль `UPSTREAM_PASSWORD`. Для HTTPS-прокси переменная `UPSTREAM_ADDRESS` задаёт адрес без схемы, например `proxy.example.org:443`. Примеры с адресами `127.0.0.1:1081` и `127.0.0.1:3129` предполагают, что на этих портах уже работают прокси.
+- **HTTPS и сайт** — для сервера `proxy-theme` или `proxy-site` и клиента `proxy-via-https` задаётся один `UPSTREAM_PASSWORD`. На клиенте `UPSTREAM_ADDRESS` содержит имя из `PROXY_DOMAIN` и порт, например `proxy.example.org:443`. В `proxy-theme` выбран встроенный сайт `ceramics`. Для `proxy-site` нужен отдельный публичный каталог с `index.html` в `SITE_DIRECTORY`. Из корня репозитория подходит `examples/site`.
+- **VLESS** — выбирайте файлы `-server` и `-client` с одинаковым префиксом. На обоих узлах нужен один случайный секретный `VLESS_UUID`. Для TLS в `VLESS_DOMAIN` указывается домен без порта. На клиенте `UPSTREAM_ADDRESS` содержит адрес сервера и порт. Для одновременного запуска HTTPS-прокси и VLESS на одном IP нужны разные порты.
+- **REALITY** — в обеих парах примеров совпадают значения `REALITY_SERVER_NAME` и `REALITY_SHORT_ID` на сервере и клиенте. Закрытый ключ `REALITY_PRIVATE_KEY` остаётся на сервере. Клиенту нужен соответствующий открытый ключ `REALITY_PUBLIC_KEY`. Адрес `REALITY_TARGET` задаётся на сервере в формате `хост:порт`.
 - **Зеркало** — `MIRROR_PASSWORD` задаёт отдельный пароль. Для конфигурации `mirror` нужен `MIRROR_URL` с протоколом и без завершающего слеша. В этом варианте зеркало принимает HTTP-запросы на `0.0.0.0:8080`. Важно ограничить доступ к порту на хосте или разместить зеркало за обратным HTTPS-прокси. Для работы на одной машине подходит `mirror-local`.
 - **Метрики** — в примере `metrics` используются логин `prometheus` и отдельный пароль `METRICS_PASSWORD`. Проверка выполняется командой `curl -fu prometheus http://127.0.0.1:9090/metrics`. Для адресов вне loopback авторизация обязательна.
+- **DNS и SmartDNS** — `SMART_DNS_DOMAIN` задаёт имя сервера без схемы и порта. При проксировании `SMART_DNS_IP` содержит доступный клиентам IP-адрес SNI-прокси. В `smart-dns-shared` для SmartDNS нужны пути к PEM-файлам цепочки сертификатов и ключа в `SMART_DNS_CERT` и `SMART_DNS_KEY`, а для зеркала — `TLS_CERT` и `TLS_KEY`. Имя `MIRROR_DOMAIN` должно отличаться от `SMART_DNS_DOMAIN`.
+- **Telegram** — `TELEGRAM_TOKEN` содержит секретный токен бота, `TELEGRAM_ADMIN_ID` — положительный числовой ID администратора в Telegram. В примере `INSTANCE_NAME` и `SERVER_IP` задают имя и IP сервера для подписи сообщений.
 - **TLS** — `TLS_CERT` и `TLS_KEY` задают пути к PEM-файлам. В `MIRROR_DOMAIN` и `PROXY_DOMAIN` указываются доменные имена без схемы и порта. Для ACME сервер должен принимать внешние подключения на TCP-порту 443. Процессу Retriever нужно право на запись в `./acme`. Для тестовой выдачи сертификата используются `staging: true` и отдельный каталог. Подробности в [настройках TLS](../../docs/configuration.md#зеркало-и-tls).
 
 Списки `upstreams` и `tunnels` задаются целиком в `RETR_UPSTREAMS` и `RETR_TUNNELS`. В файлах `.env` значения переменных внутри списков обычно подставляет оболочка или Compose. Исключение составляют [ключи SSH из окружения](#ключи-ssh-из-окружения). Для других значений с апострофом или переводом строки лучше выбрать YAML-файл того же сценария. В этом случае Retriever подставляет значения после разбора YAML. Реальные пароли и ключи нельзя сохранять в репозитории.

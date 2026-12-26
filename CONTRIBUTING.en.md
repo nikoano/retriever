@@ -21,7 +21,7 @@ When changing a setting, check the [configuration guide](docs/en/configuration.m
 
 ## GitHub Actions
 
-The [build workflow](.github/workflows/build.yml) checks formatting, runs ShellCheck, and tests the installer. CI also checks the configuration examples and runs the local ACME test with Pebble. The amd64 and arm64 runners each run Clippy and the Cargo tests and build a binary with musl. See [Building the image](docs/en/deploy.md#building-the-image) to reproduce the build on Linux.
+The [build workflow](.github/workflows/build.yml) checks formatting, runs ShellCheck, and tests the installer and release scripts. The amd64 and arm64 runners each run Clippy, the Cargo tests and the local ACME test with Pebble, then build a binary with musl. On both architectures, CI builds the image and [runs it](tests/deploy.py) with eight configurations from the Compose and Kubernetes examples. It checks `/v2/` with and without a password for the mirror, then tests DoT, DoH and writable storage for SmartDNS. These checks use temporary certificates and require no cluster access. The amd64 runner also compares the YAML and ENV pairs in `examples/configs`. See [Building the image](docs/en/deploy.md#building-the-image) to reproduce the build on Linux.
 
 CI checks `Cargo.lock` against the RustSec database with `cargo audit` and checks dependency licenses with `cargo deny --locked check licenses` using [deny.toml](deny.toml). Both checks also run weekly. Known vulnerabilities block releases. Warnings about unmaintained dependencies appear in the logs. Dependabot checks for Cargo and GitHub Actions updates weekly.
 

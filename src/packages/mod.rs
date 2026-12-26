@@ -247,7 +247,7 @@ impl Sources {
 					release_path(rest),
 					"допускаются только файлы GitHub Releases"
 				);
-				false
+				rest.contains("/releases/download/")
 			}
 			"npm" => {
 				if !rest.ends_with(".tgz") {
@@ -341,15 +341,16 @@ impl Sources {
 				if rest == "index.yaml" {
 					metadata = Some(Metadata::Helm);
 				}
-				rest.ends_with(".tgz")
+				rest.ends_with(".tgz") && !rest.contains("/releases/latest/download/")
 			}
-			_ => {
+			k if k.starts_with("fixed-") => {
 				ensure!(
 					query.is_none(),
 					"параметры фиксированного источника запрещены"
 				);
-				false
+				true
 			}
+			_ => bail!("неизвестный источник"),
 		};
 		let mut url = base.clone();
 		url.set_path(&format!("{}{rest}", base.path()));

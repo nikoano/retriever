@@ -1,0 +1,301 @@
+{
+	"brand": "Fallow Clay",
+	"icon": "<circle cx=\"20\" cy=\"20\" r=\"20\" fill=\"#b9482c\"/><path d=\"M6 17q2 11 14 11t14-11M11 12h18M15 31h10\" stroke=\"#fff4e8\" fill=\"none\" stroke-width=\"2.5\"/>",
+	"subject": [
+		"A potter’s sketchbook",
+		"Блокнот керамиста",
+		"陶艺手记"
+	],
+	"title": [
+		"From wheel to table",
+		"С круга на стол",
+		"从拉坯到餐桌"
+	],
+	"lead": [
+		"Four everyday vessels, drawn in profile. A few millimetres of clay at the foot or the rim can change how a piece feels in your hand.",
+		"Четыре повседневных предмета в профиль. Пара миллиметров глины у края или основания меняет то, как вещь лежит в руке.",
+		"四件日用器皿的侧影。器足或口沿上几毫米的泥料，就能改变握在手里的感觉。"
+	],
+	"alt": [
+		"Glazed stoneware in the studio",
+		"Глазурованная керамика в мастерской",
+		"工作室里的施釉陶器"
+	],
+	"collection": [
+		"Forms",
+		"Формы",
+		"器形"
+	],
+	"intro": [
+		"Each drawing records a shape and a glaze. Measurements refer to a single fired piece. A hand-thrown set will vary slightly.",
+		"У каждой зарисовки есть форма и глазурь. Размеры сняты с одного обожжённого образца. В наборе ручной работы будут небольшие различия.",
+		"每幅图记录一种器形和釉色。尺寸取自烧成后的单件样品，手拉坯套组会略有差异。"
+	],
+	"items": [
+		{
+			"slug": "cup",
+			"title": [
+				"Morning cup",
+				"Утренняя чашка",
+				"晨杯"
+			],
+			"tag": [
+				"Iron red · 240 ml",
+				"Красное железо · 240 мл",
+				"铁红釉 · 240 毫升"
+			],
+			"lead": [
+				"A wide handle leaves the thumb resting close to the rim.",
+				"На широкой ручке большой палец ложится у самого края.",
+				"宽把手让拇指自然靠近杯沿。"
+			],
+			"notes": [
+				"The upper join sits just below the lip. The lower join curves back into the body, leaving a little room for a third finger underneath.",
+				"Верхнее крепление находится у венчика. Нижний изгиб мягко уходит в стенку, оставляя место для пальца под ручкой.",
+				"上端接在杯口下方，下端向杯壁收拢，在把手下方为手指留出空间。"
+			],
+			"trial": [
+				"Draw the space inside the handle. Compare that outline with the curve of two fingers at rest.",
+				"Обведите просвет внутри ручки и сравните его с изгибом двух пальцев расслабленной руки.",
+				"描出把手内侧的空隙，与双指放松时的轮廓比较。"
+			],
+			"art": "<ellipse cx=\"160\" cy=\"178\" rx=\"100\" ry=\"7\" fill=\"#562616\" opacity=\".14\"/><path d=\"M193 86q74-12 6 50\" fill=\"none\" stroke-width=\"11\" stroke=\"#9f3c24\"/><path d=\"M104 71h98l-8 74q0 12-15 12h-52q-15 0-15-12Z\" fill=\"#9f3c24\"/><ellipse cx=\"153\" cy=\"71\" rx=\"49\" ry=\"6.9\" fill=\"#fcedd0\" stroke=\"#9f3c24\" stroke-width=\"4\"/><path d=\"M108.9 91q44.1 12.2 88.2 0\" fill=\"none\" stroke=\"#f8e6bf\" stroke-width=\"3\"/>"
+		},
+		{
+			"slug": "bowl",
+			"title": [
+				"Serving bowl",
+				"Глубокая миска",
+				"盛菜碗"
+			],
+			"tag": [
+				"Honey · Ø 22 cm",
+				"Мёд · Ø 22 см",
+				"蜜色釉 · 直径 22 厘米"
+			],
+			"lead": [
+				"A quiet curve runs from the low foot to the open rim.",
+				"Плавная дуга идёт от низкой ножки к открытому краю.",
+				"低圈足和敞口之间是一条舒展的弧线。"
+			],
+			"notes": [
+				"The widest point is at the lip. Inside, a broad transition from base to wall lets a serving spoon follow the full sweep of the bowl.",
+				"Самое широкое место приходится на край. Внутри плавный переход от дна к стенкам позволяет вести ложку по всей поверхности.",
+				"最宽处就在碗口。内底到碗壁的过渡很宽，勺子可以顺着整条弧线滑动。"
+			],
+			"trial": [
+				"Trace the side of your favourite spoon on paper. Draw the inside of a bowl around it.",
+				"Обведите ложку сбоку на бумаге и нарисуйте вокруг неё внутренний профиль миски.",
+				"在纸上描出勺子的侧影，顺着它画出碗的内壁。"
+			],
+			"art": "<ellipse cx=\"160\" cy=\"178\" rx=\"100\" ry=\"7\" fill=\"#562616\" opacity=\".14\"/><path d=\"M61 91h198q-14 56-74 62v9h-50v-9q-60-6-74-62Z\" fill=\"#cc862f\"/><ellipse cx=\"160\" cy=\"91\" rx=\"99\" ry=\"13.9\" fill=\"#fcedd0\" stroke=\"#cc862f\" stroke-width=\"4\"/><path d=\"M70.9 111q89.1 24.8 178.2 0\" fill=\"none\" stroke=\"#f8e6bf\" stroke-width=\"3\"/>"
+		},
+		{
+			"slug": "vase",
+			"title": [
+				"Stem vase",
+				"Ваза для ветки",
+				"一枝瓶"
+			],
+			"tag": [
+				"Moss · 18 cm",
+				"Мох · 18 см",
+				"苔绿釉 · 18 厘米"
+			],
+			"lead": [
+				"A narrow neck lifts a single stem above a rounded shoulder.",
+				"Узкое горлышко держит один стебель над округлыми плечиками.",
+				"细颈托起一枝花，衬着圆润的瓶肩。"
+			],
+			"notes": [
+				"The line turns sharply below the neck. A darker band of glaze collects here and gives a slender green bottle a second horizon.",
+				"Под горлышком линия круто поворачивает. В углублении скапливается тёмная полоска глазури, подчёркивая переход к плечикам.",
+				"瓶颈下方的转折积了一道深釉，清晰地勾出瓶肩。"
+			],
+			"trial": [
+				"Make three paper silhouettes with the same base. Change only the length of the neck and compare the outlines.",
+				"Вырежьте три силуэта с одинаковым основанием. Меняйте только длину горлышка и сравните пропорции.",
+				"剪出三个底部相同的纸样，只改变颈部长度，比较外形。"
+			],
+			"art": "<ellipse cx=\"160\" cy=\"178\" rx=\"100\" ry=\"7\" fill=\"#562616\" opacity=\".14\"/><path d=\"M133 27h54l-3 40c0 12 42 21 42 58q0 33-27 53h-78q-27-20-27-53c0-37 42-46 42-58Z\" fill=\"#5b795c\"/><ellipse cx=\"160\" cy=\"27\" rx=\"27\" ry=\"3.8\" fill=\"#fcedd0\" stroke=\"#5b795c\" stroke-width=\"4\"/><path d=\"M135.7 47q24.3 6.8 48.6 0\" fill=\"none\" stroke=\"#f8e6bf\" stroke-width=\"3\"/>"
+		},
+		{
+			"slug": "plate",
+			"title": [
+				"Side plate",
+				"Малая тарелка",
+				"小碟"
+			],
+			"tag": [
+				"Ink · Ø 16 cm",
+				"Чернила · Ø 16 см",
+				"墨蓝釉 · 直径 16 厘米"
+			],
+			"lead": [
+				"A flat centre rises gently into a broad band of blue.",
+				"Плоская середина переходит в широкий синий ободок.",
+				"平底缓缓过渡到宽阔的蓝色边缘。"
+			],
+			"notes": [
+				"When plates stack, the foot of the upper plate rests inside the circle below. A generous flat area allows a little movement between pieces.",
+				"В стопке ножка верхней тарелки опирается на плоскую часть нижней. Запас ширины позволяет слегка смещать тарелки.",
+				"叠放时，上层碟子的圈足落在下层的平面上。宽阔的平底留出少许活动空间。"
+			],
+			"trial": [
+				"Draw two profiles on tracing paper and slide one over the other to check how they meet.",
+				"Нарисуйте два профиля на кальке и наложите их друг на друга, чтобы проверить точки опоры.",
+				"在描图纸上画两个侧面，叠起来看看接触点在哪里。"
+			],
+			"art": "<ellipse cx=\"160\" cy=\"178\" rx=\"100\" ry=\"7\" fill=\"#562616\" opacity=\".14\"/><path d=\"M38 115h244q-14 28-86 29v8h-72v-8q-72-1-86-29Z\" fill=\"#395f74\"/><ellipse cx=\"160\" cy=\"115\" rx=\"122\" ry=\"17.1\" fill=\"#fcedd0\" stroke=\"#395f74\" stroke-width=\"4\"/><path d=\"M50.2 135q109.8 30.5 219.6 0\" fill=\"none\" stroke=\"#f8e6bf\" stroke-width=\"3\"/>"
+		}
+	],
+	"journal": [
+		"Studio notes",
+		"Заметки мастерской",
+		"工作室笔记"
+	],
+	"articles": [
+		{
+			"slug": "shrinkage",
+			"title": [
+				"Keeping a shrinkage record",
+				"Как записывать усадку",
+				"记录收缩率"
+			],
+			"lead": [
+				"One marked line follows the clay from wet to fired.",
+				"Одна мерная линия проходит с глиной путь от сырой массы до обжига.",
+				"用一条刻线记录泥料从湿坯到烧成的变化。"
+			],
+			"steps": [
+				[
+					[
+						"Make a mark",
+						"Сделайте отметку",
+						"标记"
+					],
+					[
+						"Use two fine ticks 100 mm apart on a flat sample of the same clay body.",
+						"На плоском образце из той же массы поставьте две риски на расстоянии 100 мм.",
+						"在同种泥料的平整试片上，间隔 100 毫米刻两道短线。"
+					]
+				],
+				[
+					[
+						"Read the line",
+						"Измерьте линию",
+						"测量"
+					],
+					[
+						"Record the distance after drying and again after firing. Measure between the same edges of the marks.",
+						"Измерьте расстояние после сушки и после обжига. Всегда берите один и тот же край рисок.",
+						"干燥后和烧成后各测一次，每次从刻线的同一侧量起。"
+					]
+				],
+				[
+					[
+						"Compare batches",
+						"Сравните замесы",
+						"比较批次"
+					],
+					[
+						"A final reading of 88 mm gives 12 percent total shrinkage. File the result with the clay batch and firing record.",
+						"Итоговые 88 мм означают общую усадку 12 процентов. Запишите результат вместе с номером партии и данными обжига.",
+						"若最后量得 88 毫米，总收缩率为 12%。把数据和泥料批次、烧成记录一起存档。"
+					]
+				]
+			]
+		},
+		{
+			"slug": "palette",
+			"title": [
+				"A glaze sample library",
+				"Палитра глазурей",
+				"釉色样片库"
+			],
+			"lead": [
+				"Keep a small record of the colours that came out of each firing.",
+				"Как сохранять образцы цвета после каждого обжига.",
+				"为每次出窑的颜色留一份记录。"
+			],
+			"steps": [
+				[
+					[
+						"Shape",
+						"Форма",
+						"形状"
+					],
+					[
+						"Use the same tile shape for every colour. Include a ridge, a hollow and a smooth face.",
+						"Возьмите одну форму плитки для всех цветов. Добавьте выступ, углубление и гладкую плоскость.",
+						"所有颜色用统一的试片形状，保留凸起、凹槽和平面。"
+					]
+				],
+				[
+					[
+						"Light",
+						"Свет",
+						"光线"
+					],
+					[
+						"Stand the tiles upright near a window. Photograph the whole group with one neutral card beside it.",
+						"Поставьте плитки вертикально у окна и снимите всю группу рядом с нейтральной серой картой.",
+						"把试片立在窗边，放上一张中性灰卡，整组拍摄。"
+					]
+				],
+				[
+					[
+						"Index",
+						"Каталог",
+						"索引"
+					],
+					[
+						"Give each tile a number. Match that number to the clay body, glaze name and photograph.",
+						"Пронумеруйте плитки. Под тем же номером храните название массы, глазури и фотографию.",
+						"每块试片编一个号，关联泥料、釉色名称和照片。"
+					]
+				]
+			]
+		}
+	],
+	"tool": {
+		"title": [
+			"Wet diameter",
+			"Диаметр сырой формы",
+			"湿坯直径"
+		],
+		"lead": [
+			"Divide the intended fired diameter by the fraction left after shrinkage. Use the total shrinkage from a test of your clay.",
+			"Делим желаемый диаметр после обжига на долю размера, оставшуюся после усадки. Возьмите полную усадку из пробы своей массы.",
+			"把目标成品直径除以收缩后保留的比例。请使用自己泥料试片的总收缩率。"
+		],
+		"inputs": [
+			[
+				[
+					"Fired diameter, mm",
+					"Диаметр после обжига, мм",
+					"成品直径，毫米"
+				],
+				176.0
+			],
+			[
+				[
+					"Total shrinkage, %",
+					"Полная усадка, %",
+					"总收缩率，%"
+				],
+				12.0
+			]
+		],
+		"result": [
+			"Wet diameter, mm",
+			"Диаметр заготовки, мм",
+			"湿坯直径，毫米"
+		],
+		"example": [
+			"A 176 mm plate at 12% shrinkage starts at 176 ÷ 0.88 = 200 mm.",
+			"Для тарелки 176 мм с усадкой 12% начните с 176 ÷ 0,88 = 200 мм.",
+			"成品直径 176 毫米，收缩率 12%，则湿坯需要 176 ÷ 0.88 = 200 毫米。"
+		]
+	}
+}

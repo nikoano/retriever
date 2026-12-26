@@ -12,11 +12,11 @@
 
 对于符合 `vX.Y.Z` 格式的标签，[发布工作流](.github/workflows/build.yml)通过 [Cosign 和 GitHub OIDC](https://docs.sigstore.dev/quickstart/quickstart-ci/) 为两个平台的二进制文件、`install.sh` 和 `SHA256SUMS` 签名。GitHub Releases 会为每个签名文件提供单独的 `.sigstore.json` 签名包。对于 GHCR 上的容器镜像，工作流会为涵盖 amd64 和 arm64 的镜像索引摘要签名。
 
-以下示例需要 [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/)，适用于 0.3.0 发布后的 Linux amd64 环境。请把 `tag` 设为要验证的准确版本标签。使用 arm64 时，请改为 `asset=retriever-linux-arm64`。请在空目录中运行这些命令。
+以下示例需要 [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/)，适用于 0.8.0 发布后的 Linux amd64 环境。请把 `tag` 设为要验证的准确版本标签。使用 arm64 时，请改为 `asset=retriever-linux-arm64`。请在空目录中运行这些命令。
 
 ```sh
 set -eu
-tag=v0.3.0
+tag=v0.8.0
 asset=retriever-linux-amd64
 url="https://github.com/nikoano/retriever/releases/download/$tag"
 identity="https://github.com/nikoano/retriever/.github/workflows/build.yml@refs/tags/$tag"

@@ -4,6 +4,8 @@
 
 Retriever 默认不暴露指标。配置 `metrics` 后，Retriever 会单独监听一个 HTTP 端口，在 `/metrics` 路径上接受 GET 和 HEAD 请求。成功响应包含 `Cache-Control: private, no-store`。在 [YAML 示例](../../examples/configs/metrics.yaml)中，镜像服务和指标端点均只允许本机访问。也可使用[环境变量文件](../../examples/configs/metrics.env)配置。
 
+启用 [Telegram 机器人](telegram.md) 后，即使没有 `metrics` 配置，Retriever 也会在内存中统计各项计数。机器人本身不会开启 Prometheus 端口。进程重启或通过机器人切换服务配置后，计数器归零。
+
 ```yaml
 mirror:
   listen: 127.0.0.1:8080
@@ -56,7 +58,11 @@ scrape_configs:
 
 ## 指标说明
 
-以 `_total` 结尾的计数器从进程启动时开始累加。其他指标反映当前状态。`service` 标签的取值包括 `socks`、`http`、`mirror`、`tunnel` 和 `ssh`。采集指标的请求不计入客户端连接数。只有启用磁盘缓存后才会提供 `cache_*` 指标。
+以 `_total` 结尾的计数器从服务启动时开始累加。其他指标反映当前状态。`service` 标签的取值包括 `socks`、`http`、`mirror`、`tunnel`、`ssh`、`sni` 和 `vless`。采集指标的请求不计入客户端连接数。只有启用磁盘缓存后才会提供 `cache_*` 指标。
+
+从 0.8.0 起，[VLESS 出口指标](vless.md)中原先的 `transport="vless"` 由 `vless-tls`、`vless-tls-vision`、`vless-reality` 或 `vless-reality-vision` 取代。Telegram 也会显示相同的名称。可用 `transport=~"vless-.*"` 匹配全部四种模式。入站连接仍使用 `service="vless"`。
+
+[SmartDNS](smart-dns.md) 的 DNS 计数器汇总 UDP、TCP、DoT 和 DoH 查询。Retriever 与目标网站建立连接后才会将其计入 `service="sni"`。一次 DNS 应答可能对应多个连接，也可能没有后续连接。
 
 | 名称 | 含义 |
 |---|---|
@@ -66,13 +72,16 @@ scrape_configs:
 | `retriever_received_bytes_total` | 从客户端读取的字节数。 |
 | `retriever_sent_bytes_total` | 发送给客户端的字节数。 |
 | `retriever_http_responses_total` | HTTP 代理和镜像服务的响应数，按状态码类别统计。`code` 的取值从 `1xx` 到 `5xx`。 |
+| `retriever_dns_queries_total` | 已处理的 SmartDNS 查询数。 |
+| `retriever_dns_proxied_total` | 根据代理规则在本地生成的 DNS 应答数，包括未配置对应地址族时的空应答以及 HTTPS/SVCB 查询的空应答。 |
+| `retriever_dns_failures_total` | 返回 `SERVFAIL` 的 SmartDNS 应答数。 |
 | `retriever_udp_associations` | 当前已建立的 SOCKS5 UDP 关联数。 |
 | `retriever_upstream_udp_associations_total` | 通过 `direct` 或 `socks5` 出口尝试建立 UDP 关联的次数。`result` 的取值为 `success` 或 `error`。 |
 | `retriever_udp_datagrams_total` | 按方向统计的 UDP 转发数据报数量。`direction` 的取值为 `to_target` 或 `to_client`。 |
 | `retriever_udp_bytes_total` | 按相同方向统计的 UDP 有效载荷字节数，不含 SOCKS5 报头。 |
 | `retriever_upstream_dials_total` | 按出口和传输方式统计的目标连接尝试次数。`result` 的取值为 `success` 或 `error`。 |
-| `retriever_upstream_last_dial_success` | 通过该出口连接目标的最近一次结果。成功为 1，失败为 0，首次尝试前为 `NaN`。 |
-| `retriever_upstream_backoff` | 若与上游代理建立 TCP 连接失败，Retriever 会暂时跳过该出口。此期间为 1，其余时间为 0。 |
+| `retriever_upstream_last_dial_success` | 通过该出口连接目标的最近一次结果。成功为 1，失败为 0，首次尝试前为 `NaN`。不含 Telegram 请求、列表刷新及 GeoIP 下载。 |
+| `retriever_upstream_backoff` | 与代理本身（SOCKS5、HTTP、HTTPS 或 VLESS）建立 TCP 连接失败后，Retriever 会跳过该出口 5 秒，此期间为 1，其余时间为 0。最后一个出口始终不会被跳过。 |
 | `retriever_ssh_connections` | SSH 连接池中已建立的连接数。 |
 | `retriever_ssh_handshakes` | 正在建立的 SSH 连接数。 |
 | `retriever_ssh_channels` | 活动的 SSH 通道数。 |

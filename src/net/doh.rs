@@ -1,0 +1,653 @@
+use super::{Exit, exchange, public, tls};
+use anyhow::{Context, Result, ensure};
+use axum::body::{Body, to_bytes};
+use hickory_proto::{
+	op::{Message, MessageType, OpCode, Query, ResponseCode},
+	rr::{DNSClass, Name, RData, RecordType},
+};
+use hyper::{Request, header};
+use serde::Deserialize;
+use std::{
+	collections::HashMap,
+	net::IpAddr,
+	sync::{Arc, Mutex},
+	time::{Duration, Instant},
+};
+use tokio::{sync::OnceCell, time::timeout};
+use url::{Position, Url};
+
+const MIME: &str = "application/dns-message";
+const BUILTIN: [&str; 4] = ["1.1.1.1", "8.8.8.8", "1.0.0.1", "8.8.4.4"];
+const ATTEMPT: Duration = Duration::from_secs(4);
+const BACKOFF: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Mode {
+	#[default]
+	Auto,
+	Doh,
+	System,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Dns {
+	pub(super) mode: Mode,
+	servers: Option<Vec<String>>,
+	additional: Vec<String>,
+	exclude: Vec<String>,
+}
+
+impl Dns {
+	pub fn validate(&self) -> Result<()> {
+		self.endpoints().map(|_| ())
+	}
+	pub fn system(&self) -> bool {
+		self.mode == Mode::System
+	}
+
+	pub(super) fn endpoints(&self) -> Result<Arc<[Endpoint]>> {
+		ensure!(
+			self.servers.as_ref().is_none_or(|s| !s.is_empty()),
+			"dns.servers cannot be empty"
+		);
+		let mut excluded_ips = Vec::new();
+		let mut excluded_urls = Vec::new();
+		for value in &self.exclude {
+			if let Ok(ip) = value.parse::<IpAddr>() {
+				excluded_ips.push(ip.to_canonical());
+			} else {
+				excluded_urls.push(Endpoint::new(value)?.url);
+			}
+		}
+		let mut inputs: Vec<_> = self.additional.iter().map(String::as_str).collect();
+		match &self.servers {
+			Some(list) => inputs.extend(list.iter().map(String::as_str)),
+			None => inputs.extend(BUILTIN),
+		}
+		let mut servers = Vec::new();
+		for input in inputs {
+			let server = Endpoint::new(input)?;
+			if !excluded_ips.contains(&server.ip.to_canonical())
+				&& !excluded_urls.contains(&server.url)
+				&& !servers.contains(&server)
+			{
+				servers.push(server);
+			}
+		}
+		ensure!(
+			self.system() || !servers.is_empty(),
+			"all DNS servers excluded"
+		);
+		Ok(servers.into())
+	}
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Endpoint {
+	url: Url,
+	ip: IpAddr,
+}
+
+impl Endpoint {
+	fn new(endpoint: &str) -> Result<Self> {
+		let mut url = if let Ok(ip) = endpoint.parse::<IpAddr>() {
+			Url::parse(&format!(
+				"https://{}/dns-query",
+				std::net::SocketAddr::new(ip, 443)
+			))?
+		} else {
+			Url::parse(endpoint).context("invalid DoH URL")?
+		};
+		let ip = url
+			.host_str()
+			.and_then(|s| s.trim_matches(['[', ']']).parse().ok())
+			.context("DNS server requires a public IP address")?;
+		ensure!(
+			url.scheme() == "https"
+				&& public(ip)
+				&& url.port() != Some(0)
+				&& url.username().is_empty()
+				&& url.password().is_none()
+				&& url.fragment().is_none()
+				&& url.query().is_none(),
+			"DoH requires HTTPS, a public IP and no credentials, query or fragment"
+		);
+		let ip = ip.to_canonical();
+		url.set_ip_host(ip)
+			.map_err(|_| anyhow::anyhow!("invalid DoH IP"))?;
+		Ok(Self { url, ip })
+	}
+
+	async fn query(&self, exit: &Exit, message: &Message) -> Result<Message> {
+		let req = Request::post(self.url.path())
+			.header(
+				header::HOST,
+				&self.url[Position::BeforeHost..Position::AfterPort],
+			)
+			.header(header::ACCEPT, MIME)
+			.header(header::CONTENT_TYPE, MIME)
+			.body(Body::from(message.to_vec()?))?;
+		let host = self.ip.to_string();
+		let io = exit.dial(&host, self.url.port().unwrap_or(443)).await?;
+		let response = exchange(tls(io, &host).await?, req).await?;
+		ensure!(
+			response.status() == 200
+				&& response
+					.headers()
+					.get(header::CONTENT_TYPE)
+					.and_then(|h| h.to_str().ok())
+					.and_then(|v| v.split(';').next())
+					.is_some_and(|s| s.trim().eq_ignore_ascii_case(MIME)),
+			"invalid DoH response (HTTP {})",
+			response.status()
+		);
+		let age = response
+			.headers()
+			.get(header::AGE)
+			.map_or(Some(0u32), |v| v.to_str().ok()?.parse().ok())
+			.unwrap_or(u32::MAX);
+		let body = to_bytes(Body::new(response.into_body()), 65535).await?;
+		let mut reply = Message::from_vec(&body)?;
+		check_reply(&message.queries[0], &reply)?;
+		// Время, проведённое в HTTP-кеше резолвера, входит в TTL DNS.
+		if age > 0 {
+			for record in reply
+				.answers
+				.iter_mut()
+				.chain(&mut reply.authorities)
+				.chain(&mut reply.additionals)
+			{
+				record.ttl = record.ttl.saturating_sub(age);
+			}
+		}
+		Ok(reply)
+	}
+}
+
+// Порядок задаётся конфигурацией. Отказавшие серверы пробуем заново только при следующем
+// реальном запросе после паузы. У каждого выхода свой кеш и своя история сбоев.
+pub(super) struct Resolver {
+	last: Mutex<Option<usize>>,
+	replies: Mutex<HashMap<Vec<u8>, CachedReply>>,
+	servers: Arc<[Endpoint]>,
+	blocked: Mutex<Vec<Option<Instant>>>,
+	cache: Mutex<HashMap<String, Arc<OnceCell<Answer>>>>,
+}
+
+struct Answer {
+	ips: Vec<IpAddr>,
+	until: Instant,
+}
+
+struct CachedReply {
+	at: Instant,
+	ttl: Duration,
+	reply: Message,
+}
+
+impl CachedReply {
+	fn new(reply: Message, at: Instant) -> Option<Self> {
+		if reply.response_code != ResponseCode::NoError
+			|| reply.answers.is_empty()
+			|| reply.signature.is_some()
+		{
+			return None;
+		}
+		let ttl = reply
+			.answers
+			.iter()
+			.chain(&reply.authorities)
+			.chain(&reply.additionals)
+			.map(|r| r.ttl)
+			.min()?
+			.min(300);
+		(ttl > 0).then(|| Self {
+			at,
+			ttl: Duration::from_secs(ttl.into()),
+			reply,
+		})
+	}
+
+	fn read(&self, now: Instant) -> Option<Message> {
+		let age = now.saturating_duration_since(self.at);
+		if age >= self.ttl {
+			return None;
+		}
+		let mut reply = self.reply.clone();
+		for record in reply
+			.answers
+			.iter_mut()
+			.chain(&mut reply.authorities)
+			.chain(&mut reply.additionals)
+		{
+			record.ttl = record.ttl.saturating_sub(age.as_secs() as u32);
+		}
+		Some(reply)
+	}
+}
+
+impl Resolver {
+	pub(super) fn clear(&self) {
+		self.cache.lock().unwrap().clear();
+		self.replies.lock().unwrap().clear();
+	}
+	pub(super) fn status(&self) -> String {
+		let last = self
+			.last
+			.lock()
+			.unwrap()
+			.map(|i| self.servers[i].ip.to_string())
+			.unwrap_or_else(|| "—".into());
+		let blocked = self
+			.blocked
+			.lock()
+			.unwrap()
+			.iter()
+			.filter(|v| v.is_some_and(|t| t > Instant::now()))
+			.count();
+		format!("DoH: {last}, пауза {blocked}/{}", self.servers.len())
+	}
+
+	pub(super) fn new(servers: Arc<[Endpoint]>) -> Self {
+		Self {
+			last: Mutex::default(),
+			blocked: Mutex::new(vec![None; servers.len()]),
+			replies: Mutex::default(),
+			servers,
+			cache: Mutex::default(),
+		}
+	}
+
+	async fn attempt<'a, T, F>(&'a self, send: impl Fn(&'a Endpoint) -> F) -> Result<T>
+	where
+		F: Future<Output = Result<T>>,
+	{
+		let mut last = None;
+		for (i, endpoint) in self.servers.iter().enumerate() {
+			if self.blocked.lock().unwrap()[i].is_some_and(|until| until > Instant::now()) {
+				continue;
+			}
+			let result = timeout(ATTEMPT, send(endpoint))
+				.await
+				.context("DoH timeout")
+				.and_then(|r| r);
+			match result {
+				Ok(answer) => {
+					self.blocked.lock().unwrap()[i] = None;
+					*self.last.lock().unwrap() = Some(i);
+					return Ok(answer);
+				}
+				Err(err) => {
+					tracing::debug!(index = i, "DNS server unreachable");
+					self.blocked.lock().unwrap()[i] = Some(Instant::now() + BACKOFF);
+					last = Some(err);
+				}
+			}
+		}
+		Err(last.unwrap_or_else(|| anyhow::anyhow!("all DNS servers in cooldown")))
+	}
+
+	pub(super) async fn forward(&self, exit: &Exit, message: &Message) -> Result<Vec<u8>> {
+		// В ключе вся нормализованная часть запроса, включая тип и флаги DNSSEC. ID к этому моменту нулевой.
+		let key = message.to_vec()?;
+		let cached = self
+			.replies
+			.lock()
+			.unwrap()
+			.get(&key)
+			.and_then(|item| item.read(Instant::now()));
+		if let Some(reply) = cached {
+			return Ok(reply.to_vec()?);
+		}
+		let reply = self
+			.attempt(|endpoint| endpoint.query(exit, message))
+			.await?;
+		let data = reply.to_vec()?;
+		let now = Instant::now();
+		if data.len() <= 4096
+			&& let Some(entry) = CachedReply::new(reply, now)
+		{
+			let mut replies = self.replies.lock().unwrap();
+			if replies.len() >= 128 {
+				replies.retain(|_, r| now.saturating_duration_since(r.at) < r.ttl);
+			}
+			if replies.len() < 128 || replies.contains_key(&key) {
+				replies.insert(key, entry);
+			}
+		}
+		Ok(data)
+	}
+
+	pub(super) async fn lookup(&self, exit: &Exit, host: &str) -> Result<Vec<IpAddr>> {
+		let cell = {
+			let mut cache = self.cache.lock().unwrap();
+			let now = Instant::now();
+			cache.retain(|_, v| v.get().is_none_or(|a| a.until > now));
+			if cache.len() >= 128 && !cache.contains_key(host) {
+				cache.clear();
+			}
+			cache.entry(host.to_owned()).or_default().clone()
+		};
+		let answer = cell
+			.get_or_try_init(|| async {
+				let mut name = Name::from_ascii(host)?;
+				name.set_fqdn(true);
+				let message = |kind| {
+					let mut message = Message::new(0, MessageType::Query, OpCode::Query);
+					message.metadata.recursion_desired = true;
+					message.add_query(Query::query(name.clone(), kind));
+					message
+				};
+				let a = message(RecordType::A);
+				let aaaa = message(RecordType::AAAA);
+				let (v4, v6) = self
+					.attempt(|server| async {
+						let (first, second) =
+							tokio::join!(server.query(exit, &a), server.query(exit, &aaaa));
+						if first.is_err() && second.is_err() {
+							anyhow::bail!("both DNS queries failed");
+						}
+						Ok((first, second))
+					})
+					.await?;
+				let (ips, ttl) = address_pair(&a.queries[0], v4, &aaaa.queries[0], v6)?;
+				ensure!(!ips.is_empty(), "DoH returned no addresses");
+				Ok::<_, anyhow::Error>(Answer {
+					ips,
+					until: Instant::now() + Duration::from_secs(ttl.min(300).into()),
+				})
+			})
+			.await?;
+		Ok(answer.ips.clone())
+	}
+}
+
+pub(super) fn parse_query(msg: &[u8]) -> Result<Message> {
+	let mut message = Message::from_vec(msg)?;
+	ensure!(
+		message.metadata.message_type == MessageType::Query
+			&& message.metadata.op_code == OpCode::Query
+			&& message.queries.len() == 1
+			&& message.queries[0].query_class == DNSClass::IN
+			&& message.signature.is_none(),
+		"invalid DNS request"
+	);
+	message.metadata.id = 0;
+	Ok(message)
+}
+
+fn check_reply(question: &Query, response: &Message) -> Result<()> {
+	let meta = &response.metadata;
+	ensure!(
+		meta.id == 0
+			&& meta.message_type == MessageType::Response
+			&& meta.op_code == OpCode::Query
+			&& !meta.truncation
+			&& response.queries.as_slice() == std::slice::from_ref(question),
+		"unexpected DNS response"
+	);
+	Ok(())
+}
+
+// Сбой одной семьи не должен скрыть доступный адрес другой. Неполные результаты
+// перепроверяются через несколько секунд. Пустой и отрицательный ответ различаем с ошибкой.
+pub(crate) fn address_pair(
+	a: &Query,
+	v4: Result<Message>,
+	aaaa: &Query,
+	v6: Result<Message>,
+) -> Result<(Vec<IpAddr>, u32)> {
+	let extract = |q: &Query, r: Result<Message>| -> Result<(Vec<IpAddr>, u32)> {
+		let mut msg = r?;
+		msg.metadata.id = 0;
+		check_reply(q, &msg)?;
+		if msg.response_code == ResponseCode::NXDomain {
+			return Ok((Vec::new(), 5));
+		}
+		addresses(q, msg)
+	};
+	match (extract(a, v4), extract(aaaa, v6)) {
+		(Ok((mut first, t1)), Ok((second, t2))) => {
+			first.extend(second);
+			Ok((first, t1.min(t2)))
+		}
+		(Ok((ips, t)), Err(_)) | (Err(_), Ok((ips, t))) if !ips.is_empty() => Ok((ips, t.min(5))),
+		(Err(e), _) | (_, Err(e)) => Err(e),
+	}
+}
+
+fn addresses(question: &Query, response: Message) -> Result<(Vec<IpAddr>, u32)> {
+	check_reply(question, &response)?;
+	ensure!(
+		response.metadata.response_code == ResponseCode::NoError,
+		"DNS {}",
+		response.metadata.response_code
+	);
+	let mut name = &question.name;
+	let mut ttl = u32::MAX;
+	for _ in 0..16 {
+		let mut alias = None;
+		let mut ips = Vec::new();
+		for row in &response.answers {
+			if row.dns_class != DNSClass::IN || &row.name != name {
+				continue;
+			}
+			ttl = ttl.min(row.ttl);
+			if let RData::CNAME(target) = &row.data {
+				ensure!(alias.replace(&target.0).is_none(), "multiple DNS aliases");
+			} else if let Some(ip) = row.data.ip_addr() {
+				ensure!(
+					row.data.record_type() == question.query_type,
+					"unexpected address family"
+				);
+				ips.push(ip);
+			}
+		}
+		let Some(next) = alias else {
+			return Ok((ips, ttl));
+		};
+		ensure!(ips.is_empty(), "conflicting DNS records");
+		name = next;
+	}
+	anyhow::bail!("too many DNS aliases")
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use hickory_proto::rr::{
+		Record,
+		rdata::{A, CNAME},
+	};
+
+	#[test]
+	fn usable_records_survive_a_partial_response() -> Result<()> {
+		let name = Name::from_ascii("dual.example.")?;
+		let a = Query::query(name.clone(), RecordType::A);
+		let aaaa = Query::query(name.clone(), RecordType::AAAA);
+		let mut reply = Message::response(0, OpCode::Query);
+		reply.add_query(a.clone());
+		reply.add_answer(Record::from_rdata(
+			name.clone(),
+			60,
+			RData::A(A::new(1, 1, 1, 1)),
+		));
+		for code in [ResponseCode::ServFail, ResponseCode::NXDomain] {
+			let mut failure = Message::error_msg(0, OpCode::Query, code);
+			failure.add_query(aaaa.clone());
+			let (ips, ttl) = address_pair(&a, Ok(reply.clone()), &aaaa, Ok(failure))?;
+			assert_eq!(ips, vec!["1.1.1.1".parse::<IpAddr>()?]);
+			assert_eq!(ttl, 5);
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn smart_response_honors_dns_ttl() -> Result<()> {
+		let now = Instant::now();
+		let mut reply = Message::response(0, OpCode::Query);
+		assert!(CachedReply::new(reply.clone(), now).is_none());
+		reply.add_answer(Record::from_rdata(
+			Name::from_ascii("foo.example.")?,
+			45,
+			RData::A(A::new(1, 1, 1, 1)),
+		));
+		let cached = CachedReply::new(reply.clone(), now).unwrap();
+		assert_eq!(
+			cached.read(now + Duration::from_secs(8)).unwrap().answers[0].ttl,
+			37
+		);
+		assert!(cached.read(now + Duration::from_secs(45)).is_none());
+		reply.answers[0].ttl = 0;
+		assert!(CachedReply::new(reply.clone(), now).is_none());
+		reply.answers[0].ttl = 3600;
+		assert!(
+			CachedReply::new(reply.clone(), now)
+				.unwrap()
+				.read(now + Duration::from_secs(300))
+				.is_none()
+		);
+		reply.metadata.response_code = ResponseCode::ServFail;
+		assert!(CachedReply::new(reply, now).is_none());
+		Ok(())
+	}
+
+	#[test]
+	fn public_tls_endpoint_only() {
+		for bad in [
+			"http://1.1.1.1/dns-query",
+			"https://127.0.0.1/dns-query",
+			"https://[::ffff:10.0.0.2]/dns-query",
+			"https://resolver.example/dns-query",
+			"https://reader:pass@1.1.1.1/dns-query",
+			"https://1.1.1.1/dns-query?name=a",
+			"https://1.1.1.1/dns-query#foo",
+			"https://1.1.1.1:0/dns-query",
+		] {
+			assert!(Endpoint::new(bad).is_err(), "{bad}");
+		}
+		assert!(Endpoint::new("https://1.1.1.1/dns-query").is_ok());
+		assert!(Endpoint::new("https://[2606:4700:4700::1111]/dns-query").is_ok());
+	}
+
+	#[test]
+	fn validate_question_aliases_addresses_and_ttl() -> Result<()> {
+		let name = Name::from_ascii("test.invalid.")?;
+		let target = Name::from_ascii("cdn.invalid.")?;
+		let q = Query::query(name.clone(), RecordType::A);
+		let mut m = Message::response(0, OpCode::Query);
+		m.add_query(q.clone());
+		m.add_answer(Record::from_rdata(
+			name.clone(),
+			42,
+			RData::CNAME(CNAME(target.clone())),
+		));
+		m.add_answer(Record::from_rdata(
+			target.clone(),
+			90,
+			RData::A(A::new(1, 1, 1, 1)),
+		));
+		m.add_answer(Record::from_rdata(
+			Name::from_ascii("other.invalid.")?,
+			1,
+			RData::A(A::new(8, 8, 8, 8)),
+		));
+		assert_eq!(
+			addresses(&q, Message::from_vec(&m.to_vec()?)?)?,
+			(vec!["1.1.1.1".parse::<IpAddr>()?], 42)
+		);
+		let mut bad = m.clone();
+		bad.metadata.truncation = true;
+		assert!(addresses(&q, bad).is_err());
+		assert!(addresses(&Query::query(name.clone(), RecordType::AAAA), m.clone()).is_err());
+		m.add_answer(Record::from_rdata(target, 100, RData::CNAME(CNAME(name))));
+		assert!(addresses(&q, m).is_err());
+		Ok(())
+	}
+
+	#[test]
+	fn selection_exclusion_and_order() -> Result<()> {
+		let list = |yaml: &str| -> Result<Vec<String>> {
+			let config: Dns = noyalib::from_str(yaml)?;
+			Ok(config
+				.endpoints()?
+				.iter()
+				.map(|ep| ep.url.to_string())
+				.collect())
+		};
+		assert_eq!(
+			list("{}")?,
+			BUILTIN.map(|ip| format!("https://{ip}/dns-query"))
+		);
+		assert_eq!(
+			list(
+				"additional: [9.9.9.9, 8.8.8.8, 'https://[::ffff:1.1.1.1]/custom']\nexclude: [1.1.1.1, 'https://1.0.0.1/dns-query']"
+			)?,
+			[
+				"https://9.9.9.9/dns-query",
+				"https://8.8.8.8/dns-query",
+				"https://8.8.4.4/dns-query"
+			]
+		);
+		assert_eq!(
+			list(
+				"servers: ['https://[::ffff:1.1.1.1]/custom', 'https://1.1.1.1:443/dns-query', 9.9.9.9]\nexclude: ['https://1.1.1.1/custom']"
+			)?,
+			["https://1.1.1.1/dns-query", "https://9.9.9.9/dns-query"]
+		);
+		for invalid in [
+			"servers: []",
+			"servers: [8.8.8.8]\nexclude: ['::ffff:8.8.8.8']",
+			"additional: [bogus]",
+			"exclude: [none]",
+			"mode: unknown",
+			"unmatched: true",
+		] {
+			assert!(list(invalid).is_err(), "{invalid}");
+		}
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn provider_failure_is_local_and_recovery_needs_no_background_task() -> Result<()> {
+		let config: Dns = noyalib::from_str("servers: [1.1.1.1, 8.8.8.8]")?;
+		let first = Resolver::new(config.endpoints()?);
+		let second = Resolver::new(config.endpoints()?);
+		let preferred: IpAddr = "1.1.1.1".parse()?;
+		let fallback: IpAddr = "8.8.8.8".parse()?;
+		let response = first
+			.attempt(|provider| async move {
+				ensure!(provider.ip != preferred, "fixture transport failure");
+				Ok(provider.ip)
+			})
+			.await?;
+		assert_eq!(response, fallback);
+		let succeed = |provider: &Endpoint| std::future::ready(Ok(provider.ip));
+		assert_eq!(first.attempt(succeed).await?, fallback);
+		assert_eq!(second.attempt(succeed).await?, preferred);
+		first.blocked.lock().unwrap()[0] = Some(Instant::now());
+		assert_eq!(first.attempt(succeed).await?, preferred);
+		assert!(first.blocked.lock().unwrap().iter().all(Option::is_none));
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn nxdomain_is_a_valid_resolver_response() -> Result<()> {
+		let resolver = Resolver::new(Dns::default().endpoints()?);
+		let q = Query::query(Name::from_ascii("absent.invalid.")?, RecordType::A);
+		let mut m = Message::error_msg(0, OpCode::Query, ResponseCode::NXDomain);
+		m.add_query(q.clone());
+		let answer = resolver
+			.attempt(|ep| {
+				assert_eq!(ep.ip.to_string(), "1.1.1.1");
+				std::future::ready(check_reply(&q, &m).map(|_| m.clone()))
+			})
+			.await?;
+		assert_eq!(answer.response_code, ResponseCode::NXDomain);
+		assert!(addresses(&q, answer).is_err());
+		assert!(resolver.blocked.lock().unwrap().iter().all(Option::is_none));
+		Ok(())
+	}
+}

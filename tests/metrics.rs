@@ -187,3 +187,49 @@ async fn isolated_scrape_records_traffic_and_cache_hits() -> Result<()> {
 	child.kill().await?;
 	Ok(())
 }
+
+#[tokio::test]
+async fn vless_transport_labels_match_security_and_flow() -> Result<()> {
+	let reserve = TcpListener::bind("127.0.0.1:0").await?;
+	let addr = reserve.local_addr()?;
+	let uuid = "49ccf012-982f-477f-87cd-4735e12364f2";
+	let key = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE";
+	let mut upstreams = Vec::new();
+	let modes = [
+		"vless-tls",
+		"vless-tls-vision",
+		"vless-reality",
+		"vless-reality-vision",
+	];
+	for mode in modes {
+		let mut cfg = format!("- type: vless\n  uuid: {uuid}\n  address: proxy.test:443\n");
+		if mode.ends_with("-vision") {
+			cfg.push_str("  flow: xtls-rprx-vision\n");
+		}
+		if mode.contains("-reality") {
+			cfg.push_str(&format!(
+				"  serverName: site.test\n  reality: {{publicKey: '{key}',shortId: '0123'}}\n"
+			));
+		}
+		upstreams.push(cfg);
+	}
+	drop(reserve);
+	let mut child = cli("run")
+		.args(["--metrics-listen", &addr.to_string()])
+		.env("RETR_UPSTREAMS", upstreams.concat())
+		.spawn()?;
+	let text = timeout(
+		Duration::from_secs(6),
+		request(addr, "GET /metrics", "", "200"),
+	)
+	.await??;
+	for (i, mode) in modes.iter().enumerate() {
+		assert!(text.contains(&format!(
+			"retriever_upstream_backoff{{upstream=\"{}\",transport=\"{mode}\"}} 0",
+			i + 1
+		)));
+	}
+	assert!(!text.contains(key) && !text.contains(uuid) && !text.contains("proxy.test"));
+	child.kill().await?;
+	Ok(())
+}

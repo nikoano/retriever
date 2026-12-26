@@ -2,7 +2,7 @@
 
 [English](../en/deploy.md) · [Русский](../deploy.md) · [简体中文](deploy.md)
 
-`ghcr.io/nikoano/retriever` 容器以 UID 65532 运行。每个环境只需选择**一种**部署方式。每组示例配置的镜像服务相同，分别使用 YAML 文件和环境变量。
+`ghcr.io/nikoano/retriever` 容器以 UID 65532 运行。本指南介绍镜像服务和 [SmartDNS](#smartdns) 的部署方式。每项服务只需选择**一种**配置方式，使用 YAML 文件或环境变量。
 
 [YAML 和环境变量示例](../../examples/configs/README.zh-CN.md)还涵盖代理、SSH 服务器、TCP 隧道和启用缓存的镜像服务。
 
@@ -12,7 +12,7 @@ Docker 和 Podman 命令设置了 `--stop-timeout 35`。Compose 和 Kubernetes �
 
 请在仓库根目录执行命令。如果镜像尚未发布，请先[在本地构建镜像](#构建镜像)，再将命令中的 `ghcr.io/nikoano/retriever:latest` 替换为 `retriever:local`。对于长期运行的部署，建议先[验证签名](../../SECURITY.zh-CN.md#验证发布版本)，再使用镜像摘要锁定版本。
 
-Docker、Podman 和 Compose 的所有示例都使用相同的环境变量。以下 Bash 命令会提示输入镜像服务的专用密码，并设置服务地址。
+Docker、Podman 和 Compose 的镜像服务示例均使用相同的环境变量。以下 Bash 命令会提示输入镜像服务的专用密码，并设置服务地址。
 
 ```bash
 read -rs -p 'Mirror password: ' MIRROR_PASSWORD
@@ -20,7 +20,7 @@ export MIRROR_PASSWORD
 export MIRROR_URL=http://127.0.0.1:8080
 ```
 
-所有示例都只在 `127.0.0.1:8080` 上提供 HTTP 服务。若要支持远程客户端，请在外部反向代理上终止 HTTPS 连接，并将 `MIRROR_URL` 设置为对外提供的 URL，末尾不加斜杠。
+所有镜像服务示例都只在 `127.0.0.1:8080` 上提供 HTTP 服务。若要支持远程客户端，请在外部反向代理上终止 HTTPS 连接，并将 `MIRROR_URL` 设置为对外提供的 URL，末尾不加斜杠。
 
 ### 使用配置文件
 
@@ -114,6 +114,49 @@ docker compose -f examples/compose-env.yaml up -d
 如果集群通过部署在同一集群内的 Retriever 实例拉取镜像，请避免在启动时产生循环依赖。在镜像服务启动前，集群必须能获取启动节点、网络、Retriever 本身及其依赖项所需的镜像。
 
 客户端配置请参阅[容器镜像仓库](containers.md)和[包管理器](sources.md)指南。
+
+## SmartDNS
+
+[SmartDNS](smart-dns.md) 示例部署单个实例并启用 `openai` 和 `youtube` 预设列表。外部 TCP 443 映射到容器的 8443 端口，用于 DoH、SNI 和 ACME 验证。外部 TCP 853 映射到 8853 端口，用于 DoT。默认不开启 53 端口上的明文 DNS。[TLS-ALPN-01](https://letsencrypt.org/docs/challenge-types/) 验证要求将 TLS 连接直接转发到 Retriever，负载均衡器不能终止 TLS。
+
+启动前请替换以下三个示例值。
+
+| Compose 变量 | ConfigMap 示例 | 应填入的值 |
+|---|---|---|
+| `SMART_DNS_DOMAIN` | `dns.example.com` | 解析器的公网域名，A 记录指向服务器或负载均衡器的公网地址 |
+| `SMART_DNS_IP` | `203.0.113.10` | 客户端可通过 TCP 443 访问 SNI 代理的公网 IP |
+| `SMART_DNS_ALLOW` | `198.51.100.0/24` | 允许使用 DNS 和 SNI 的客户端源 IP 或 CIDR 网段 |
+
+DNS 和 SNI 无需密码。两处 `access.allow` 都必须允许客户端地址。Compose 中的同一变量为两个列表指定一个 IP 或网段。要允许多个地址，可直接编辑配置中的数组。负载均衡器应保留客户端 IP，否则访问规则将作用于负载均衡器的 IP。Retriever 的访问规则允许 ACME 验证通过。防火墙也必须允许验证连接到达 TCP 443。
+
+### 使用 Compose 部署 SmartDNS
+
+替换示例值后，在仓库根目录运行[使用 YAML 的清单](../../examples/smart-dns/compose.yaml)。该清单以只读方式挂载 [config.yaml](../../examples/smart-dns/config.yaml)。
+
+```sh
+export SMART_DNS_DOMAIN=dns.example.com
+export SMART_DNS_IP=203.0.113.10
+export SMART_DNS_ALLOW=198.51.100.0/24
+docker compose -f examples/smart-dns/compose.yaml up -d
+```
+
+若选择[仅使用环境变量的清单](../../examples/smart-dns/compose-env.yaml)，请将最后一条命令中的 `compose.yaml` 替换为 `compose-env.yaml`。命名卷 `state` 挂载在 `/home/nonroot`。Docker 会使用镜像中的权限初始化新卷。使用已有卷时，请确保 UID 65532 可写。`docker compose down` 默认保留卷，添加 `-v` 会删除该卷。
+
+### 在 Kubernetes 中部署 SmartDNS
+
+请选择一份清单，可以使用[包含 YAML 的 ConfigMap](../../examples/smart-dns/kubernetes-file.yaml)，也可以使用[包含环境变量的 ConfigMap](../../examples/smart-dns/kubernetes.yaml)。请在所选文件中替换表格中的示例值，包括两处 `198.51.100.0/24`。修改使用 YAML 的清单后，可执行以下命令。
+
+```sh
+kubectl apply -f examples/smart-dns/kubernetes-file.yaml
+```
+
+集群需支持 TCP `LoadBalancer` 服务，并提供默认存储类或在 PVC 中明确指定 `storageClassName`。Service 通过 `externalTrafficPolicy: Local` 保留客户端 IP。如果创建 Service 之后才能获得外部地址，请更新 DNS 和 ConfigMap，重新应用清单并重启 `retriever-smart-dns` Deployment。容量为 1 GiB 的持久卷必须支持 `fsGroup: 65532` 或已为该用户授予写权限。`Recreate` 策略可避免更新期间两个 Pod 同时写入同一个卷。
+
+### 持久化与就绪检查
+
+两种环境中的根文件系统均为只读。工作目录 `/home/nonroot` 位于持久卷上。`./acme` 保存证书和私钥。示例已为[远程列表与 GeoIP](routing.md) 设置了 `./smartdns` 目录，默认关闭相关下载。启用这些功能后，如果首次启动时缓存为空，必须能连接到相应的数据源。
+
+Compose 和 Kubernetes 通过 `retriever health` 检查本地 TCP 监听端口。检查通过时，证书可能仍在签发中。请使用获准的客户端[单独验证证书和 DNS 应答](smart-dns.md#连接手机)。
 
 ## 构建镜像
 

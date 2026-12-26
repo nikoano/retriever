@@ -1,0 +1,8 @@
+dns:
+  mode: doh
+  additional: [https://8.8.4.4/dns-query]
+  exclude: [1.1.1.1, 1.0.0.1]
+socks:
+  listen: 127.0.0.1:1080
+upstreams:
+  - type: direct

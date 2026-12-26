@@ -11,3 +11,4 @@ Cargo.lock text eol=lf
 *.Dockerfile text eol=lf
 *.gif binary
 *.jpg binary
+*.webp binary

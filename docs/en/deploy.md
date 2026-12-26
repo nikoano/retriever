@@ -2,7 +2,7 @@
 
 [English](deploy.md) · [Русский](../deploy.md) · [简体中文](../zh-CN/deploy.md)
 
-The `ghcr.io/nikoano/retriever` container runs as UID 65532. Choose **one** deployment method for each environment. Each pair of examples configures the same mirror, either through a YAML file or through environment variables.
+The `ghcr.io/nikoano/retriever` container runs as UID 65532. This guide covers the mirror and [SmartDNS](#smartdns). Choose **one** deployment method per service, using either a YAML file or environment variables.
 
 The [YAML and environment variable examples](../../examples/configs/README.en.md) also cover proxies, an SSH server, TCP tunnels, and a mirror with caching enabled.
 
@@ -12,7 +12,7 @@ The Docker and Podman commands set `--stop-timeout 35`. The Compose and Kubernet
 
 Run the commands from the repository root. Before the image is published, [build it locally](#building-the-image) and replace `ghcr.io/nikoano/retriever:latest` with `retriever:local` in these commands. For long-term deployments, [verify the signature](../../SECURITY.en.md#verifying-a-release) and pin the image digest.
 
-All Docker, Podman, and Compose examples use the same environment variables. These Bash commands prompt for a dedicated mirror password and set the mirror URL.
+All Docker, Podman, and Compose examples for the mirror use the same environment variables. These Bash commands prompt for a dedicated mirror password and set the mirror URL.
 
 ```bash
 read -rs -p 'Mirror password: ' MIRROR_PASSWORD
@@ -20,7 +20,7 @@ export MIRROR_PASSWORD
 export MIRROR_URL=http://127.0.0.1:8080
 ```
 
-All examples expose HTTP only on `127.0.0.1:8080`. For remote clients, terminate HTTPS at an external reverse proxy and set `MIRROR_URL` to the external URL without a trailing slash.
+All mirror examples expose HTTP only on `127.0.0.1:8080`. For remote clients, terminate HTTPS at an external reverse proxy and set `MIRROR_URL` to the external URL without a trailing slash.
 
 ### Using a configuration file
 
@@ -114,6 +114,49 @@ Route incoming TCP connections to port 443 on the Service, keeping TLS intact al
 If the cluster pulls images through a Retriever instance running in that same cluster, avoid a circular dependency at startup. The images needed to start the nodes, the network, Retriever itself, and its dependencies must be available before the mirror starts.
 
 For client configuration, see the guides to [container registries](containers.md) and [package managers](sources.md).
+
+## SmartDNS
+
+The [SmartDNS](smart-dns.md) examples run one instance with the `openai` and `youtube` profiles. Public TCP port 443 maps to 8443 for DoH, SNI and ACME validation. Public TCP port 853 maps to 8853 for DoT. Plain DNS on port 53 is off. For [TLS-ALPN-01](https://letsencrypt.org/docs/challenge-types/), pass TLS through to Retriever without terminating it on the load balancer.
+
+Replace these three sample values before starting.
+
+| Compose variable | ConfigMap example | Value to use |
+|---|---|---|
+| `SMART_DNS_DOMAIN` | `dns.example.com` | Public resolver hostname with an A record pointing to the server or load balancer |
+| `SMART_DNS_IP` | `203.0.113.10` | Public IP at which clients can reach the SNI proxy on TCP 443 |
+| `SMART_DNS_ALLOW` | `198.51.100.0/24` | Client source IP or CIDR network allowed to use DNS and SNI |
+
+DNS and SNI do not require a password. Both `access.allow` lists must permit the client’s address. The Compose variable sets one IP or network for both lists. To permit several addresses, edit the arrays directly. Make sure the load balancer preserves the client IP. Otherwise, the rules apply to the load balancer’s IP. Retriever allows ACME validation through these access rules. The firewall must also allow it on TCP 443.
+
+### SmartDNS with Compose
+
+After replacing the values, run the [file-based manifest](../../examples/smart-dns/compose.yaml) from the repository root. It mounts [config.yaml](../../examples/smart-dns/config.yaml) read-only.
+
+```sh
+export SMART_DNS_DOMAIN=dns.example.com
+export SMART_DNS_IP=203.0.113.10
+export SMART_DNS_ALLOW=198.51.100.0/24
+docker compose -f examples/smart-dns/compose.yaml up -d
+```
+
+For the [environment-only variant](../../examples/smart-dns/compose-env.yaml), replace `compose.yaml` with `compose-env.yaml` in the last command. The named volume `state` mounts at `/home/nonroot`. Docker initializes a new volume with permissions from the image. For an existing volume, grant write access to UID 65532. Running `docker compose down` keeps the volume. Adding `-v` deletes it.
+
+### SmartDNS on Kubernetes
+
+Choose one manifest, either a [ConfigMap with YAML](../../examples/smart-dns/kubernetes-file.yaml) or a [ConfigMap with environment variables](../../examples/smart-dns/kubernetes.yaml). In the selected file, replace the values in the table, including both occurrences of `198.51.100.0/24`. For the YAML variant, apply the edited manifest with the following command.
+
+```sh
+kubectl apply -f examples/smart-dns/kubernetes-file.yaml
+```
+
+Use a cluster with TCP `LoadBalancer` support and either a default storage class or an explicit `storageClassName` in the PVC. The Service sets `externalTrafficPolicy: Local` to preserve client IPs. If the external address becomes available only after creating the Service, update DNS and the ConfigMap, reapply the file and restart the `retriever-smart-dns` Deployment. The 1 GiB volume must support `fsGroup: 65532` or already allow this user to write. The `Recreate` strategy prevents two pods from writing to the same volume during updates.
+
+### State and readiness
+
+Both environments use a read-only root filesystem. The working directory `/home/nonroot` is on persistent storage. The `./acme` directory holds certificates and private keys. The examples reserve `./smartdns` for [remote lists and GeoIP](routing.md). These downloads are off by default. When enabled with an empty cache, the sources must be reachable at first startup.
+
+Compose and Kubernetes run `retriever health` to check the local TCP listeners. Certificate issuance can still be in progress when these checks pass. From an allowed client, [verify the certificate and DNS replies separately](smart-dns.md#connect-the-phone).
 
 ## Building the image
 

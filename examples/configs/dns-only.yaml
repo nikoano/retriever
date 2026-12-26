@@ -1,0 +1,7 @@
+smartDns:
+  domain: ${SMART_DNS_DOMAIN}
+  tls:
+    mode: auto
+    directory: ./acme
+upstreams:
+  - type: direct

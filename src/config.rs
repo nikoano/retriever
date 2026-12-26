@@ -10,10 +10,15 @@ pub const SAMPLE: &str = "socks:\n  listen: 127.0.0.1:1080\nupstreams:\n  - type
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+	pub telegram: Option<crate::telegram::Config>,
+	pub dns: crate::net::Dns,
+	#[serde(rename = "smartDns")]
+	pub smart_dns: Option<crate::smart_dns::Config>,
 	#[serde(rename = "shutdownTimeout", with = "awhile::serde")]
 	pub shutdown_timeout: Option<std::time::Duration>,
 	pub socks: Option<Listener>,
 	pub http: Option<Listener>,
+	pub vless: Option<crate::vless::Server>,
 	pub mirror: Option<Mirror>,
 	pub metrics: Option<Listener>,
 	pub server: Option<ssh::Server>,
@@ -32,6 +37,7 @@ pub struct Tunnel {
 pub struct Listener {
 	#[serde(default)]
 	pub udp: bool,
+	pub site: Option<crate::proxy::Site>,
 	pub listen: SocketAddr,
 	#[serde(default)]
 	pub auth: Option<Login>,
@@ -54,6 +60,7 @@ pub enum Tls {
 		key: PathBuf,
 	},
 	Auto {
+		#[serde(default)]
 		domain: String,
 		#[serde(default = "acme_dir")]
 		directory: PathBuf,
@@ -105,10 +112,13 @@ pub enum Upstream {
 	Socks5(Proxy),
 	Http(Proxy),
 	Https(Proxy),
+	Vless(crate::vless::Client),
 }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Proxy {
+	#[serde(rename = "caFile")]
+	pub ca_file: Option<PathBuf>,
 	pub address: String,
 	pub auth: Option<Login>,
 }
@@ -182,7 +192,11 @@ fn field<'a>(mut cursor: &'a mut Value, path: &str) -> Result<&'a mut Value> {
 	Ok(cursor)
 }
 
-pub fn read(path: Option<&std::path::Path>, overrides: &[String], no_auth: bool) -> Result<Config> {
+pub fn document(
+	path: Option<&std::path::Path>,
+	overrides: &[String],
+	no_auth: bool,
+) -> Result<Value> {
 	let mut yaml: Value = if let Some(path) = path {
 		let input = Zeroizing::new(
 			std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?,
@@ -228,7 +242,17 @@ pub fn read(path: Option<&std::path::Path>, overrides: &[String], no_auth: bool)
 		let cursor = field(&mut yaml, path)?;
 		*cursor = if matches!(
 			path.rsplit('.').next(),
-			Some("password" | "username" | "hostKeyContent" | "authorizedKeysContent")
+			Some(
+				"uuid"
+					| "shortId"
+					| "privateKey"
+					| "publicKey"
+					| "password"
+					| "token"
+					| "username"
+					| "hostKeyContent"
+					| "authorizedKeysContent"
+			)
 		) || (path.ends_with(".listen") && value.parse::<SocketAddr>().is_ok())
 		{
 			Value::String(value.into())
@@ -262,12 +286,22 @@ pub fn read(path: Option<&std::path::Path>, overrides: &[String], no_auth: bool)
 		);
 		*field(&mut yaml, "mirror.auth.enabled")? = Value::Bool(false);
 	}
-	let cfg: Config = noyalib::from_value(&yaml).context("invalid config")?;
+	Ok(yaml)
+}
+pub fn parse(yaml: &Value) -> Result<Config> {
+	let mut cfg: Config = noyalib::from_value(yaml).context("invalid config")?;
+	if let Some(smart) = &mut cfg.smart_dns {
+		smart.prepare()?;
+	}
 	cfg.validate()?;
 	Ok(cfg)
 }
 impl Config {
 	pub fn validate(&self) -> Result<()> {
+		self.dns.validate()?;
+		if let Some(bot) = &self.telegram {
+			bot.validate()?;
+		}
 		let mut listeners = std::collections::HashSet::new();
 		let mut listen = |addr: SocketAddr| {
 			ensure!(addr.port() != 0, "listener port must be nonzero");
@@ -294,6 +328,46 @@ impl Config {
 				.any(|l| l.udp),
 			"UDP is only available on the SOCKS5 listener"
 		);
+		ensure!(
+			[&self.socks, &self.metrics]
+				.into_iter()
+				.flatten()
+				.all(|l| l.site.is_none()),
+			"site is only available on the HTTPS proxy"
+		);
+		if let Some(l) = &self.http
+			&& let Some(site) = &l.site
+		{
+			ensure!(
+				l.auth.is_some() && !matches!(l.tls, Tls::Off),
+				"http.site requires TLS and proxy authentication"
+			);
+			site.validate()?;
+		}
+		if let Some(v) = &self.vless {
+			listen(v.listen)?;
+			v.validate()?;
+			if let Tls::Auto { domain, .. } = &v.tls {
+				for other in [
+					self.http.as_ref().map(|l| &l.tls),
+					self.mirror.as_ref().map(|l| &l.tls),
+					self.metrics.as_ref().map(|l| &l.tls),
+					self.smart_dns.as_ref().map(|l| &l.tls),
+				]
+				.into_iter()
+				.flatten()
+				{
+					if let Tls::Auto { domain: other, .. } = other {
+						ensure!(
+							!domain
+								.trim_end_matches('.')
+								.eq_ignore_ascii_case(other.trim_end_matches('.')),
+							"VLESS needs a separate ACME domain"
+						);
+					}
+				}
+			}
+		}
 		if let Some(l) = &self.socks {
 			ensure!(
 				!l.udp
@@ -360,6 +434,18 @@ impl Config {
 			);
 			m.sources.validate()?;
 		}
+		if let Some(smart) = &self.smart_dns {
+			smart.validate(self)?;
+			for addr in smart.listeners() {
+				if !self
+					.mirror
+					.as_ref()
+					.is_some_and(|m| m.listen == addr && smart.shares(m))
+				{
+					listen(addr)?;
+				}
+			}
+		}
 		if let Some(s) = &self.server {
 			listen(s.listen)?;
 			s.validate()?;
@@ -371,9 +457,18 @@ impl Config {
 		let mut reverse = false;
 		for out in &self.upstreams {
 			match out {
-				Upstream::Ssh(s) => reverse |= !s.reverse.is_empty(),
+				Upstream::Vless(v) => v.validate()?,
+				Upstream::Ssh(s) => {
+					// Проверяем исходные лимиты и порты до отключения пробросов в doctor.
+					s.validate_options()?;
+					reverse |= !s.reverse.is_empty();
+				}
 				Upstream::Http(p) | Upstream::Https(p) | Upstream::Socks5(p) => {
 					authority(&p.address)?;
+					ensure!(
+						p.ca_file.is_none() || matches!(out, Upstream::Https(_)),
+						"caFile requires a TLS upstream"
+					);
 					if let Some(a) = &p.auth {
 						a.validate()?;
 					}
@@ -388,7 +483,9 @@ impl Config {
 		ensure!(!listeners.is_empty() || reverse, "no listeners configured");
 		if self.socks.is_some()
 			|| self.http.is_some()
+			|| self.vless.is_some()
 			|| self.mirror.is_some()
+			|| self.smart_dns.is_some()
 			|| !self.tunnels.is_empty()
 		{
 			ensure!(

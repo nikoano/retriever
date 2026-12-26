@@ -88,6 +88,47 @@ fn secret_key(
 }
 
 impl Ssh {
+	pub(crate) fn validate_options(&self) -> Result<()> {
+		let p = &self.pool;
+		ensure!(
+			!self.username.is_empty() && !self.host.is_empty() && self.port != 0,
+			"SSH requires host, port and username"
+		);
+		ensure!(
+			p.max_connections > 0 && p.min_connections <= p.max_connections,
+			"invalid SSH connection limits"
+		);
+		ensure!(
+			p.target_channels_per_connection > 0
+				&& p.target_channels_per_connection <= p.max_channels_per_connection
+				&& p.max_channels_per_connection <= tokio::sync::Semaphore::MAX_PERMITS,
+			"invalid SSH channel limits"
+		);
+		ensure!(
+			p.max_queue > 0
+				&& p.max_queue <= tokio::sync::Semaphore::MAX_PERMITS
+				&& p.max_concurrent_handshakes > 0
+				&& !p.timeout.is_zero(),
+			"invalid SSH queue, handshake limit or timeout"
+		);
+		for (i, reverse) in self.reverse.iter().enumerate() {
+			ensure!(
+				reverse.listen.port() != 0
+					&& !self.reverse[..i]
+						.iter()
+						.any(|r| r.listen.port() == reverse.listen.port()),
+				"SSH reverse ports must be unique and nonzero"
+			);
+			ensure!(
+				reverse.target.rsplit_once(':').is_some_and(
+					|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok_and(|p| p > 0)
+				),
+				"invalid reverse target, expected host:port"
+			);
+		}
+		Ok(())
+	}
+
 	fn trusted_keys(&self) -> Result<Vec<PublicKey>> {
 		if let Some(pin) = &self.server_host_key {
 			ensure!(
@@ -215,43 +256,7 @@ struct Identity {
 
 impl Identity {
 	fn load(mut cfg: Ssh, shutdown: crate::net::Shutdown) -> Result<Self> {
-		let p = &cfg.pool;
-		ensure!(
-			!cfg.username.is_empty() && !cfg.host.is_empty() && cfg.port != 0,
-			"SSH requires host, port and username"
-		);
-		ensure!(
-			p.max_connections > 0 && p.min_connections <= p.max_connections,
-			"invalid SSH connection limits"
-		);
-		ensure!(
-			p.target_channels_per_connection > 0
-				&& p.target_channels_per_connection <= p.max_channels_per_connection
-				&& p.max_channels_per_connection <= tokio::sync::Semaphore::MAX_PERMITS,
-			"invalid SSH channel limits"
-		);
-		ensure!(
-			p.max_queue > 0
-				&& p.max_queue <= tokio::sync::Semaphore::MAX_PERMITS
-				&& p.max_concurrent_handshakes > 0
-				&& !p.timeout.is_zero(),
-			"invalid SSH queue, handshake limit or timeout"
-		);
-		for (i, reverse) in cfg.reverse.iter().enumerate() {
-			ensure!(
-				reverse.listen.port() != 0
-					&& !cfg.reverse[..i]
-						.iter()
-						.any(|r| r.listen.port() == reverse.listen.port()),
-				"SSH reverse ports must be unique and nonzero"
-			);
-			ensure!(
-				reverse.target.rsplit_once(':').is_some_and(
-					|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok_and(|p| p > 0)
-				),
-				"invalid reverse target, expected host:port"
-			);
-		}
+		cfg.validate_options()?;
 		let private_key = Arc::new(secret_key(
 			cfg.private_key.as_deref(),
 			cfg.private_key_content.take().as_ref(),

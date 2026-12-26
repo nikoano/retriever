@@ -2,9 +2,9 @@
 
 [English](README.en.md) · [Русский](README.md) · [简体中文](README.zh-CN.md)
 
-Each example comes in two equivalent formats, a complete YAML file and a list of environment variables in a `.env` file. Choose either format. A single Retriever process can run multiple listeners.
+Each of the 56 scenarios has a complete YAML file and an equivalent `.env` file. Choose either format. A single Retriever process can run multiple listeners.
 
-[Proxies](#proxies) · [SSH and tunnels](#ssh-and-tcp-tunnels) · [Mirror](#mirror) · [Cache](#mirror-cache) · [Environment variables](#environment-variables)
+[Proxies](#proxies) · [DNS](#dns) · [SmartDNS](#smartdns) · [Telegram](#telegram) · [SSH and tunnels](#ssh-and-tcp-tunnels) · [Mirror](#mirror) · [Cache](#mirror-cache) · [Environment variables](#environment-variables)
 
 ## Quick start
 
@@ -51,20 +51,63 @@ In Compose, use the service’s `env_file` field to load the `.env` file. The `d
 
 ## Proxies
 
-Unless otherwise specified, SOCKS5 and HTTP listen on loopback ports 1080 and 3128, respectively. In names containing `via`, the last component identifies the upstream. The `proxy-tls` and `proxy-acme` examples encrypt the connection from the client to Retriever.
+Unless otherwise specified, SOCKS5 and HTTP listen on loopback ports 1080 and 3128, respectively. In names containing `via`, the last component identifies the upstream. The `proxy-tls`, `proxy-acme` and `proxy-site` examples encrypt the connection from the client to Retriever.
 
 | Scenario | Configuration | Environment variables |
 |---|---|---|
 | Local SOCKS5 on port 1080 with direct outbound connections | [socks.yaml](socks.yaml) · [.env](socks.env) | — |
+| SOCKS5 with DoH, a preferred extra resolver and exclusions | [proxy-dns.yaml](proxy-dns.yaml) · [.env](proxy-dns.env) | — |
 | Local SOCKS5 on port 1080 with [UDP ASSOCIATE](../../docs/en/udp.md) and direct outbound connections | [socks-udp.yaml](socks-udp.yaml) · [.env](socks-udp.env) | — |
 | Local HTTP proxy with CONNECT on port 3128 | [http.yaml](http.yaml) · [.env](http.env) | — |
 | SOCKS5 and HTTP on loopback with username `proxy` and a password | [proxy-auth.yaml](proxy-auth.yaml) · [.env](proxy-auth.env) | `PROXY_PASSWORD` |
 | HTTPS proxy listening on port 8443 with username `proxy` and a certificate from a PEM file | [proxy-tls.yaml](proxy-tls.yaml) · [.env](proxy-tls.env) | `PROXY_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
 | HTTPS proxy on port 443 with username `proxy` and automatic certificate issuance | [proxy-acme.yaml](proxy-acme.yaml) · [.env](proxy-acme.env) | `PROXY_PASSWORD`, `PROXY_DOMAIN` |
+| [Public website and HTTPS proxy](../../docs/en/https.md) on 443 with proxy username `upstream` and automatic certificates | [proxy-site.yaml](proxy-site.yaml) · [.env](proxy-site.env) | `PROXY_DOMAIN`, `UPSTREAM_PASSWORD`, `SITE_DIRECTORY` |
+| HTTPS proxy on 443 with the built-in `ceramics` site, username `upstream` and automatic certificates | [proxy-theme.yaml](proxy-theme.yaml) · [.env](proxy-theme.env) | `PROXY_DOMAIN`, `UPSTREAM_PASSWORD` |
 | HTTP on port 3128 through an authenticated SOCKS5 upstream on port 1081 | [proxy-via-socks5.yaml](proxy-via-socks5.yaml) · [.env](proxy-via-socks5.env) | `UPSTREAM_PASSWORD` |
 | SOCKS5 on port 1080 through HTTP CONNECT on port 3129 | [proxy-via-http.yaml](proxy-via-http.yaml) · [.env](proxy-via-http.env) | — |
 | SOCKS5 on port 1080 through an authenticated HTTPS proxy | [proxy-via-https.yaml](proxy-via-https.yaml) · [.env](proxy-via-https.env) | `UPSTREAM_ADDRESS`, `UPSTREAM_PASSWORD` |
+| [VLESS over TLS server](../../docs/en/vless.md) on 443 with automatic certificates | [vless-server.yaml](vless-server.yaml) · [.env](vless-server.env) | `VLESS_DOMAIN`, `VLESS_UUID` |
+| Local SOCKS5 on 1080 with a VLESS over TLS upstream | [vless-client.yaml](vless-client.yaml) · [.env](vless-client.env) | `UPSTREAM_ADDRESS`, `VLESS_UUID` |
+| VLESS server on 443 with TLS, Vision and automatic certificates | [vless-vision-server.yaml](vless-vision-server.yaml) · [.env](vless-vision-server.env) | `VLESS_DOMAIN`, `VLESS_UUID` |
+| Local SOCKS5 on 1080 through VLESS with TLS and Vision | [vless-vision-client.yaml](vless-vision-client.yaml) · [.env](vless-vision-client.env) | `UPSTREAM_ADDRESS`, `VLESS_UUID` |
+| VLESS server on 443 with REALITY | [vless-reality-server.yaml](vless-reality-server.yaml) · [.env](vless-reality-server.env) | `VLESS_UUID`, `REALITY_PRIVATE_KEY`, `REALITY_SHORT_ID`, `REALITY_SERVER_NAME`, `REALITY_TARGET` |
+| Local SOCKS5 on 1080 through VLESS with REALITY | [vless-reality-client.yaml](vless-reality-client.yaml) · [.env](vless-reality-client.env) | `VLESS_UUID`, `REALITY_PUBLIC_KEY`, `REALITY_SHORT_ID`, `REALITY_SERVER_NAME`, `UPSTREAM_ADDRESS` |
+| VLESS server on 443 with REALITY and Vision | [vless-reality-vision-server.yaml](vless-reality-vision-server.yaml) · [.env](vless-reality-vision-server.env) | `VLESS_UUID`, `REALITY_PRIVATE_KEY`, `REALITY_SHORT_ID`, `REALITY_SERVER_NAME`, `REALITY_TARGET` |
+| Local SOCKS5 on 1080 through VLESS with REALITY and Vision | [vless-reality-vision-client.yaml](vless-reality-vision-client.yaml) · [.env](vless-reality-vision-client.env) | `VLESS_UUID`, `REALITY_PUBLIC_KEY`, `REALITY_SHORT_ID`, `REALITY_SERVER_NAME`, `UPSTREAM_ADDRESS` |
 | Two local listeners with a primary SOCKS5 upstream and an HTTP proxy as fallback | [proxy-failover.yaml](proxy-failover.yaml) · [.env](proxy-failover.env) | — |
+
+## DNS
+
+Both examples answer DNS queries without rewriting addresses. For `dns-plain`, both UDP and TCP port 53 must be free. To listen outside loopback, restrict client addresses with `smartDns.access.allow` or `smartDns.plain.access.allow`. Incoming queries and [outbound DNS](../../docs/en/configuration.md#dns) are configured separately.
+
+| Scenario | Configuration | Environment variables |
+|---|---|---|
+| Plain DNS over UDP and TCP on `127.0.0.1:53` | [dns-plain.yaml](dns-plain.yaml) · [.env](dns-plain.env) | — |
+| DoT on 853 and DoH on 443 with automatic certificates and no SNI proxy | [dns-only.yaml](dns-only.yaml) · [.env](dns-only.env) | `SMART_DNS_DOMAIN` |
+
+## SmartDNS
+
+For selective proxying, see [Android setup](../../docs/en/smart-dns.md) and [routing rules](../../docs/en/routing.md). DNS and SNI do not require a password. Before using `smart-dns-countries`, replace the example networks in both `allow` lists with your clients’ addresses. The `direct.cidrs` and `direct.countries` fields refer to destinations.
+
+| Scenario | Configuration | Environment variables |
+|---|---|---|
+| DoT on 853, DoH and SNI on 443, automatic certificates and built-in `openai` and `youtube` profiles | [smart-dns.yaml](smart-dns.yaml) · [.env](smart-dns.env) | `SMART_DNS_DOMAIN`, `SMART_DNS_IP` |
+| The itdoginfo list from a full HTTPS URL in `proxy.sources`, refreshed every 6 hours, with local rules for both routes | [smart-dns-lists.yaml](smart-dns-lists.yaml) · [.env](smart-dns-lists.env) | `SMART_DNS_DOMAIN`, `SMART_DNS_IP` |
+| Proxy by default with country, profile and network exceptions and separate client allowlists for DNS and SNI | [smart-dns-countries.yaml](smart-dns-countries.yaml) · [.env](smart-dns-countries.env) | `SMART_DNS_DOMAIN`, `SMART_DNS_IP` |
+| SmartDNS and a password-protected HTTPS mirror share port 443 with distinct hostnames and certificates | [smart-dns-shared.yaml](smart-dns-shared.yaml) · [.env](smart-dns-shared.env) | `SMART_DNS_DOMAIN`, `SMART_DNS_IP`, `SMART_DNS_CERT`, `SMART_DNS_KEY`, `MIRROR_DOMAIN`, `MIRROR_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
+
+Automatic certificate issuance needs a persistent, writable `./acme` directory. Both `smart-dns-lists` and `smart-dns-countries` also need a writable `./smartdns` directory for the last valid external lists or GeoIP database.
+
+## Telegram
+
+Use a separate bot with no active webhook for [Telegram management](../../docs/en/telegram.md). The bot only replies to administrators in private chats and needs no incoming port. To add it to another example, copy the `telegram` section or the `RETR_TELEGRAM__*` variables.
+
+The wizard can build a configuration with buttons or import YAML. Temporary settings stay in memory until you restore the original settings or restart the process. The bot keeps the startup `telegram` section and its transport. Exporting the complete YAML for the startup configuration, temporary settings or a draft requires separate confirmation. The file sent to Telegram contains all secrets.
+
+| Scenario | Configuration | Environment variables |
+|---|---|---|
+| Local SOCKS5 on 1080 and a Telegram bot with notifications via the configured `upstreams` | [telegram.yaml](telegram.yaml) · [.env](telegram.env) | `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_ID`, `INSTANCE_NAME`, `SERVER_IP` |
 
 ## SSH and TCP tunnels
 
@@ -122,6 +165,7 @@ All mirror configurations support the built-in sources. Docker, Maven, npm, PyPI
 | HTTPS mirror on port 8443 with a certificate and key loaded from files | [mirror-tls.yaml](mirror-tls.yaml) · [.env](mirror-tls.env) | `MIRROR_DOMAIN`, `MIRROR_PASSWORD`, `TLS_CERT`, `TLS_KEY` |
 | Mirror on port 443 with automatic certificate issuance | [mirror-acme.yaml](mirror-acme.yaml) · [.env](mirror-acme.env) | `MIRROR_DOMAIN`, `MIRROR_PASSWORD` |
 | Mirror through SOCKS5 on port 1081 | [mirror-via-socks5.yaml](mirror-via-socks5.yaml) · [.env](mirror-via-socks5.env) | `MIRROR_PASSWORD` |
+| Mirror and DNS over HTTPS through the same SOCKS5 proxy on port 1081 | [mirror-doh.yaml](mirror-doh.yaml) · [.env](mirror-doh.env) | `MIRROR_PASSWORD` |
 | Mirror through HTTP CONNECT on port 3129 | [mirror-via-http.yaml](mirror-via-http.yaml) · [.env](mirror-via-http.env) | `MIRROR_PASSWORD` |
 | Mirror through an authenticated HTTPS proxy | [mirror-via-https.yaml](mirror-via-https.yaml) · [.env](mirror-via-https.env) | `MIRROR_PASSWORD`, `UPSTREAM_ADDRESS`, `UPSTREAM_PASSWORD` |
 | Mirror through OpenSSH on port 22 without a local proxy | [mirror-via-ssh.yaml](mirror-via-ssh.yaml) · [.env](mirror-via-ssh.env) | [SSH client](#environment-variables), `MIRROR_PASSWORD` |
@@ -142,9 +186,14 @@ In each example, the local mirror stores files in `./cache`. Without a `cache` s
 - **SSH client with key files.** Set `SSH_HOST` to the hostname without a port, `SSH_USER` to the username, `SSH_KEY` to the path to a private key without a passphrase, and `SSH_KNOWN_HOSTS` to the path to a verified known_hosts file. The Retriever server examples require `SSH_USER=relay` and a `[host]:2222` entry in known_hosts. The OpenSSH examples use port 22.
 - **SSH server with key files.** Set `SSH_HOST_KEY` to the path to the server’s private key and `SSH_AUTHORIZED_KEYS` to the file listing authorized client public keys. The server listens on `0.0.0.0:2222` in all examples.
 - **Reverse tunnel.** Pair `ssh-reverse` on the client with `server-reverse` on the server. To expose a port beyond loopback, use `ssh-gateway` and `server-gateway`. Set `REVERSE_LISTEN` to the IP address and port on the server. With `0.0.0.0:18080`, anyone who can reach that server port can access the client’s local service.
-- **Proxy.** The `PROXY_PASSWORD` variable protects access to Retriever. For an authenticated upstream proxy, the examples use the username `upstream` and the password in `UPSTREAM_PASSWORD`. For an HTTPS proxy, set `UPSTREAM_ADDRESS` to an address without a scheme, such as `proxy.example.org:443`. Examples that use `127.0.0.1:1081` and `127.0.0.1:3129` assume proxies are already listening on those ports.
+- **Proxy.** Examples with username `proxy` use the password in `PROXY_PASSWORD`. For an authenticated upstream proxy, the examples use the username `upstream` and the password in `UPSTREAM_PASSWORD`. For an HTTPS proxy, set `UPSTREAM_ADDRESS` to an address without a scheme, such as `proxy.example.org:443`. Examples that use `127.0.0.1:1081` and `127.0.0.1:3129` assume proxies are already listening on those ports.
+- **HTTPS and website.** Use the same `UPSTREAM_PASSWORD` for the `proxy-theme` or `proxy-site` server and the `proxy-via-https` client. On the client, set `UPSTREAM_ADDRESS` to the name from `PROXY_DOMAIN` and a port, such as `proxy.example.org:443`. The `proxy-theme` example selects the built-in `ceramics` site. For `proxy-site`, set `SITE_DIRECTORY` to a dedicated public directory with an `index.html` file. From the repository root, you can use `examples/site`.
+- **VLESS.** Choose the `-server` and `-client` files with the same prefix. Use one randomly generated secret `VLESS_UUID` on both hosts. For TLS, set `VLESS_DOMAIN` to the domain without a port. Set `UPSTREAM_ADDRESS` to the server address and port on the client. The HTTPS proxy and VLESS need separate ports if they share an IP address.
+- **REALITY.** In both pairs of examples, use matching values for `REALITY_SERVER_NAME` and `REALITY_SHORT_ID` on both hosts. Keep `REALITY_PRIVATE_KEY` on the server. Use the corresponding `REALITY_PUBLIC_KEY` on the client. Set `REALITY_TARGET` on the server in `host:port` format.
 - **Mirror.** Set `MIRROR_PASSWORD` to a dedicated password. The `mirror` configuration requires a `MIRROR_URL` with a scheme and no trailing slash. This configuration accepts HTTP requests on `0.0.0.0:8080`. Restrict access to the port on the host or put the mirror behind an HTTPS reverse proxy. Use `mirror-local` for access from the same machine.
 - **Metrics.** The `metrics` example uses the username `prometheus` and a dedicated password in `METRICS_PASSWORD`. Run `curl -fu prometheus http://127.0.0.1:9090/metrics` to check the endpoint. Authentication is mandatory outside loopback.
+- **DNS and SmartDNS.** Set `SMART_DNS_DOMAIN` to the server hostname without a scheme or port. For proxying, `SMART_DNS_IP` is the SNI proxy address clients can reach. In `smart-dns-shared`, set `SMART_DNS_CERT` and `SMART_DNS_KEY` to the PEM certificate chain and key paths for SmartDNS. Use `TLS_CERT` and `TLS_KEY` for the mirror. `MIRROR_DOMAIN` must differ from `SMART_DNS_DOMAIN`.
+- **Telegram.** Set `TELEGRAM_TOKEN` to the secret bot token and `TELEGRAM_ADMIN_ID` to a positive numeric Telegram user ID. In this example `INSTANCE_NAME` and `SERVER_IP` identify the server by name and IP in messages.
 - **TLS.** Set `TLS_CERT` and `TLS_KEY` to the paths to the PEM files. Set `MIRROR_DOMAIN` and `PROXY_DOMAIN` to domain names without a scheme or port. For ACME, the server must accept external connections on TCP port 443 and the Retriever process must have write access to `./acme`. To test certificate issuance, use `staging: true` and a separate directory. See [TLS settings](../../docs/en/configuration.md#mirror-and-tls) for details.
 
 Set the complete `upstreams` and `tunnels` lists in `RETR_UPSTREAMS` and `RETR_TUNNELS`, respectively. In `.env` files, the shell or Compose expands variables inside the lists, except for [SSH keys from the environment](#ssh-keys-from-the-environment). For other values containing a single quote or newline, use the YAML file for the same example. Retriever expands variables after parsing the YAML. Keep real passwords and keys out of the repository.

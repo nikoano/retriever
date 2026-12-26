@@ -12,11 +12,11 @@ In the private report, include the Retriever version, operating system, CPU arch
 
 For tags matching `vX.Y.Z`, the [release workflow](.github/workflows/build.yml) signs both binaries, `install.sh`, and `SHA256SUMS` using [Cosign and GitHub OIDC](https://docs.sigstore.dev/quickstart/quickstart-ci/). GitHub Releases includes a separate `.sigstore.json` bundle for each signed file. For the image on GHCR, the workflow signs the digest of the image index covering amd64 and arm64.
 
-The following example requires [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/) and applies to Linux amd64 once version 0.3.0 is published. Set `tag` to the exact release you expect. For arm64, use `asset=retriever-linux-arm64`. Run the commands in an empty directory.
+The following example requires [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/) and applies to Linux amd64 once version 0.8.0 is published. Set `tag` to the exact release you expect. For arm64, use `asset=retriever-linux-arm64`. Run the commands in an empty directory.
 
 ```sh
 set -eu
-tag=v0.3.0
+tag=v0.8.0
 asset=retriever-linux-amd64
 url="https://github.com/nikoano/retriever/releases/download/$tag"
 identity="https://github.com/nikoano/retriever/.github/workflows/build.yml@refs/tags/$tag"

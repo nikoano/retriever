@@ -267,6 +267,7 @@ fn mutable_metadata_not_cached() {
 		"/maven/g/a/maven-metadata.xml",
 		"/maven/g/a/1-SNAPSHOT/a.jar",
 		"/github/r/r/releases/latest/download/binary",
+		"/helm/argo/github/r/r/releases/latest/download/foo.tgz",
 		"/go/golang.org/x/net/@v/list",
 		"/npm/lodash",
 		"/ubuntu/dists/noble/InRelease",
@@ -275,6 +276,9 @@ fn mutable_metadata_not_cached() {
 		assert!(!route(path).cacheable, "{path}");
 	}
 	for path in [
+		"/github/r/r/releases/download/v1/binary",
+		"/r/r/releases/download/v1/binary",
+		"/fixed/node/v22.0.0/node.tar.gz",
 		"/go/golang.org/x/net/@v/v0.40.0.zip",
 		"/gems/gems/rake-13.2.0.gem",
 		"/nuget/v3-flatcontainer/a/1/a.1.nupkg",

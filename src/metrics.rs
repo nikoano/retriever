@@ -17,7 +17,7 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-const SERVICES: [&str; 5] = ["socks", "http", "mirror", "tunnel", "ssh"];
+const SERVICES: [&str; 7] = ["socks", "http", "mirror", "tunnel", "ssh", "sni", "vless"];
 #[derive(Copy, Clone)]
 pub enum Service {
 	Socks,
@@ -25,6 +25,8 @@ pub enum Service {
 	Mirror,
 	Tunnel,
 	Ssh,
+	Sni,
+	Vless,
 }
 
 #[derive(Default)]
@@ -39,6 +41,7 @@ struct Traffic {
 
 #[derive(Default)]
 pub struct Metrics {
+	dns: [AtomicU64; 3],
 	pub enabled: bool,
 	services: [Traffic; SERVICES.len()],
 	cache: [AtomicU64; 2],
@@ -49,9 +52,9 @@ pub struct Metrics {
 
 #[derive(Default)]
 pub struct Upstream {
-	success: AtomicU64,
-	errors: AtomicU64,
-	last: AtomicU64,
+	pub(crate) success: AtomicU64,
+	pub(crate) errors: AtomicU64,
+	pub(crate) last: AtomicU64,
 	udp: [AtomicU64; 2],
 }
 
@@ -134,6 +137,42 @@ impl Drop for Association<'_> {
 }
 
 impl Metrics {
+	pub fn totals(&self) -> (u64, u64, u64, u64, u64, u64, u64) {
+		let sum = |field: fn(&Traffic) -> &AtomicU64| {
+			self.services
+				.iter()
+				.map(|s| field(s).load(Relaxed))
+				.sum::<u64>()
+		};
+		(
+			sum(|s| &s.total),
+			sum(|s| &s.active),
+			sum(|s| &s.errors),
+			sum(|s| &s.read) + self.udp_bytes[1].load(Relaxed),
+			sum(|s| &s.written) + self.udp_bytes[0].load(Relaxed),
+			self.cache[1].load(Relaxed),
+			self.cache[0].load(Relaxed),
+		)
+	}
+	pub fn dns_totals(&self) -> (u64, u64, u64) {
+		(
+			self.dns[0].load(Relaxed),
+			self.dns[1].load(Relaxed),
+			self.dns[2].load(Relaxed),
+		)
+	}
+	pub fn dns(&self, proxied: bool, failed: bool) {
+		if self.enabled {
+			self.dns[0].fetch_add(1, Relaxed);
+			if proxied {
+				self.dns[1].fetch_add(1, Relaxed);
+			}
+			if failed {
+				self.dns[2].fetch_add(1, Relaxed);
+			}
+		}
+	}
+
 	pub fn associate(&self) -> Association<'_> {
 		self.udp_active.fetch_add(1, Relaxed);
 		Association(&self.udp_active)
@@ -202,6 +241,19 @@ impl Report {
 	fn render(net: &Network, cache: Option<&Cache>) -> String {
 		let mut out = Self::default();
 		let m = &net.metrics;
+		let (queries, local, failed) = m.dns_totals();
+		for (name, value, help) in [
+			("dns_queries_total", queries, "SmartDNS queries"),
+			(
+				"dns_proxied_total",
+				local,
+				"SmartDNS local answers for SNI forwarding",
+			),
+			("dns_failures_total", failed, "SmartDNS SERVFAIL responses"),
+		] {
+			out.family(name, "counter", help);
+			out.sample(name, "", value);
+		}
 		macro_rules! service {
 			($name:literal,$kind:literal,$desc:literal,$field:ident) => {{
 				out.family($name, $kind, $desc);

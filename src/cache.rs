@@ -144,6 +144,37 @@ fn age(headers: &header::HeaderMap, created: SystemTime) -> Option<u64> {
 }
 
 impl Cache {
+	// Для произвольного файла с фиксированного источника нельзя считать URL неизменяемым.
+	pub fn fixed_lifetime(&self, headers: &header::HeaderMap) -> bool {
+		self.ttl.is_some()
+			|| headers.contains_key(header::EXPIRES)
+			|| headers
+				.get_all(header::CACHE_CONTROL)
+				.iter()
+				.filter_map(|v| v.to_str().ok())
+				.flat_map(|v| v.split(','))
+				.filter_map(|d| d.split_once('='))
+				.any(|(name, _)| {
+					matches!(
+						name.trim().to_ascii_lowercase().as_str(),
+						"s-maxage" | "max-age"
+					)
+				})
+	}
+	// Начатые записи продолжаются, удаляем только уже опубликованные файлы этого кеша.
+	pub async fn clear(self: &Arc<Self>) -> Result<usize> {
+		let cache = self.clone();
+		tokio::task::spawn_blocking(move || {
+			let mut index = cache.index.lock().unwrap();
+			let keys: Vec<_> = index.files.keys().cloned().collect();
+			for key in &keys {
+				cache.remove(&mut index, key)?;
+			}
+			Ok(keys.len())
+		})
+		.await?
+	}
+
 	pub fn stats(&self) -> (usize, u64, usize) {
 		let index = self.index.lock().unwrap();
 		(index.files.len(), index.used, index.pending.len())
@@ -532,6 +563,30 @@ mod tests {
 			.await
 			.unwrap();
 	}
+	#[tokio::test]
+	async fn manual_clear_leaves_pending_writes_and_other_files_alone() -> Result<()> {
+		let dir = tempfile::tempdir()?;
+		let c = Cache::open(Config {
+			enabled: true,
+			directory: Some(dir.path().into()),
+			max_size: Some("1MiB".into()),
+			ttl: None,
+		})?;
+		let preserved = c.root.join("unrelated");
+		fs::write(&preserved, "unrelated")?;
+		let first = key("first", "");
+		let writing = key("writing", "");
+		drain(c.wrap(first.clone(), res("a"), None, None)).await;
+		let pending = c.wrap(writing.clone(), res("b"), None, None);
+		assert_eq!(c.clear().await?, 1);
+		assert_eq!(c.clear().await?, 0);
+		assert!(c.hit(&first).await.is_none());
+		drain(pending).await;
+		assert!(c.hit(&writing).await.is_some());
+		assert_eq!(fs::read_to_string(preserved)?, "unrelated");
+		Ok(())
+	}
+
 	#[tokio::test]
 	async fn atomic_lru() {
 		let tmp = tempfile::tempdir().unwrap();

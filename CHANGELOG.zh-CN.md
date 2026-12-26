@@ -2,6 +2,58 @@
 
 [English](CHANGELOG.en.md) · [Русский](CHANGELOG.md) · [简体中文](CHANGELOG.zh-CN.md)
 
+## 0.8.0
+
+- 在 [Telegram](docs/zh-CN/telegram.md) 中可以手动运行 Doctor 检查草稿中的每个出口。每次应用前也会自动检查。如果配置的出口全部不可用，现有服务保持不变。部分失败时，机器人会先显示结果，再请求确认。
+- 服务在后台切换。试用时可设置定时回滚到上一份可用配置。选择保留配置会取消计时器，新配置仅保存在内存中。
+- [REALITY](docs/zh-CN/vless.md) 检查目标是否指向自己的监听端口，网站连接空闲一分钟后才会关闭。连接 VLESS 服务器失败后会短暂退避。统计区分四种 VLESS 模式，CI 使用 Xray-core 和 sing-box 进行互操作测试。
+- 可通过 `retr uuid`、`retr reality-keypair` 或 Telegram 配置菜单生成访问凭据。
+- [更新](docs/zh-CN/install.md)支持可信的本地二进制文件或 HTTPS 镜像中的版本目录。一次只能执行一个更新任务。
+
+## 0.7.0
+
+- 新增五个[内置网站](docs/zh-CN/https.md)，每个网站都有中、英、俄三种语言，每种语言有 10 个页面，包含目录、插图、文章和计算器。通过 `http.site.theme` 或 `RETR_HTTP__SITE__THEME` 选择主题，仍可使用 `http.site.directory` 提供自己的静态文件。
+- [VLESS 客户端和服务端](docs/zh-CN/vless.md) 支持 TLS 和 REALITY，均可选用 Vision。四种组合均通过了与 Xray-core 和 sing-box 的双向互操作测试。可执行 `retriever licenses` 查看 beam 许可说明。
+- [Telegram 向导](docs/zh-CN/telegram.md) 支持选择主题和配置 REALITY、Vision。新模式均配有 [YAML 和 ENV 示例](examples/configs/README.zh-CN.md)。
+- [负载测试](docs/zh-CN/load-test.md) 覆盖所有内置网站、HTTPS CONNECT 和四种 VLESS 组合。
+
+## 0.6.0
+
+- [HTTPS 代理](docs/zh-CN/https.md)可以在同一端口提供公开静态网站和需要认证的 HTTP CONNECT 服务。HTTPS 出口支持通过 `caFile` 配置私有证书颁发机构。
+- 新增 [VLESS 客户端和服务端](docs/zh-CN/vless.md)，支持通过 TLS 传输 TCP 并验证证书。已与 Xray-core 和 sing-box 完成双向互操作测试。
+- 可在 [Telegram](docs/zh-CN/telegram.md) 中通过 `/config` 使用模板创建草稿或导入 YAML、验证配置、在服务器上试用并恢复启动设置。切换时会断开现有连接。机器人保留启动时的访问权限和路由。
+- 管理员在私聊中确认后，可下载完整的启动配置、临时配置和自己的草稿，包含所有密钥和密码。重启会清除 Retriever 中的临时配置，Telegram 仍可能保留相关消息和文件。
+
+## 0.5.1
+
+- [Telegram](docs/zh-CN/telegram.md) 的 `/sources` 命令按来源显示列表和 GeoIP 状态，分别记录成功检查与观测到的变化。手动刷新在后台运行，每个阶段有独立的超时设置。
+- `/why` 只使用符合所选路由的 IP 验证 TLS。Telegram 请求、列表刷新和 GeoIP 下载不再影响客户端连接统计。新增 SNI 传输失败计数。
+- 新增 [SmartDNS 的 Compose 和 Kubernetes 部署示例](docs/zh-CN/deploy.md#smartdns)，支持 YAML 和环境变量配置、客户端访问限制以及持久化存储。
+- [DNS 负载测试](docs/zh-CN/load-test.md)现已覆盖 A 和 AAAA 查询、GeoIP 路由以及 CIDR 优先级。
+
+## 0.5.0
+
+- [SmartDNS](docs/zh-CN/smart-dns.md) 可以在不配置 `rules` 和 `publicIp` 的情况下仅提供 DNS 解析。可选的普通 DNS 支持 UDP 和 TCP 53 端口。DNS 和 SNI 可分别按客户端 IP 和 CIDR 控制访问。
+- [路由规则](docs/zh-CN/routing.md) 使用 `default`、`direct` 和 `proxy`，支持域名、IPv4 和 IPv6 网段、国家、21 个内置配置和五个分组。itdog 别名改为在 `sources` 中填写完整 URL。旧版 `include` 迁移至 `proxy.domains`，`exclude` 迁移至 `direct.domains`。请按新优先级核对重叠规则。
+- 仅在按国家路由时自动更新 GeoIP。支持 DB-IP Country Lite、自定义 HTTPS 来源和本地 CSV 文件。下载失败时保留上次有效的副本。
+- [Telegram 机器人](docs/zh-CN/telegram.md) 显示实例状态并解释域名路由，支持通知、刷新规则、清理缓存和重新连接 SSH。统计信息仅保存在内存中。机器人默认关闭。
+- 新增 DNS 和 SNI 计数器以及 [DNS 负载测试](tests/load.zh-CN.md)。
+
+## 0.4.0
+
+- 新增适用于 Android 和其他 DoT、DoH 客户端的 [SmartDNS](docs/zh-CN/smart-dns.md)。DNS 无需登录。SNI 代理在 TCP 443 端口上转发选定域名的 TLS 流量。DoH、自动证书签发和使用单独主机名的 HTTPS 镜像服务可以共用该端口。
+- SmartDNS 规则支持预设配置、子域名、本地与远程列表、额外域名和排除项。列表自动更新，无需重启。更新失败时保留上次有效的副本。
+- [共用 DNS 设置](docs/zh-CN/configuration.md#dns)取代了本地构建版本 0.3.1 中的 `mirror.dnsOverHttps`。SmartDNS 和使用远程出口的镜像服务默认使用 DoH，镜像服务直连时使用系统 DNS。可通过 `doh` 或 `system` 模式为所有服务指定解析方式。
+- 新增 DNS 故障切换、自定义服务器列表、额外解析器和排除项。[YAML 和环境变量示例](examples/configs/README.zh-CN.md#smartdns)涵盖独立部署和与镜像服务共同部署。
+
+## 0.3.1
+
+- 可通过 `mirror.dnsOverHttps` 启用 [DNS over HTTPS](examples/configs/mirror-doh.yaml)。DNS 查询和下载使用同一出口。镜像服务在连接前会验证解析得到的 IP 是否为公网地址。默认仍使用系统 DNS。`retr doctor` 也会使用镜像服务的 DNS 设置。
+- 修复了 OCI 标签列表的分页问题。`rel="next"` 链接指向镜像服务，并保留镜像仓库前缀或 containerd 的 `ns` 参数。
+- 按摘要访问同一 OCI 资源时，不同的 `Accept` 请求头不再产生重复的缓存条目。现在可以缓存指定标签的 GitHub Releases 附件。对于 `fixed` 来源，需要由源站指定缓存有效期或设置 `cache.ttl`。
+- 即使没有本地监听端口，`retr health` 也会检查[反向 SSH 端口转发](docs/zh-CN/ssh.md)是否已注册。请使用服务账户，在与服务相同的 Linux 网络命名空间中运行此命令。
+- CI 在 amd64 和 arm64 上启动构建好的镜像，分别检查两种 Compose 配置和两种 Kubernetes 配置。README 也已改为使用服务账户检查安装后的配置。
+
 ## 0.3.0
 
 - 新增 [SOCKS5 UDP ASSOCIATE](docs/zh-CN/udp.md)，支持直连和外部 SOCKS5 代理。UDP 默认关闭。要启用此功能，请设置 `socks.udp: true` 并配置兼容的出口。

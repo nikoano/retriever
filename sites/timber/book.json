@@ -1,0 +1,309 @@
+{
+	"brand": "Endgrain",
+	"icon": "<rect width=\"40\" height=\"40\" rx=\"3\" fill=\"#90432a\"/><path d=\"M7 32 19 7l13 25M14 32l5-11 6 11M19 7v25\" fill=\"none\" stroke=\"#fff1d2\" stroke-width=\"2.5\"/>",
+	"subject": [
+		"Woodworking notes",
+		"Столярные заметки",
+		"木工手记"
+	],
+	"title": [
+		"Reading a board",
+		"Рисунок доски",
+		"读懂一块木板"
+	],
+	"lead": [
+		"A woodworker’s notebook on grain, colour and the quiet decisions that make adjacent boards feel like a pair.",
+		"Столярный блокнот о рисунке волокон, цвете древесины и выборе двух досок, которые будут хорошо смотреться рядом.",
+		"一本有关木纹、色泽和拼板的手记，记录两块相邻木板如何搭配得恰到好处。"
+	],
+	"alt": [
+		"Boards stacked in the drying yard",
+		"Штабели досок на сушильной площадке",
+		"晾晒场上码放的木板"
+	],
+	"collection": [
+		"Wood library",
+		"Породы",
+		"木材图谱"
+	],
+	"intro": [
+		"Start with the end grain, then follow the rings onto the face. The four sketches below trace the lines we use when laying out a panel.",
+		"Начните с торца и проследите, как годичные кольца выходят на пласть. На четырёх зарисовках показаны линии, по которым мы подбираем делянки для щита.",
+		"先看端面，再沿年轮观察板面。下面四幅示意图画出了拼板时常用的纹理线条。"
+	],
+	"items": [
+		{
+			"slug": "oak",
+			"title": [
+				"Oak",
+				"Дуб",
+				"橡木"
+			],
+			"tag": [
+				"Quercus · 26 mm",
+				"Quercus · 26 мм",
+				"Quercus · 26 毫米"
+			],
+			"lead": [
+				"Long rays appear as silver streaks across a quartered face.",
+				"На радиальном распиле сердцевинные лучи поблёскивают серебром.",
+				"在径切面上，木射线呈银色条纹。"
+			],
+			"notes": [
+				"Move a strip from the centre of a door to its edge. A broad flash of ray fleck can make a fine border around a plainer field.",
+				"Полоса с крупными лучами может стать рамкой для более спокойной середины дверцы. Особенно хорошо это видно в скользящем свете.",
+				"把射线明显的木条从柜门中央移到边缘。明亮的纹路可以衬托中间安静的板面。"
+			],
+			"trial": [
+				"Rotate the sample under a lamp and mark the face whose rays catch the light first.",
+				"Поверните образец под лампой и отметьте сторону, на которой лучи засияли первыми.",
+				"在灯下转动样板，标记最先映出亮纹的一面。"
+			],
+			"art": "<clipPath id=\"board0\"><rect x=\"40\" y=\"46\" width=\"240\" height=\"114\"/></clipPath><path d=\"M40 46h240v114l-9 8H31V54Z\" fill=\"#69351d\"/><rect x=\"40\" y=\"46\" width=\"240\" height=\"114\" fill=\"#ba7849\"/><g clip-path=\"url(#board0)\" stroke=\"#642f12\" stroke-width=\"2.5\" opacity=\".5\" fill=\"none\"><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -95)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -88)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -81)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -74)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -67)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -60)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -53)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -46)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -39)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -32)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -25)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -18)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -11)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 -4)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 3)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 10)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 17)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 24)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 31)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 38)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 45)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 52)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 59)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 66)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 73)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 80)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 87)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 94)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 101)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 108)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 115)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 122)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 129)\"/><path d=\"M40 107C70 21 134 216 280 90\" transform=\"translate(0 136)\"/></g>"
+		},
+		{
+			"slug": "ash",
+			"title": [
+				"Ash",
+				"Ясень",
+				"白蜡木"
+			],
+			"tag": [
+				"Fraxinus · 32 mm",
+				"Fraxinus · 32 мм",
+				"Fraxinus · 32 毫米"
+			],
+			"lead": [
+				"Pale timber with strong, sweeping lines across the face.",
+				"Светлая древесина с широкими дугами на пласти.",
+				"浅色板面上分布着醒目的弧线。"
+			],
+			"notes": [
+				"The repeated arcs on a flat-sawn board grow closer near the edge. For a long drawer front, follow one line across the full width before deciding where to cut.",
+				"На тангенциальном распиле дуги сближаются у края. Перед разметкой длинного фасада ящика проследите одну линию от начала до конца.",
+				"弦切板上的弧线在边缘逐渐靠近。制作长抽屉面板时，先顺着一条纹路看完整块板，再决定取材位置。"
+			],
+			"trial": [
+				"Make a paper window the size of the drawer and slide it over the board to frame the grain.",
+				"Вырежьте в бумаге окно размером с фасад и передвигайте его по доске, подбирая рисунок.",
+				"用纸剪一个和抽屉面板等大的窗口，在木板上移动，寻找合适的构图。"
+			],
+			"art": "<clipPath id=\"board1\"><rect x=\"40\" y=\"46\" width=\"240\" height=\"114\"/></clipPath><path d=\"M40 46h240v114l-9 8H31V54Z\" fill=\"#69351d\"/><rect x=\"40\" y=\"46\" width=\"240\" height=\"114\" fill=\"#e1b580\"/><g clip-path=\"url(#board1)\" stroke=\"#642f12\" stroke-width=\"2.5\" opacity=\".5\" fill=\"none\"><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 -95)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 -86)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 -77)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 -68)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 -59)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 -50)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 -41)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 -32)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 -23)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 -14)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 -5)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 4)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 13)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 22)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 31)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 40)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 49)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 58)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 67)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 76)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 85)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 94)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 103)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 112)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 121)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 130)\"/><path d=\"M40 55Q196 106 280 56\" transform=\"translate(0 139)\"/></g>"
+		},
+		{
+			"slug": "walnut",
+			"title": [
+				"Walnut",
+				"Орех",
+				"胡桃木"
+			],
+			"tag": [
+				"Juglans · 40 mm",
+				"Juglans · 40 мм",
+				"Juglans · 40 毫米"
+			],
+			"lead": [
+				"A narrow pale edge can draw a line through deep brown heartwood.",
+				"Полоска светлой заболони прорисовывает границу тёмного ядра.",
+				"浅色边材在深褐色心材旁勾出一条细线。"
+			],
+			"notes": [
+				"A sapwood stripe is a useful landmark. Place two boards side by side and the stripe can run around the outside or meet along the centre seam.",
+				"Выложите рядом две доски так, чтобы светлые полосы шли по внешнему краю или сходились на центральном шве. Получатся два совсем разных щита.",
+				"边材是很好的定位线。并排摆放两块木板，让浅色条纹分列两侧或在中缝处相接。"
+			],
+			"trial": [
+				"Photograph both arrangements in greyscale to compare the balance of light and dark.",
+				"Снимите обе раскладки в чёрно-белом режиме и сравните баланс светлых и тёмных пятен.",
+				"用黑白照片记录两种排列，比较明暗分布。"
+			],
+			"art": "<clipPath id=\"board2\"><rect x=\"40\" y=\"46\" width=\"240\" height=\"114\"/></clipPath><path d=\"M40 46h240v114l-9 8H31V54Z\" fill=\"#69351d\"/><rect x=\"40\" y=\"46\" width=\"240\" height=\"114\" fill=\"#875236\"/><g clip-path=\"url(#board2)\" stroke=\"#642f12\" stroke-width=\"2.5\" opacity=\".5\" fill=\"none\"><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 -95)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 -85)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 -75)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 -65)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 -55)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 -45)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 -35)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 -25)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 -15)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 -5)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 5)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 15)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 25)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 35)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 45)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 55)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 65)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 75)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 85)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 95)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 105)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 115)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 125)\"/><path d=\"M40 30C126 128 165 80 280 30\" transform=\"translate(0 135)\"/></g>"
+		},
+		{
+			"slug": "maple",
+			"title": [
+				"Maple",
+				"Клён",
+				"枫木"
+			],
+			"tag": [
+				"Acer · 22 mm",
+				"Acer · 22 мм",
+				"Acer · 22 毫米"
+			],
+			"lead": [
+				"A fine, close texture gives way to ripples as the angle changes.",
+				"При смене угла на мелкой однородной текстуре проступают волны.",
+				"随着角度变化，细密的木纹中会浮现出波纹。"
+			],
+			"notes": [
+				"Faint bands become more obvious across a wide panel. On a small box the same change in grain may disappear around the corner.",
+				"Лёгкие полосы становятся заметными на широкой панели. На маленькой шкатулке изгиб волокон может уйти за угол.",
+				"浅色条带在宽板上更明显。在小盒子上，同样的纹路变化可能藏在转角处。"
+			],
+			"trial": [
+				"Fold a paper model and sketch a single line across all four sides before marking the timber.",
+				"Сложите макет из бумаги и нарисуйте непрерывную линию на четырёх стенках, прежде чем размечать доску.",
+				"先折一个纸盒模型，在四面画一条连续的线，再给木板作标记。"
+			],
+			"art": "<clipPath id=\"board3\"><rect x=\"40\" y=\"46\" width=\"240\" height=\"114\"/></clipPath><path d=\"M40 46h240v114l-9 8H31V54Z\" fill=\"#69351d\"/><rect x=\"40\" y=\"46\" width=\"240\" height=\"114\" fill=\"#d7b27c\"/><g clip-path=\"url(#board3)\" stroke=\"#642f12\" stroke-width=\"2.5\" opacity=\".5\" fill=\"none\"><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -95)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -87)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -79)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -71)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -63)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -55)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -47)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -39)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -31)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -23)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -15)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 -7)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 1)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 9)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 17)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 25)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 33)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 41)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 49)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 57)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 65)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 73)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 81)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 89)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 97)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 105)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 113)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 121)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 129)\"/><path d=\"M40 114Q160 43 280 114\" transform=\"translate(0 137)\"/></g>"
+		}
+	],
+	"journal": [
+		"At the bench",
+		"У верстака",
+		"工作台旁"
+	],
+	"articles": [
+		{
+			"slug": "pairing",
+			"title": [
+				"Pairing two panels",
+				"Две соседние дверцы",
+				"配对门板"
+			],
+			"lead": [
+				"A sequence for matching the fronts of a small cabinet.",
+				"Как подобрать рисунок фасадов для небольшого шкафа.",
+				"为小柜子挑选门板纹路的三个步骤。"
+			],
+			"steps": [
+				[
+					[
+						"Set the width",
+						"Разметьте ширину",
+						"标出宽度"
+					],
+					[
+						"Mark the finished width with strips of paper. Leave the border visible on both sides.",
+						"Отметьте чистовую ширину полосками бумаги. Оставьте видимыми оба края заготовки.",
+						"用纸条标出成品宽度，同时保留两侧余边。"
+					]
+				],
+				[
+					[
+						"Flip one face",
+						"Переверните доску",
+						"翻转板面"
+					],
+					[
+						"Turn one panel over and compare the direction of the arches. Note where they meet at the joint.",
+						"Переверните одну делянку. Посмотрите, куда направлены дуги и где они подходят к стыку.",
+						"翻转其中一块板，观察弧线方向和接缝处的衔接。"
+					]
+				],
+				[
+					[
+						"Mark the pair",
+						"Пометьте пару",
+						"标记配对"
+					],
+					[
+						"Draw one chalk triangle across the two faces so you can restore the arrangement later.",
+						"Нарисуйте мелом один треугольник поперёк обеих досок. По нему легко восстановить раскладку.",
+						"用粉笔跨两块板画一个三角形，方便之后恢复排列。"
+					]
+				]
+			]
+		},
+		{
+			"slug": "cut-list",
+			"title": [
+				"A useful cut list",
+				"Карта деталей",
+				"实用下料单"
+			],
+			"lead": [
+				"Three columns worth adding beside the dimensions.",
+				"Три полезных столбца рядом с размерами.",
+				"在尺寸旁多加三列。"
+			],
+			"steps": [
+				[
+					[
+						"Reference",
+						"Номер",
+						"编号"
+					],
+					[
+						"Give each part a short code and use the same code on the drawing and the board.",
+						"Присвойте каждой детали короткий код. Перенесите его на чертёж и на доску.",
+						"为每个部件编一个短号，并在图纸和木板上标注。"
+					]
+				],
+				[
+					[
+						"Direction",
+						"Направление",
+						"方向"
+					],
+					[
+						"Draw an arrow for the grain. On a door, note which end faces the top of the cabinet.",
+						"Обозначьте стрелкой направление волокон. На дверце отметьте верх шкафа.",
+						"用箭头标明纹理方向，并在门板上标出柜顶一端。"
+					]
+				],
+				[
+					[
+						"Finish",
+						"Отделка",
+						"饰面"
+					],
+					[
+						"Circle the exposed face and save an offcut from that edge for a finish sample.",
+						"Обведите лицевую сторону и сохраните обрезок с этого края для пробы отделки.",
+						"圈出可见面，留下一块同侧余料试涂。"
+					]
+				]
+			]
+		}
+	],
+	"tool": {
+		"title": [
+			"Board volume",
+			"Объём доски",
+			"木板体积"
+		],
+		"lead": [
+			"For a rectangular board, multiply the three dimensions in metres. Use the actual size of the rough stock when estimating yard volume.",
+			"Для прямоугольной доски перемножаем три размера в метрах. Чтобы оценить объём закупки, укажите фактические размеры заготовки.",
+			"将长、宽、厚换算为米后相乘。估算采购量时，请填写毛板的实际尺寸。"
+		],
+		"inputs": [
+			[
+				[
+					"Length, mm",
+					"Длина, мм",
+					"长度，毫米"
+				],
+				2400.0
+			],
+			[
+				[
+					"Width, mm",
+					"Ширина, мм",
+					"宽度，毫米"
+				],
+				200.0
+			],
+			[
+				[
+					"Thickness, mm",
+					"Толщина, мм",
+					"厚度，毫米"
+				],
+				25.0
+			]
+		],
+		"result": [
+			"Volume, m³",
+			"Объём, м³",
+			"体积，立方米"
+		],
+		"example": [
+			"A 2400 × 200 × 25 mm board measures 0.012 m³. Ten boards give 0.12 m³.",
+			"Доска 2400 × 200 × 25 мм занимает 0,012 м³. Десять таких досок дадут 0,12 м³.",
+			"一块 2400 × 200 × 25 毫米的板材体积为 0.012 立方米。十块共 0.12 立方米。"
+		]
+	}
+}

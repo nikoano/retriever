@@ -61,7 +61,7 @@
 - [x] 构建 Linux amd64 和 arm64 版本。在 systemd 和 OpenRC 环境中支持通过一条 `install.sh` 命令完成安装或更新，并验证 SHA-256。
 - [x] 构建并运行两种架构的独立可执行文件和 OCI 镜像。在实际运行 systemd 和 OpenRC 的系统上，使用本地托管的发布文件测试安装。
 - [x] 仓库所有者发布的 0.1.1 版已通过 [GitHub Actions 的 amd64 和 arm64 构建](https://github.com/nikoano/retriever/actions/runs/51591290952)。发布步骤已跳过。
-- [ ] 仓库所有者发布新版本后，验证工作流、GitHub Releases 和 GHCR，包括[通过 GitHub OIDC 生成的 Cosign 签名](SECURITY.zh-CN.md#验证发布版本)。
+- [x] 已验证通过 [GitHub Actions](https://github.com/nikoano/retriever/actions/runs/51692457684) 发布的 0.3.0 版本。[发布文件](https://github.com/nikoano/retriever/releases/tag/v0.3.0)的五项 SHA-256 校验和均一致。两个二进制文件、安装脚本和 `SHA256SUMS` 均通过了[使用 GitHub OIDC 的 Cosign 签名验证](SECURITY.zh-CN.md#验证发布版本)。验证时，[GHCR](https://github.com/nikoano/retriever/pkgs/container/retriever) 中的 `0.3.0` 和 `latest` 标签指向同一个已签名的镜像摘要。
 - [x] 支持通过命令行使用 `start`、`stop`、`restart`、`status`、`logs`、`enable` 和 `disable` 管理服务。支持默认实例和通过 `--instance` 指定的命名实例。
 - [x] 支持通过 `install.sh uninstall` 卸载，以及通过 `retr uninstall` 离线卸载。默认保留配置和密钥，只有指定 `--purge` 才会删除 Retriever 的数据。
 
@@ -101,7 +101,8 @@
 
 ## 其他传输方式的测试
 
-- [x] [VLESS + REALITY + Vision](docs/zh-CN/vless.md)。与 Xray-core 和 sing-box 进行了双向测试。对照组均通过。`xray-rs` 3.5.1 与这两个程序配对时均未能完成传输。使用提供 SOCKS5 监听端口的外部客户端可以正常工作。
+- [x] [基于 TLS 的 VLESS](docs/zh-CN/vless.md) 支持 TCP。Retriever 作为客户端和服务端都已与 Xray-core 和 sing-box 完成互操作测试。
+- [x] 0.7.0 的 [VLESS、Vision 和 REALITY](docs/zh-CN/vless.md)。已与 Xray-core 和 sing-box 完成双向互操作测试。先前对独立库 `xray-rs` 的评估结果保留在测试历史中。
 - [x] [FRP](docs/zh-CN/frp.md)。分别测试了 NFrp、rfrp 与官方 frp 0.72.1 的双向互操作性。协议 v1 和 v2 均通过了 TCP 和双向 TLS 测试。在独立的 FRP v2 隧道后部署 Retriever 镜像服务也能正常工作。
 
 ## 0.3.0 已实现的功能
@@ -115,5 +116,3 @@
 ## 等待兼容的依赖版本
 
 - [ ] 等到 russh 发布包含[通道清理修复](https://github.com/Eugeny/russh/pull/887)的版本后，将锁定的 Git 提交替换为正式版本。重新进行回归测试，比较持续负载下的内存用量。
-- [ ] 等到 SDK 支持 Retriever 使用的 `ssh-key` 版本后，测试将 FRP 客户端和服务端嵌入 Retriever。使用嵌入的库重新测试各组合的互操作性。
-- [ ] 启用原生 VLESS 前，使用可用的 Rust 实现重新测试客户端和服务端。必须与 Xray-core 和 sing-box 分别成功完成双向传输。

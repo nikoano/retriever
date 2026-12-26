@@ -61,7 +61,7 @@
 - [x] Build for Linux amd64 and arm64. Support single-command installation and updates through `install.sh` with SHA-256 verification on systemd and OpenRC.
 - [x] Build and run the standalone binaries and OCI images for both architectures. Test installation with locally hosted release files on real systemd and OpenRC installations.
 - [x] The repository owner’s published version 0.1.1 passed the [GitHub Actions build for amd64 and arm64](https://github.com/nikoano/retriever/actions/runs/51591290952). The release step was skipped.
-- [ ] Once the owner publishes the new version, verify its workflow, GitHub Releases and GHCR, including [Cosign signatures with GitHub OIDC](SECURITY.en.md#verifying-a-release).
+- [x] Verified the 0.3.0 release from [GitHub Actions](https://github.com/nikoano/retriever/actions/runs/51692457684). All five SHA-256 checksums for the [release files](https://github.com/nikoano/retriever/releases/tag/v0.3.0) matched. Both binaries, the installer and `SHA256SUMS` passed [Cosign verification with GitHub OIDC](SECURITY.en.md#verifying-a-release). At the time of verification, `0.3.0` and `latest` in [GHCR](https://github.com/nikoano/retriever/pkgs/container/retriever) pointed to the same signed digest.
 - [x] Manage services from the CLI with `start`, `stop`, `restart`, `status`, `logs`, `enable` and `disable`. Support the default instance and named instances via `--instance`.
 - [x] Support removal through `install.sh uninstall` and offline removal through `retr uninstall`. Preserve settings and keys by default. Require `--purge` to remove Retriever’s data.
 
@@ -101,7 +101,8 @@
 
 ## Additional transport tests
 
-- [x] [VLESS + REALITY + Vision](docs/en/vless.md). Tested both directions with Xray-core and sing-box. The reference pairs passed. `xray-rs` 3.5.1 failed to complete a transfer with either program. An external client with a SOCKS5 listener worked.
+- [x] [VLESS over TLS](docs/en/vless.md) for TCP. Tested Retriever as both client and server with Xray-core and sing-box.
+- [x] [VLESS with Vision and REALITY](docs/en/vless.md) in 0.7.0. Tested both roles with Xray-core and sing-box. The earlier evaluation of the separate `xray-rs` library remains in the test history.
 - [x] [FRP](docs/en/frp.md). Tested NFrp and rfrp in both directions with the official frp 0.72.1. TCP and mutual TLS tests passed for protocols v1 and v2. The Retriever mirror also worked behind a separate FRP v2 tunnel.
 
 ## Implemented in 0.3.0
@@ -115,5 +116,3 @@
 ## Waiting for compatible dependencies
 
 - [ ] Switch from the pinned russh Git revision to a published version once it includes the [channel cleanup fix](https://github.com/Eugeny/russh/pull/887). Repeat the regression test and compare memory use under sustained load.
-- [ ] Test embedding both FRP endpoints once the SDKs support the `ssh-key` version used by Retriever. Repeat the interoperability matrix with the embedded libraries.
-- [ ] Before enabling native VLESS, repeat the client and server tests with a working Rust implementation. Successful transfers in both directions with Xray-core and sing-box are required.

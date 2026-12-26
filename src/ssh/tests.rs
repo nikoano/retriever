@@ -406,3 +406,30 @@ async fn busy_pool_uses_spare_channel_during_slow_ssh_handshake() -> Result<()> 
 	})
 	.await?
 }
+
+#[tokio::test]
+async fn explicit_reconnect_replaces_a_live_session() -> Result<()> {
+	timeout(Duration::from_secs(12), async {
+		let (_dir, cfg, server, listener) = setup().await?;
+		let task = tokio::spawn(server::run(server, listener, Default::default()));
+		let target = TcpListener::bind("127.0.0.1:0").await?;
+		let port = target.local_addr()?.port();
+		let pool = Pool::new(cfg, Default::default())?;
+		let mut first = pool.connect("127.0.0.1", port).await?;
+		let (mut remote, _) = target.accept().await?;
+		first.write_all(b"first").await?;
+		let mut data = [0; 5];
+		remote.read_exact(&mut data).await?;
+		assert_eq!(&data, b"first");
+		pool.reconnect();
+		assert!(remote.read_u8().await.is_err());
+		let mut second = pool.connect("127.0.0.1", port).await?;
+		let (mut remote, _) = target.accept().await?;
+		second.write_all(b"again").await?;
+		remote.read_exact(&mut data).await?;
+		assert_eq!(&data, b"again");
+		task.abort();
+		Ok(())
+	})
+	.await?
+}

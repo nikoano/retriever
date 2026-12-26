@@ -112,6 +112,48 @@ impl Source {
 			Self::Package(r) => r.cacheable,
 		}
 	}
+	fn key(&self, headers: &HeaderMap) -> String {
+		// Digest проверяется при записи. Область доступа к объекту по-прежнему задаёт URL.
+		let accept = headers
+			.get(header::ACCEPT)
+			.and_then(|v| v.to_str().ok())
+			.unwrap_or_default();
+		match self {
+			Self::Oci(r) if r.digest.is_some() => cache::key(r.url.as_str(), "*/*"),
+			// У fixed и встроенного источника могут совпадать URL, но отличаться правила кеша и редиректов.
+			Self::Package(r) if r.source.starts_with("fixed-") => {
+				cache::key(&format!("{}:{}", r.source, r.url), accept)
+			}
+			_ => cache::key(self.url().as_str(), accept),
+		}
+	}
+	fn can_store(&self, cache: &Cache, headers: &HeaderMap) -> bool {
+		!matches!(self, Self::Package(r) if r.source.starts_with("fixed-"))
+			|| cache.fixed_lifetime(headers)
+	}
+	async fn hit(&self, cache: &Arc<Cache>, key: &str, headers: &HeaderMap) -> Option<Reply> {
+		let reply = cache.hit(key).await?;
+		if !self.can_store(cache, reply.headers()) {
+			return None;
+		}
+		// У манифеста по digest те же байты, но клиент может не поддерживать его формат.
+		if let Self::Oci(route) = self
+			&& route.url.path().rsplit('/').nth(1) == Some("manifests")
+			&& let Some(value) = headers.get(header::ACCEPT)
+			&& let Some(mime) = reply.headers().get(header::CONTENT_TYPE)
+		{
+			let mime = mime.to_str().ok()?.split(';').next()?.trim();
+			let accept = value.to_str().ok()?;
+			if accept.contains(';')
+				|| !accept
+					.split(',')
+					.any(|v| v.trim() == "*/*" || v.trim().eq_ignore_ascii_case(mime))
+			{
+				return None;
+			}
+		}
+		Some(reply)
+	}
 	fn redirect_allowed(&self, u: &Url) -> bool {
 		match self {
 			Self::Oci(r) => r.redirect_allowed(u),
@@ -307,21 +349,16 @@ impl Gateway {
 			.cache
 			.as_ref()
 			.filter(|_| *method == Method::GET && source.cacheable() && !bypass_cache(h));
-		let key = cache::key(
-			source.url().as_str(),
-			h.get(header::ACCEPT)
-				.and_then(|v| v.to_str().ok())
-				.unwrap_or_default(),
-		);
+		let key = source.key(h);
 		if let Some(c) = cache
-			&& let Some(hit) = c.hit(&key).await
+			&& let Some(hit) = source.hit(c, &key, h).await
 		{
 			net.metrics.cache(true);
 			return Ok(hit);
 		}
 		let guard = if let Some(c) = cache {
 			let guard = c.reserve(&key).await;
-			if let Some(hit) = c.hit(&key).await {
+			if let Some(hit) = source.hit(c, &key, h).await {
 				net.metrics.cache(true);
 				return Ok(hit);
 			}
@@ -346,8 +383,16 @@ impl Gateway {
 			|e| tracing::warn!(host = source.url().host_str(), reason = %e, "mirror fetch failed"),
 		)?;
 		let status = res.status();
-		let cache = cache.filter(|_| !res.headers().contains_key(header::SET_COOKIE));
+		let cache = cache.filter(|c| {
+			!res.headers().contains_key(header::SET_COOKIE) && source.can_store(c, res.headers())
+		});
 		let mut builder = Response::builder().status(status);
+		if status == StatusCode::OK
+			&& let Source::Oci(route) = &source
+			&& let Some(link) = route.next_link(uri, res.headers())
+		{
+			builder = builder.header(header::LINK, link);
+		}
 		for field in [
 			"content-type",
 			"content-length",
@@ -453,7 +498,7 @@ mod tests {
 		auth: Option<&str>,
 	) -> Result<Response<Incoming>> {
 		let (client, server) = tokio::io::duplex(8192);
-		let net = Network::new(vec![], false)?;
+		let net = Network::new(vec![], false, true, false, &Default::default())?;
 		tokio::spawn(async move {
 			let handler = hyper::service::service_fn(move |req| {
 				let g = gateway.clone();
@@ -470,6 +515,96 @@ mod tests {
 		}
 		net::exchange(Box::new(client), builder.body(Body::empty())?).await
 	}
+	#[tokio::test]
+	async fn oci_digest_shares_one_entry_only_within_the_same_resource() -> Result<()> {
+		let digest = "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df";
+		let dir = tempfile::tempdir()?;
+		let c = Cache::open(serde_json::from_value(serde_json::json!({
+			"enabled":true, "maxSize":"1MiB", "directory":dir.path()
+		}))?)?;
+		let route = |repo, kind| -> Result<_> {
+			let path = format!("/v2/{repo}/{kind}/sha256:{digest}");
+			Ok(Source::Oci(oci::parse(&path.parse()?)?.unwrap()))
+		};
+		let mut headers = HeaderMap::new();
+		headers.insert(header::ACCEPT, "*/*".parse()?);
+		let mut exact = HeaderMap::new();
+		exact.insert(header::ACCEPT, "application/octet-stream".parse()?);
+		let blob = route("ghcr.io/a/b", "blobs")?;
+		let key = blob.key(&headers);
+		assert_eq!(key, blob.key(&exact));
+		for other in [
+			route("ghcr.io/b/c", "blobs")?,
+			route("quay.io/a/b", "blobs")?,
+			route("ghcr.io/a/b", "manifests")?,
+		] {
+			assert_ne!(key, other.key(&headers));
+		}
+		let reply = Response::builder()
+			.header("Content-Length", 2)
+			.body(Body::from("ok"))?;
+		to_bytes(
+			c.wrap(key, reply, Some(digest.into()), None).into_body(),
+			32,
+		)
+		.await?;
+		let hit = blob.hit(&c, &blob.key(&exact), &exact).await.unwrap();
+		assert_eq!(to_bytes(hit.into_body(), 32).await?, "ok");
+		assert_eq!(c.stats().0, 1);
+		let manifest = route("ghcr.io/a/b", "manifests")?;
+		let key = manifest.key(&headers);
+		let reply = Response::builder()
+			.header("Content-Length", 2)
+			.header("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+			.body(Body::from("ok"))?;
+		to_bytes(
+			c.wrap(key.clone(), reply, Some(digest.into()), None)
+				.into_body(),
+			32,
+		)
+		.await?;
+		assert!(manifest.hit(&c, &key, &exact).await.is_none());
+		assert!(manifest.hit(&c, &key, &headers).await.is_some());
+		exact.insert(
+			header::ACCEPT,
+			"application/json, application/vnd.oci.image.manifest.v1+json".parse()?,
+		);
+		assert!(manifest.hit(&c, &key, &exact).await.is_some());
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn fixed_files_require_a_finite_lifetime() -> Result<()> {
+		let sources: packages::Sources =
+			noyalib::from_str("fixed: {node: 'https://nodejs.org/dist/'}")?;
+		let source = Source::Package(sources.route("/fixed/node/file", None, true)?);
+		assert!(source.cacheable());
+		let origin =
+			Source::Package(sources.route("/gradle-distributions/gradle-1.zip", None, true)?);
+		let aliases: packages::Sources =
+			noyalib::from_str("fixed: {dist: 'https://services.gradle.org/distributions/'}")?;
+		let alias = Source::Package(aliases.route("/fixed/dist/gradle-1.zip", None, true)?);
+		assert_eq!(origin.url(), alias.url());
+		assert_ne!(origin.key(&HeaderMap::new()), alias.key(&HeaderMap::new()));
+		let dir = tempfile::tempdir()?;
+		let mut options =
+			serde_json::json!({"enabled":true, "maxSize":"1MiB", "directory":dir.path()});
+		let mut headers = HeaderMap::new();
+		let c = Cache::open(serde_json::from_value(options.clone())?)?;
+		assert!(!source.can_store(&c, &headers));
+		headers.insert(header::CACHE_CONTROL, "public, max-age=60".parse()?);
+		assert!(source.can_store(&c, &headers));
+		headers.clear();
+		headers.insert(header::EXPIRES, "Sun, 01 Jan 2040 00:00:00 GMT".parse()?);
+		assert!(source.can_store(&c, &headers));
+		headers.clear();
+		drop(c);
+		options["ttl"] = "10m".into();
+		let c = Cache::open(serde_json::from_value(options)?)?;
+		assert!(source.can_store(&c, &headers));
+		Ok(())
+	}
+
 	#[tokio::test]
 	async fn authenticated_responses_stay_private_on_hits_and_errors() -> Result<()> {
 		let dir = tempfile::tempdir()?;

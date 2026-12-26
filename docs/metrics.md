@@ -2,7 +2,9 @@
 
 [English](en/metrics.md) · [Русский](metrics.md) · [简体中文](zh-CN/metrics.md)
 
-По умолчанию метрики отключены. Секция `metrics` включает отдельный HTTP-порт. На пути `/metrics` доступны GET и HEAD. Успешный ответ содержит `Cache-Control: private, no-store`. В [примере YAML](../examples/configs/metrics.yaml) зеркало и метрики доступны только на локальной машине. Есть также [вариант с переменными окружения](../examples/configs/metrics.env).
+По умолчанию экспорт метрик отключён. Секция `metrics` включает отдельный HTTP-порт. На пути `/metrics` доступны GET и HEAD. Успешный ответ содержит `Cache-Control: private, no-store`. В [примере YAML](../examples/configs/metrics.yaml) зеркало и метрики доступны только на локальной машине. Есть также [вариант с переменными окружения](../examples/configs/metrics.env).
+
+При включённом [Telegram-боте](telegram.md) счётчики работают в памяти и без секции `metrics`. Сам бот порт для Prometheus не открывает. Счётчики обнуляются при перезапуске процесса и при смене конфигурации служб через бота.
 
 ```yaml
 mirror:
@@ -56,7 +58,11 @@ scrape_configs:
 
 ## Показатели
 
-Счётчики с суффиксом `_total` накапливаются с момента запуска процесса. Остальные показатели отражают текущее состояние. Метка `service` различает `socks`, `http`, `mirror`, `tunnel` и `ssh`. Запросы к порту мониторинга не увеличивают счётчики клиентских подключений. Показатели `cache_*` доступны при включённом дисковом кеше.
+Счётчики с суффиксом `_total` накапливаются с момента запуска служб. Остальные показатели отражают текущее состояние. Метка `service` различает `socks`, `http`, `mirror`, `tunnel`, `ssh`, `sni` и `vless`. Запросы к порту мониторинга не увеличивают счётчики клиентских подключений. Показатели `cache_*` доступны при включённом дисковом кеше.
+
+С версии 0.8.0 значение `transport="vless"` в [метриках выходов VLESS](vless.md) заменено на `vless-tls`, `vless-tls-vision`, `vless-reality` или `vless-reality-vision`. Те же названия показываются в Telegram. Для всех четырёх режимов подойдёт фильтр `transport=~"vless-.*"`. Входящим подключениям по-прежнему соответствует `service="vless"`.
+
+У [SmartDNS](smart-dns.md) счётчики DNS объединяют запросы по UDP, TCP, DoT и DoH. Подключение с меткой `service="sni"` учитывается после установления соединения с сайтом. Один DNS-ответ может привести к нескольким подключениям или ни к одному.
 
 | Имя | Значение |
 |---|---|
@@ -66,13 +72,16 @@ scrape_configs:
 | `retriever_received_bytes_total` | Байты, прочитанные от клиентов. |
 | `retriever_sent_bytes_total` | Байты, отправленные клиентам. |
 | `retriever_http_responses_total` | Ответы HTTP-прокси и зеркала по классам `code` от `1xx` до `5xx`. |
+| `retriever_dns_queries_total` | Обработанные запросы SmartDNS. |
+| `retriever_dns_proxied_total` | Локальные DNS-ответы по правилам проксирования, включая пустые ответы для отсутствующего семейства адресов и запросов HTTPS/SVCB. |
+| `retriever_dns_failures_total` | Ответы SmartDNS с кодом `SERVFAIL`. |
 | `retriever_udp_associations` | Текущее число установленных ассоциаций SOCKS5 UDP. |
 | `retriever_upstream_udp_associations_total` | Попытки создать ассоциацию UDP по выходам `direct` и `socks5` со значением `result`, равным `success` или `error`. |
 | `retriever_udp_datagrams_total` | Переданные датаграммы, `direction` равен `to_target` или `to_client`. |
 | `retriever_udp_bytes_total` | Байты UDP по тому же направлению без заголовков SOCKS5. |
 | `retriever_upstream_dials_total` | Попытки подключения к целям по выходу и типу транспорта. Значения `result` — `success` или `error`. |
-| `retriever_upstream_last_dial_success` | Последняя попытка подключения к цели через выход. Успех — 1, ошибка — 0, до первой попытки — `NaN`. |
-| `retriever_upstream_backoff` | Значение 1 означает временный пропуск выхода после сбоя TCP-соединения с самим прокси. В остальное время — 0. |
+| `retriever_upstream_last_dial_success` | Последняя попытка подключения к цели через выход. Успех — 1, ошибка — 0, до первой попытки — `NaN`. Обращения к Telegram, обновления списков и GeoIP исключены. |
+| `retriever_upstream_backoff` | Значение 1 означает, что после сбоя TCP-подключения к самому прокси (SOCKS5, HTTP, HTTPS или VLESS) выход пропускается на 5 секунд. Последний выход не пропускается. В остальное время — 0. |
 | `retriever_ssh_connections` | Установленные SSH-соединения пула. |
 | `retriever_ssh_handshakes` | SSH-соединения в процессе установления. |
 | `retriever_ssh_channels` | Активные SSH-каналы. |

@@ -4,6 +4,33 @@
 
 Versions 0.1.1 and 0.1.2 completed every transfer without errors. Under a one-core CPU limit, version 0.1.2 delivered 265–269 MiB/s in the mixed workload. Peak process RSS stayed at or below 14.14 MiB in both main runs of 0.1.2. Cache reads had lower P95 latency but higher median latency. SSH transfers took longer while the mirror was serving cached files. Account for both types of traffic when setting resource limits.
 
+## 0.8.0 regression run
+
+The Linux amd64 musl release binary completed the full profile on loopback. Each of 16 clients made 32 requests per scenario. The websites served 2,560 downloads. HTTPS CONNECT and the four VLESS modes transferred 1.25 GiB in 2,560 sessions. All payloads matched. REALITY with Vision handled 353 requests/s with a P95 of 53 ms. Peak server process RSS across all scenarios was 14.13 MiB.
+
+A separate run checked 64,000 DNS queries, 16,000 each over UDP, TCP, DoT and DoH. Native amd64 and emulated arm64 under QEMU each passed 26 site and transport checks, including 16 pairs with Xray-core and sing-box on each architecture. These runs did not load test public VLESS servers or a remote VPS.
+
+## Websites and transports in 0.7.0
+
+Two full runs on Linux amd64 with the musl release binary. In each mode 16 clients made 32 requests each. Website tests alternated pages and assets. Proxy tests transferred 256 KiB each way over HTTPS and checked the contents. Each transfer opened a new connection. Each process used two Tokio workers without CPU pinning. [Method and commands](../../tests/load.en.md)
+
+| Site or transport | Requests/s | P95, ms | Peak server RSS, MiB | MiB/s both ways |
+|---|---:|---:|---:|---:|
+| Grain Index | 385.6–387.7 | 48.5–49.1 | 14.1 | — |
+| Endgrain | 385.1–396.2 | 47.5–48.7 | 13.9 | — |
+| Fallow Clay | 394.2–397.3 | 47.5–47.7 | 14.0 | — |
+| Alder Fold | 383.2–388.0 | 49.3–49.8 | 14.0 | — |
+| Oblique | 380.5–390.8 | 47.5–49.4 | 13.6 | — |
+| HTTPS CONNECT | 282.2–296.7 | 87.5–91.1 | 12.9 | 141.1–148.3 |
+| VLESS + TLS | 272.6–284.5 | 89.7–90.9 | 12.9 | 136.3–142.3 |
+| VLESS + TLS + Vision | 356.5–366.1 | 49.9–50.9 | 12.6 | 178.2–183.1 |
+| VLESS + REALITY | 308.7–352.9 | 78.2–79.2 | 13.0 | 154.3–176.4 |
+| VLESS + REALITY + Vision | 351.8–358.4 | 48.4–51.2 | 12.7 | 175.9–179.2 |
+
+The two runs completed 5,120 website downloads and 5,120 proxy transfers successfully. The proxies carried 2.5 GiB of payload. The table shows the range across the two runs and the highest server process RSS. Timings include the generator and local HTTPS service. Loopback measurements allow comparisons within this environment. Measure on the target network to estimate VPS throughput.
+
+Sending small TLS records separately introduced a delay. Enabling `TCP_NODELAY` reduced median time for REALITY with Vision from 132.0–132.7 to 43.1–45.4 ms under the same conditions.
+
 ## Running the tests
 
 Run the [local load generator](../../tests/load.py) from the repository root on Linux. It requires procfs (`/proc`), Python 3.9 or later, `ssh-keygen`, and about 60 MiB of temporary disk space. Unless the only network interface is an active loopback device, the generator also needs `unshare`, `ip`, and permission to create user and network namespaces.
@@ -22,6 +49,38 @@ python3 tests/load.py --profile full > result.json
 To run just the SSH control, use `python3 tests/load.py --profile ssh-only`. The generator runs `target/release/retriever` by default. Pass `--binary` to select another executable.
 
 The generator seeds the cache with a synthetic OCI layer and pins Retriever to one logical CPU. It sets no memory limit. The historical measurements below came from a separate Docker setup with explicit resource limits. For a meaningful comparison, run both versions under the same conditions.
+
+### DNS and GeoIP in 0.5.1
+
+The [`geoip` profile](../../tests/load.en.md) ran on a Linux amd64 musl release build pinned to one logical CPU. A local loopback DNS server returned A and AAAA records sampled from [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite), December 2026, with 711,243 ranges. Data by [DB-IP](https://db-ip.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The test checked direct and proxied routes, mixed addresses and CIDR overrides of country rules.
+
+Each client made 1,000 queries per protocol over warmed connections. All 320,000 answers passed validation across the 16- and 64-client runs. Retriever’s peak RSS with DB-IP was 31.06 MiB. A separate run with 700,000 synthetic ranges also validated 320,000 answers. The table shows the DB-IP results.
+
+| Protocol | 16 clients, queries/s | P95, ms | 64 clients, queries/s | P95, ms |
+| --- | ---: | ---: | ---: | ---: |
+| UDP | 9637 | 1.77 | 9891 | 7.64 |
+| TCP | 9257 | 2.26 | 10364 | 7.94 |
+| DoT | 9073 | 2.31 | 10333 | 8.03 |
+| DoH (HTTP/1.1) | 8508 | 2.33 | 9790 | 8.88 |
+
+Timings include client overhead, both upstream lookups for each query and local database matching. They exclude the Internet, database loading, TLS setup and SNI forwarding. The 0.5.0 domain-only test below did not contact an upstream DNS server, so the two workloads are not directly comparable.
+
+### Version 0.5.0 reference run
+
+The [SmartDNS test](../../tests/load.en.md#smartdns) used a Linux amd64 musl release build pinned to one logical CPU. Each client issued 1,000 sequential queries per protocol over loopback against 10,000 local rules. Connections were warmed up before timing. All 448,000 answers passed validation. Retriever’s peak RSS across the four runs was 15.45 MiB.
+
+For 16 clients, each metric is the median across three runs. The 64-client test ran once. P95 is in milliseconds. These results include client overhead and exclude TLS setup, upstream DNS latency, GeoIP lookups and SNI forwarding.
+
+| Protocol | 16 clients, queries/s | P95, ms | 64 clients, queries/s | P95, ms |
+| --- | ---: | ---: | ---: | ---: |
+| UDP | 38647 | 0.47 | 39911 | 1.67 |
+| TCP | 69840 | 0.43 | 78708 | 0.85 |
+| DoT | 40502 | 0.43 | 45604 | 1.45 |
+| DoH (HTTP/1.1) | 36573 | 0.47 | 40439 | 1.63 |
+
+In a separate check with four clients and 50 queries each, writing the DNS length prefix and payload together reduced median TCP latency from 41.27 to 0.23 ms and DoT latency from 41.62 to 0.11 ms.
+
+The full proxy and mirror test completed without errors. The 16,000 short requests ran at 3860 requests/s. A single 1 GiB SSH transfer took 6.53 s. The mixed workload of 4,096 SSH transfers and 80 OCI cache reads reached 315.9 MiB/s with a peak RSS of 17.25 MiB. The SSH-only run reached 204.9 MiB/s.
 
 ### Version 0.3.0 reference run
 

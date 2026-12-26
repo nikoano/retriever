@@ -1,0 +1,27 @@
+smartDns:
+  domain: ${SMART_DNS_DOMAIN}
+  publicIp: ${SMART_DNS_IP}
+  tls:
+    mode: auto
+    directory: ./acme
+  dot:
+    listen: 0.0.0.0:853
+  sni:
+    listen: 0.0.0.0:443
+    access:
+      allow: [192.0.2.0/24, '2001:db8::/32']
+  access:
+    allow: [192.0.2.0/24, '2001:db8::/32']
+  rules:
+    default: proxy
+    direct:
+      countries: [RU, BY]
+      profiles: [russian-services]
+      cidrs: [198.51.100.0/24]
+    proxy:
+      profiles: [ai, development]
+    directory: ./smartdns
+    geoIp:
+      refreshInterval: 24h
+upstreams:
+  - type: direct

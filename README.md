@@ -9,7 +9,7 @@
 
 <img src="assets/retriever.gif" align="right" width="400" alt="A slideshow of 21 dogs, starting with a Labrador retriever">
 
-**One Linux binary for SOCKS5, HTTP proxies, SSH tunnels and a read-only artifact gateway.** Run each listener separately or share an outbound connection pool. A regular OpenSSH server is enough for SSH forwarding.
+**One Linux binary for SOCKS5, HTTP and HTTPS proxies, VLESS with TLS or REALITY, SSH tunnels, SmartDNS and a read-only artifact gateway.** Run each listener separately or share an upstream list. A regular OpenSSH server is enough for SSH forwarding.
 
 **No images or packages are saved to disk by default.** Downloads stream from the source. Enable the optional disk cache to reuse downloads within a size limit, a TTL or both. A cache miss needs a working route to the source.
 
@@ -28,6 +28,8 @@ curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install
 The installer creates the short command `retr` if the name is available. If the installer reports a conflict, use `/usr/local/bin/retriever` in place of `retr` in all commands below. For containers, see [Docker, Compose, Podman and Kubernetes](docs/en/deploy.md).
 
 Use `sudo retr update` to update the service. `sudo retr uninstall` preserves data. Adding `--purge` also deletes registered instances’ configuration and working directories.
+
+When GitHub is unavailable, [update](docs/en/install.md) from a trusted local binary with `--from` or an HTTPS directory for a specific release with `--mirror`.
 
 ## Usage
 
@@ -82,17 +84,19 @@ docker pull mirror.example.com/quay.io/argoproj/argocd:v3.1.7
 
 ## Configuration
 
-Edit `/etc/retriever/config.yaml`, then validate and restart the service. The example below expects a SOCKS5 proxy on port 1081 and a backup HTTP proxy on 3129.
+After editing `/etc/retriever/config.yaml`, validate it as the service user from the service’s working directory. This checks access to key files and resolves relative paths as the service would. If the check passes, restart the service and view the logs.
 
 ```sh
-sudo retr check -c /etc/retriever/config.yaml
+sudo -u retriever sh -c 'cd /var/lib/retriever/config && retriever check --config /etc/retriever/config.yaml'
 sudo retr restart
 sudo retr logs
 ```
 
 ### Outbound connections
 
-Choose direct access, SOCKS5, HTTP CONNECT, HTTPS or SSH. New connections try the exits in order. Include `direct` only if you want to allow direct traffic. The mirror resolves destinations locally and checks the resulting public IP before connecting through the selected exit. General SOCKS5 and SSH forwarding can resolve names remotely.
+Choose direct access, SOCKS5, HTTP CONNECT, HTTPS, SSH or VLESS. New connections try the exits in order. Include `direct` only if you want to allow direct traffic.
+
+The example below expects a SOCKS5 proxy on port 1081 and a backup HTTP proxy on 3129.
 
 ```yaml
 socks:
@@ -106,9 +110,31 @@ upstreams:
     address: 127.0.0.1:3129
 ```
 
+Applications connect to local SOCKS5. Retriever carries TCP through a remote [HTTPS proxy](docs/en/https.md) or [VLESS](docs/en/vless.md).
+
+The HTTPS proxy can serve one of five built-in multi-page websites or your own static files on the same port. To select a built-in site, set `http.site.theme` to a name such as `ceramics`. The binary includes all the site files. CONNECT still requires a username and password.
+
+VLESS listens on a separate port and authenticates with a secret UUID. Both the client and the server support TLS and REALITY. Vision is optional with either transport. All four combinations were tested between two Retriever instances and in both directions with Xray-core and sing-box.
+
 [SSH keys](docs/en/ssh.md#keys-in-yaml-and-environment-variables) can be supplied as file paths or text in YAML and environment variables. To verify the server, set `serverHostKey` to its public key from a `.pub` file, or use `knownHosts` or `knownHostsContent`. If all three are omitted, the client checks the service user’s `~/.ssh/known_hosts`. Unknown keys are rejected.
 
 To enable [SOCKS5 UDP](docs/en/udp.md), set `socks.udp: true`. It requires a `direct` or `socks5` upstream and access to a dynamic UDP port. Enable [Prometheus metrics](docs/en/metrics.md) separately, for example with `--metrics-listen 127.0.0.1:9091`. Both features are off by default.
+
+With [`dns.mode: auto`](docs/en/configuration.md#dns), the mirror uses system DNS for `direct` and DNS over HTTPS (DoH) for other exits. A regular proxy can forward the hostname to the remote server. Use `doh` with a [shared resolver list](examples/configs/mirror-doh.yaml) or `system` to disable DoH.
+
+### SmartDNS
+
+[SmartDNS](docs/en/smart-dns.md) serves DoT and DoH without a password. Enter the server hostname in Android’s Private DNS settings. [Without rules](examples/configs/dns-only.yaml), clients receive ordinary DNS answers. [Plain DNS over UDP and TCP](examples/configs/dns-plain.yaml) is also available for local networks.
+
+[Routing rules](docs/en/routing.md) select a route by domain, network or IP country. For selected sites, Retriever forwards TLS on TCP port 443 using the hostname (SNI). Other sites remain direct. [Single VPS example](examples/configs/smart-dns.yaml). You can restrict access to DNS and SNI separately by client IP.
+
+### Telegram management
+
+Enable the [built-in bot](docs/en/telegram.md) with the `telegram` section. In a private chat, administrators can check a domain’s route, view statistics, inspect exits and certificate expiration, refresh lists or clear caches. The bot uses long polling without an inbound port. Statistics stay in memory.
+
+The wizard can build a configuration with buttons, import YAML and apply temporary settings in memory until the process restarts. The bot keeps the `telegram` section and transport chosen at startup. After a separate confirmation, it sends the complete YAML for the startup configuration, temporary settings or a draft to Telegram **including all secrets**.
+
+Doctor checks the draft upstreams before each application. If every configured upstream fails, services keep running unchanged. A timed trial can automatically restore the previous settings after five minutes. Keeping a trial cancels the timer without writing the configuration to disk.
 
 ### Settings and cache
 
@@ -143,11 +169,13 @@ All guides are available in English, Russian and Simplified Chinese. Use the lin
 
 - [CLI, TLS and caching](docs/en/configuration.md) · [Linux](docs/en/install.md) · [SSH](docs/en/ssh.md)
 - [Docker, Compose, Podman, Kubernetes](docs/en/deploy.md)
+- [SmartDNS on Compose and Kubernetes](docs/en/deploy.md#smartdns)
 - [Docker Engine, containerd, k3s, k0s, CRI-O](docs/en/containers.md)
 - [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/en/sources.md)
 - [Multiple usernames on one host](docs/en/sources.md#multiple-usernames-on-one-host)
 - [SSH connection selection and benchmarks](docs/en/ssh.md#choosing-a-connection-under-load)
-- [UDP](docs/en/udp.md) · [Prometheus](docs/en/metrics.md) · [FRP compatibility](docs/en/frp.md) · [VLESS tests](docs/en/vless.md)
+- [Website and HTTPS proxy](docs/en/https.md) · [VLESS with TLS, REALITY and Vision](docs/en/vless.md) · [Telegram](docs/en/telegram.md)
+- [UDP](docs/en/udp.md) · [Prometheus](docs/en/metrics.md) · [FRP compatibility](docs/en/frp.md)
 - [Configuration examples · YAML and environment variables](examples/configs/README.en.md)
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)

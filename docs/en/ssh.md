@@ -175,6 +175,10 @@ On a Retriever server, remote port forwarding requires `allowReverse: true`. By 
 
 With `reverse` enabled, Retriever keeps at least one connection to this server open, even when `minConnections: 0`. The remote port belongs to that specific SSH server and cannot fail over to another upstream. After a disconnect, Retriever reconnects and registers the remote ports again. Clients must reopen any interrupted streams.
 
+[`retriever health`](configuration.md#commands) works even without local listeners. It checks that every SSH server configured with `reverse` has accepted all requested forwards and that the corresponding sessions remain open. Once the client detects a disconnect, the check fails until it registers the ports again. In mixed mode, it also checks the local listeners.
+
+Run the check with the same configuration, Linux user and network namespace as `retriever run`. The client reports its status over an abstract Unix socket without creating a file on disk. The check opens no new SSH connections and sends no traffic to `target`. Check the destination service separately.
+
 ## Connection pool
 
 To customize the pool, add an optional `pool` section alongside `knownHosts`. The default values are shown below.

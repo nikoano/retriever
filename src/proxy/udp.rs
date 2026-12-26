@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use tokio::{
 	io::{AsyncReadExt, AsyncWriteExt},
-	net::{TcpStream, UdpSocket, lookup_host},
+	net::{TcpStream, UdpSocket},
 	sync::Semaphore,
 	time::{Instant, sleep_until, timeout},
 };
@@ -157,7 +157,12 @@ async fn upstream(proxy: &Proxy) -> Result<(UdpSocket, TcpStream)> {
 	Ok((socket, tcp))
 }
 
-enum Exit {
+struct Exit {
+	index: usize,
+	output: Output,
+}
+
+enum Output {
 	Direct {
 		v4: Option<UdpSocket>,
 		v6: Option<UdpSocket>,
@@ -167,18 +172,30 @@ enum Exit {
 
 impl Exit {
 	async fn open(net: &Network) -> Result<(Self, Option<TcpStream>)> {
-		for (proxy, stats) in net.udp_exits() {
+		for (index, proxy, stats) in net.udp_exits() {
 			if let Some(proxy) = proxy {
 				if let Ok(Ok((udp, tcp))) = timeout(CONNECT_TIMEOUT, upstream(proxy)).await {
 					stats.udp_setup(true);
-					return Ok((Self::Socks(udp), Some(tcp)));
+					return Ok((
+						Self {
+							index,
+							output: Output::Socks(udp),
+						},
+						Some(tcp),
+					));
 				}
 			} else {
 				let v4 = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.ok();
 				let v6 = UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0)).await.ok();
 				if v4.is_some() || v6.is_some() {
 					stats.udp_setup(true);
-					return Ok((Self::Direct { v4, v6 }, None));
+					return Ok((
+						Self {
+							index,
+							output: Output::Direct { v4, v6 },
+						},
+						None,
+					));
 				}
 			}
 			stats.udp_setup(false);
@@ -186,34 +203,62 @@ impl Exit {
 		bail!("no usable UDP exit")
 	}
 
-	async fn send(&self, dst: Target, packet: &[u8], start: usize) -> Result<Target> {
-		match self {
-			Self::Socks(s) => {
+	async fn send(
+		&self,
+		dst: Target,
+		packet: &[u8],
+		start: usize,
+		net: &Network,
+	) -> Result<Target> {
+		let addr = match dst {
+			Target::Socket(addr) => addr,
+			Target::Name(ref name, port) if net.resolve_udp(self.index) => net
+				.udp_addresses(self.index, name, port)
+				.await?
+				.into_iter()
+				.find(|addr| {
+					valid(*addr)
+						&& match &self.output {
+							Output::Socks(_) => true,
+							Output::Direct { v4, v6 } => {
+								if addr.is_ipv4() {
+									v4.is_some()
+								} else {
+									v6.is_some()
+								}
+							}
+						}
+				})
+				.context("no UDP address")?,
+			Target::Name(..) => {
+				let Output::Socks(s) = &self.output else {
+					bail!("missing local UDP resolution")
+				};
 				s.send(packet).await?;
-				Ok(dst)
+				return Ok(dst);
 			}
-			Self::Direct { v4, v6 } => {
-				let socket = |addr: SocketAddr| {
-					if addr.is_ipv4() {
-						v4.as_ref()
-					} else {
-						v6.as_ref()
-					}
-				};
-				let addr = match dst {
-					Target::Socket(a) => a,
-					Target::Name(name, port) => lookup_host((name.as_str(), port))
-						.await?
-						.find(|a| valid(*a) && socket(*a).is_some())
-						.context("no UDP address")?,
-				};
-				socket(addr)
+		};
+		match &self.output {
+			Output::Socks(s) => {
+				if matches!(dst, Target::Name(..)) {
+					let mut data = header(addr);
+					data.extend_from_slice(&packet[start..]);
+					ensure!(data.len() <= MAX_DATAGRAM, "UDP datagram too large");
+					s.send(&data).await?;
+				} else {
+					s.send(packet).await?;
+				}
+			}
+			Output::Direct { v4, v6 } => {
+				let socket = if addr.is_ipv4() { v4 } else { v6 };
+				socket
+					.as_ref()
 					.context("unavailable address family")?
 					.send_to(&packet[start..], addr)
 					.await?;
-				Ok(Target::Socket(addr))
 			}
 		}
+		Ok(Target::Socket(addr))
 	}
 
 	async fn send_timed(
@@ -221,8 +266,9 @@ impl Exit {
 		dst: Target,
 		packet: &[u8],
 		start: usize,
+		net: &Network,
 	) -> Option<(Target, usize)> {
-		let address = timeout(Duration::from_secs(5), self.send(dst, packet, start))
+		let address = timeout(Duration::from_secs(5), self.send(dst, packet, start, net))
 			.await
 			.ok()?
 			.ok()?;
@@ -237,9 +283,9 @@ impl Exit {
 			s.readable().await?;
 			Ok(s)
 		}
-		match self {
-			Self::Socks(s) => Ok((s.recv(buf).await?, None)),
-			Self::Direct { v4, v6 } => loop {
+		match &self.output {
+			Output::Socks(s) => Ok((s.recv(buf).await?, None)),
+			Output::Direct { v4, v6 } => loop {
 				let socket = tokio::select! {
 					s = readable(v4) => s?,
 					s = readable(v6) => s?,
@@ -343,16 +389,16 @@ async fn relay(
 				let packet = &requests[..len];
 				let Some((dst, start)) = parse(packet) else { continue };
 				port = src.port();
-				if matches!(exit, Exit::Direct { .. }) && matches!(dst, Target::Name(..)) {
+				if matches!(dst, Target::Name(..)) && net.resolve_udp(exit.index) {
 					// Ожидание DNS не останавливает ответы и запросы по IP.
 					if lookups.len() < MAX_LOOKUPS {
 						let packet = packet.to_vec();
 						let exit = &exit;
-						lookups.push(async move { exit.send_timed(dst, &packet, start).await });
+						lookups.push(async move { exit.send_timed(dst, &packet, start,net).await });
 					}
 					continue;
 				}
-				exit.send_timed(dst, packet, start).await
+				exit.send_timed(dst, packet, start,net).await
 			}
 			event = exit.receive(&mut responses) => {
 				let (n, from) = match event {
@@ -431,7 +477,13 @@ mod tests {
 			.max_blocking_threads(1)
 			.build()?;
 		rt.block_on(async {
-			let net = Network::new(vec![crate::config::Upstream::Direct], false)?;
+			let net = Network::new(
+				vec![crate::config::Upstream::Direct],
+				false,
+				false,
+				false,
+				&Default::default(),
+			)?;
 			let (exit, _) = Exit::open(&net).await?;
 			let front = UdpSocket::bind("127.0.0.1:0").await?;
 			let addr = front.local_addr()?;
@@ -469,6 +521,53 @@ mod tests {
 			worker.await?;
 			Ok(())
 		})
+	}
+
+	#[tokio::test]
+	async fn socks_udp_preserves_names_except_when_forcing_local_resolution() -> Result<()> {
+		let receiver = UdpSocket::bind("127.0.0.1:0").await?;
+		let sender = UdpSocket::bind("127.0.0.1:0").await?;
+		sender.connect(receiver.local_addr()?).await?;
+		let relay = Exit {
+			index: 0,
+			output: Output::Socks(sender),
+		};
+		let mut packet = b"\0\0\0\x03\x09localhost".to_vec();
+		packet.extend(5353u16.to_be_bytes());
+		packet.extend(b"payload");
+		for mode in ["auto", "system"] {
+			let config = noyalib::from_str(&format!("mode: {mode}"))?;
+			let net = Network::new(
+				vec![crate::config::Upstream::Socks5(Proxy {
+					ca_file: None,
+					address: receiver.local_addr()?.to_string(),
+					auth: None,
+				})],
+				false,
+				false,
+				false,
+				&config,
+			)?;
+			let (target, start) = parse(&packet).unwrap();
+			let sent = relay.send(target, &packet, start, &net).await?;
+			let mut buf = [0; 64];
+			let n = timeout(Duration::from_secs(2), receiver.recv(&mut buf)).await??;
+			let (observed, offset) = parse(&buf[..n]).unwrap();
+			assert!(observed == sent);
+			match observed {
+				Target::Socket(addr) => {
+					assert_eq!(mode, "system");
+					assert!(addr.ip().is_loopback());
+					assert_eq!(addr.port(), 5353);
+				}
+				Target::Name(_, _) => {
+					assert_eq!(mode, "auto");
+					assert_eq!(&packet[..], &buf[..n]);
+				}
+			}
+			assert_eq!(&buf[offset..n], b"payload");
+		}
+		Ok(())
 	}
 
 	#[test]

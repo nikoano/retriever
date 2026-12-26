@@ -2,3 +2,14 @@
 allow = [
     "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-3-Clause", "CDLA-Permissive-2.0", "ISC", "MIT", "MIT-0", "Unicode-3.0", "Zlib"
 ]
+
+# Оба модуля beam используют лицензию из корня репозитория.
+[[licenses.clarify]]
+crate = "beam-core@1.0.2"
+expression = "MIT"
+license-files = [{ path = "../../LICENSE", hash = 0x54dde94a }]
+
+[[licenses.clarify]]
+crate = "beam-sys@1.0.2"
+expression = "MIT"
+license-files = [{ path = "../../LICENSE", hash = 0x54dde94a }]

@@ -1,0 +1,25 @@
+smartDns:
+  domain: ${SMART_DNS_DOMAIN}
+  publicIp: ${SMART_DNS_IP}
+  tls:
+    mode: manual
+    cert: ${SMART_DNS_CERT}
+    key: ${SMART_DNS_KEY}
+  dot:
+    listen: 0.0.0.0:853
+  sni:
+    listen: 0.0.0.0:443
+  rules:
+    proxy:
+      profiles: [openai, youtube]
+mirror:
+  listen: 0.0.0.0:443
+  publicUrl: https://${MIRROR_DOMAIN}
+  auth:
+    password: ${MIRROR_PASSWORD}
+  tls:
+    mode: manual
+    cert: ${TLS_CERT}
+    key: ${TLS_KEY}
+upstreams:
+  - type: direct

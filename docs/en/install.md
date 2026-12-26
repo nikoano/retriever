@@ -29,7 +29,7 @@ chmod +x retriever-linux-amd64
 sudo ./retriever-linux-amd64 install
 ```
 
-The installer checks SHA-256 whenever it downloads a binary for installation or an update. If `cosign` is on the installer’s system `PATH` (for example, at `/usr/local/bin/cosign`), the installer resolves the latest release to an exact `vX.Y.Z` tag, downloads the files for that tag, and verifies the binary’s signature with Cosign 3. Verification checks the Retriever release workflow, the tag, and the GitHub OIDC issuer. If the installer cannot resolve the tag, download the signature, or verify it, it stops before running the new binary.
+The installer checks SHA-256 whenever it downloads a binary for installation or an update. If `cosign` is on the installer’s system `PATH` (for example, at `/usr/local/bin/cosign`), the installer takes the `vX.Y.Z` tag from the mirror URL or resolves the latest GitHub release to an exact tag, downloads the files for that tag, and verifies the binary’s signature with Cosign 3. Verification checks the Retriever release workflow, the tag, and the GitHub OIDC issuer. If the installer cannot resolve the tag, download the signature, or verify it, it stops before running the new binary.
 
 Without `cosign`, installation and updates proceed with a warning. In this case the installer checks only the SHA-256 checksum from the same release. This detects file corruption but cannot establish the publisher’s identity.
 
@@ -99,6 +99,28 @@ sudo retr uninstall
 Both operations affect all instances. The `update` command updates the binary. To refresh a service definition, run `install` again for that instance.
 
 During an update, the installer uses the new binary to validate the configurations of running services, then atomically replaces the old binary and restarts only the active services. If a service is down immediately after the restart, the installer restores the previous binary and tries to restart the services with it.
+
+### Choosing an update source
+
+The `update` command requires `flock` from util-linux or BusyBox. A second update fails while another update or rollback is in progress. The lock is released automatically when the installer exits.
+
+By default, `update` uses the latest GitHub release. Starting with 0.8.0, you can choose one of two other sources. To upgrade an older installation, download and verify `install.sh` from 0.8.0 or later, then pass the same options to `sudo sh install.sh update`.
+
+For an offline update, use a trusted local binary for your architecture. The amd64 example assumes you have already verified the file’s authenticity. With `--from`, the installer skips checksum and signature downloads. It copies a regular file, rejects symlinks and runs the version check as the service user even if all instances are stopped.
+
+```sh
+sudo retr update --from ./retriever-linux-amd64
+```
+
+For `--mirror`, use an HTTPS release directory URL ending in `vX.Y.Z`. Both a static server and a [GitHub Releases mirror](sources.md) can serve this path. The directory must contain `SHA256SUMS`, the binary for the selected architecture and, when Cosign is installed, `<binary name>.sigstore.json`. The installer checks that the binary version matches the directory tag. Signature verification still uses the Retriever release workflow on GitHub. The installer skips the GitHub lookup for the latest release.
+
+```sh
+sudo retr update --mirror https://mirror.example.org/nikoano/retriever/releases/download/v0.8.0
+```
+
+If the mirror requires authentication, append `--netrc-file /root/retriever.netrc`. Use a dedicated file with mode `0600` containing the line `machine mirror.example.org login reader password REPLACE_WITH_PASSWORD`. Replace the hostname and password with your own. With this option the mirror must serve files without redirects.
+
+### Removal
 
 Uninstalling requires no network access. The `uninstall` command removes the services, the binary, and its short symlink. It keeps the user account, configurations, and working directories, including keys and cached files, for a future installation.
 

@@ -21,7 +21,7 @@
 
 ## GitHub Actions
 
-[构建工作流](.github/workflows/build.yml)检查代码格式，运行 ShellCheck 和安装脚本测试。CI 还会核对配置示例，并使用 Pebble 运行本地 ACME 测试。amd64 和 arm64 两种运行器都会运行 Clippy 和 Cargo 测试，并构建使用 musl 的二进制文件。要在 Linux 上复现构建过程，请参阅[构建镜像](docs/zh-CN/deploy.md#构建镜像)。
+[构建工作流](.github/workflows/build.yml)检查代码格式，运行 ShellCheck，并测试安装和发布脚本。amd64 和 arm64 运行器都会运行 Clippy、Cargo 测试和使用 Pebble 的本地 ACME 测试，然后构建使用 musl 的二进制文件。CI 在两种架构上分别构建镜像，并使用 Compose 和 Kubernetes 示例中的八种配置[运行该镜像](tests/deploy.py)。对于镜像服务，CI 会检查提供密码和不提供密码时 `/v2/` 的响应。对于 SmartDNS，CI 会发送 DoT 和 DoH 请求并验证存储卷的写入。检查使用临时证书，无需访问集群。amd64 运行器还会核对 `examples/configs` 中的 YAML 和 ENV 配置对。要在 Linux 上复现构建过程，请参阅[构建镜像](docs/zh-CN/deploy.md#构建镜像)。
 
 CI 使用 `cargo audit` 对照 RustSec 数据库检查 `Cargo.lock`，使用 `cargo deny --locked check licenses` 按照 [deny.toml](deny.toml) 检查依赖项的许可证。这两项检查还会每周运行一次。已知漏洞会阻止发布，停止维护的依赖项会在日志中产生警告。Dependabot 每周检查 Cargo 依赖和 GitHub Actions 的更新。
 

@@ -2,7 +2,7 @@ use std::{
 	collections::VecDeque,
 	pin::Pin,
 	sync::{
-		Arc, OnceLock,
+		Arc, Mutex, OnceLock, Weak,
 		atomic::{AtomicU64, Ordering::Relaxed},
 	},
 	task::{Context as TaskContext, Poll},
@@ -23,6 +23,8 @@ use super::{Client, Identity, Limits, Ssh};
 
 #[derive(Default)]
 pub struct Stats {
+	reconnect: Notify,
+	reverse: Mutex<Weak<client::Handle<Client>>>,
 	pub connections: AtomicU64,
 	pub opening: AtomicU64,
 	pub channels: AtomicU64,
@@ -211,6 +213,21 @@ impl AsyncWrite for Stream {
 }
 
 impl Pool {
+	pub fn reconnect(&self) {
+		self.start();
+		self.stats.reconnect.notify_one();
+	}
+	pub fn reverse_ready(&self) -> bool {
+		self.identity.cfg.reverse.is_empty()
+			|| self
+				.stats
+				.reverse
+				.lock()
+				.unwrap()
+				.upgrade()
+				.is_some_and(|handle| !handle.is_closed())
+	}
+
 	pub fn stats(&self) -> &Stats {
 		// Разрешения учитывают и запросы, ещё не полученные диспетчером.
 		self.stats.queued.store(
@@ -485,11 +502,25 @@ async fn manage(
 				Some(r) => pending.push_back(r),
 				None => break,
 			},
+			_ = stats.reconnect.notified(), if !stopping => {
+				opening.shutdown().await;
+				*stats.reverse.lock().unwrap() = Weak::new();
+				for conn in ready.drain(..) {
+					let _ = timeout(Duration::from_secs(1),conn.handle.disconnect(russh::Disconnect::ByApplication, "reconnect", "en")).await;
+				}
+				retry_at = Instant::now();
+				resume = retry_at;
+				failures = 0;
+			},
 			_ = wake.notified() => {},
 			_ = check.tick() => {},
 			Some(result) = opening.join_next(), if !opening.is_empty() => {
 				match result.map_err(anyhow::Error::from).and_then(|r| r) {
 					Ok(connection) => {
+						if connection.reverse {
+							// login возвращается лишь после подтверждения всех удалённых портов.
+							*stats.reverse.lock().unwrap() = Arc::downgrade(&connection.handle);
+						}
 						ready.push(connection);
 						failures = 0;
 						retry_at = Instant::now();

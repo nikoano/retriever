@@ -29,7 +29,7 @@ chmod +x retriever-linux-amd64
 sudo ./retriever-linux-amd64 install
 ```
 
-每次为安装或更新下载二进制文件时，安装程序都会校验 SHA-256。若安装程序能通过系统 `PATH` 找到 `cosign`（如 `/usr/local/bin/cosign`），它会先确定最新版本对应的 `vX.Y.Z` 标签，再下载该标签下的文件，并使用 Cosign 3 验证二进制文件的签名。验证范围包括 Retriever 的发布工作流、版本标签和 GitHub OIDC 签发者。若无法确定标签、下载签名或验证签名，安装程序会在运行新的二进制文件前停止。
+每次为安装或更新下载二进制文件时，安装程序都会校验 SHA-256。若安装程序能通过系统 `PATH` 找到 `cosign`（如 `/usr/local/bin/cosign`），它会从镜像地址中读取 `vX.Y.Z` 标签，或查询 GitHub 最新版本的标签，再下载该标签下的文件，并使用 Cosign 3 验证二进制文件的签名。验证范围包括 Retriever 的发布工作流、版本标签和 GitHub OIDC 签发者。若无法确定标签、下载签名或验证签名，安装程序会在运行新的二进制文件前停止。
 
 如果没有安装 `cosign`，安装程序会发出警告并继续安装或更新。此时只检查同一版本提供的 SHA-256 校验和。这项检查可以发现文件损坏，无法确认发布者身份。
 
@@ -99,6 +99,28 @@ sudo retr uninstall
 这两个操作都影响所有实例。`update` 命令更新二进制文件。若需更新某个实例的服务定义，请为该实例重新执行 `install`。
 
 更新时，安装程序会用新的二进制文件验证所有运行中服务的配置，再以原子操作替换旧的二进制文件，并且只重启正在运行的服务。重启后，安装程序会立即检查服务状态。如果发现有服务未运行，安装程序会恢复上一个版本的二进制文件，并尝试用它重启这些服务。
+
+### 选择更新来源
+
+`update` 需要 util-linux 或 BusyBox 提供的 `flock`。更新或回滚过程中再次执行 `update` 会报错。安装程序退出时会自动释放锁。
+
+`update` 默认使用 GitHub 上的最新版本。从 0.8.0 开始，可以选择以下两种其他来源之一。更新旧版本时，可以下载并验证 0.8.0 或更高版本的 `install.sh`，然后将相同参数传给 `sudo sh install.sh update`。
+
+离线更新时，请使用与本机架构匹配且来源可信的本地二进制文件。以下 amd64 示例假设已验证文件的真实性。使用 `--from` 时，安装程序会跳过校验和文件与签名的下载。它只复制普通文件，拒绝符号链接。即使所有实例都已停止，也会以服务用户身份运行版本检查。
+
+```sh
+sudo retr update --from ./retriever-linux-amd64
+```
+
+`--mirror` 需要指定以 `vX.Y.Z` 结尾的 HTTPS 版本目录地址。静态文件服务器和 [GitHub Releases 镜像](sources.md) 都支持这种路径。目录中需要提供 `SHA256SUMS` 和对应架构的二进制文件。如果安装了 Cosign，还需要提供 `<二进制文件名>.sigstore.json`。安装程序会比对二进制文件版本与目录中的版本标签，验签时仍使用 GitHub 上的 Retriever 发布工作流身份。无需向 GitHub 查询最新版本。
+
+```sh
+sudo retr update --mirror https://mirror.example.org/nikoano/retriever/releases/download/v0.8.0
+```
+
+如果镜像需要认证，请在命令后添加 `--netrc-file /root/retriever.netrc`。使用权限为 `0600` 的专用文件，内容为 `machine mirror.example.org login reader password REPLACE_WITH_PASSWORD`。请替换域名和密码。启用该选项时，镜像必须直接提供文件，不能重定向。
+
+### 卸载
 
 卸载无需联网。`uninstall` 命令会移除服务、二进制文件和指向它的短名称符号链接。用户账户、配置和工作目录（包括密钥和缓存文件）都会保留，以便日后重新安装。
 

@@ -12,9 +12,11 @@ on:
       - 'CHANGELOG.md'
       - 'deny.toml'
       - '.gitattributes'
-      - 'examples/configs/**'
+      - 'examples/**'
+      - 'sites/**'
       - '.github/release.sh'
       - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES'
       - 'install.sh'
       - '.github/release.Dockerfile'
       - '.github/workflows/build.yml'
@@ -114,7 +116,7 @@ jobs:
       - name: Подготовить сборку с musl
         run: |
           sudo apt-get update
-          sudo apt-get install -y musl-tools openssh-client openssl cmake
+          sudo apt-get install -y musl-tools openssh-client openssl cmake python3-yaml
           rustc --version
           rustup target add "$TARGET"
 
@@ -151,11 +153,59 @@ jobs:
           cargo build --locked --release --target "$TARGET" --bin retriever
           cp "target/$TARGET/release/retriever" retriever-linux-${{ matrix.arch }}
 
+      - name: Скачать и сверить Xray-core и sing-box для тестов VLESS
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -eu
+          mkdir -m 700 "$RUNNER_TEMP/interop"
+          cd "$RUNNER_TEMP/interop"
+          case "$ARCH" in
+            amd64)
+              xray_asset=Xray-linux-64.zip
+              xray_sha=70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e
+              sing_sha=4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec
+              ;;
+            arm64)
+              xray_asset=Xray-linux-arm64-v8a.zip
+              xray_sha=8285bb6947cd549abdee391ec022860bdf1230a410b4fc57bd2ecbedbe9c4bd6
+              sing_sha=ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182
+              ;;
+            *) exit 1 ;;
+          esac
+          sing_pkg="sing-box-1.14.11-linux-$ARCH"
+          fetch_test_archive() {
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 180 \
+              "https://github.com/$1" -o "$2"
+            echo "$3  $2" | sha256sum --strict -c -
+          }
+          fetch_test_archive "XTLS/Xray-core/releases/download/v26.12.22/$xray_asset" xray.zip "$xray_sha"
+          fetch_test_archive "SagerNet/sing-box/releases/download/v1.14.11/$sing_pkg.tar.gz" sing-box.tar.gz "$sing_sha"
+          python3 -c 'from zipfile import ZipFile; ZipFile("xray.zip").extract("xray")'
+          tar xOzf sing-box.tar.gz "$sing_pkg/sing-box" > sing-box
+          chmod 700 xray sing-box
+
+      - name: Проверить сайты, HTTPS и совместимость VLESS с Xray-core и sing-box на loopback
+        run: |
+          sudo unshare --net sh -ec '
+            ip link set lo up
+            exec runuser -u "$SUDO_USER" -- /usr/bin/python3 -B tests/transport.py \
+              --binary "$1" --xray "$2/xray" --sing-box "$2/sing-box"
+          ' check "target/$TARGET/release/retriever" "$RUNNER_TEMP/interop"
+
       - name: Сверить примеры YAML и ENV
         if: matrix.arch == 'amd64'
+        run: /usr/bin/python3 tests/config_examples.py --binary "target/$TARGET/release/retriever"
+
+      - name: Запустить образ с конфигурациями Compose и Kubernetes
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
-          sudo apt-get install -y python3-yaml
-          /usr/bin/python3 tests/config_examples.py --binary "target/$TARGET/release/retriever"
+          context=$(mktemp -d)
+          cp LICENSE "retriever-linux-$ARCH" "$context/"
+          docker buildx build --platform "linux/$ARCH" --load -t retriever:smoke \
+            -f .github/release.Dockerfile "$context"
+          /usr/bin/python3 tests/deploy.py --image retriever:smoke
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

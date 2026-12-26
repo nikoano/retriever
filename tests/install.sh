@@ -13,19 +13,41 @@ cp install.sh "$root/"
 printf 'root:x:0:0::/:/bin/sh\n' > "$root/etc/passwd"
 printf 'root:x:0:\n' > "$root/etc/group"
 chroot "$root" /bin/busybox --install -s /bin
+# В Ubuntu пакет busybox-static собран без flock.
+if [ ! -x "$root/bin/flock" ]; then
+	cp "$(command -v flock)" "$root/bin/flock"
+	ldd "$root/bin/flock" | awk '/\// { for(i=1;i<=NF;i++) if($i~/^\//) print $i }' | while read -r lib; do
+		mkdir -p "$root$(dirname "$lib")"
+		cp "$lib" "$root$lib"
+	done
+fi
 
 cat > "$root/bin/fake" <<'STUB'
 #!/bin/sh
 set -eu
 tool=${0##*/}
 echo "$tool $*" >> /log
+if [ -f /race ] && { [ "$1" = restart ] || [ "${2:-}" = restart ]; }; then
+	rm /race
+	if sh /install.sh update --from /saved-update 2>/race-result; then exit 1; fi
+fi
 case "$tool" in
 	sleep) ;;
 	curl)
+		[ "$1 $2 $3" = "-qfsSL --proto =https" ]
 		if [ "$4" = https://github.com/nikoano/retriever/releases/latest ]; then
 			[ "$5 $6 $7 $8" = '-o /dev/null --write-out %{url_effective}' ]
 			cat /release-url
 			exit 0
+		fi
+		[ "$7 $8 $9" = "--globoff --proto-redir =https" ]
+		if [ -f /expect-netrc ]; then
+			[ "$#" = 13 ]
+			[ "${10}" = --netrc-file ]
+			[ "${11}" = '/mirror auth' ]
+			[ "${12} ${13}" = '--max-redirs 0' ]
+		else
+			[ "$#" = 9 ]
 		fi
 		case "$4" in
 			*/retriever-linux-*.sigstore.json)
@@ -90,6 +112,11 @@ cat > /artifact <<'EOF'
 #!/bin/sh
 set -eu
 [ "$(id -u)" = 381 ]
+if [ "$1" = version ]; then
+	test -z "${RETR_MIRROR__AUTH__PASSWORD:-}"
+	echo 'retriever 1.2.3'
+	exit 0
+fi
 [ "$(pwd)" = "/var/lib/retriever/$(basename "$3" .yaml)" ]
 [ -r "$3" ]
 if [ -f /expect-env ]; then
@@ -100,6 +127,15 @@ fi
 [ "$1" = check ] && [ "$2" = --config ] && [ -f "$3" ] && ! grep -q '^invalid' "$3"
 exit $?
 EOF
+candidate_unchanged() {
+	cmp /saved-update /usr/local/bin/retriever
+	sum=$(sha256sum /saved-update)
+	test "${sum%% *}" = "$(cat /etc/retriever/.binary-sha256)"
+}
+reject_update() {
+	if sh /install.sh update "$@"; then exit 1; fi
+	candidate_unchanged
+}
 export RETR_MIRROR__AUTH__PASSWORD=unexpected
 for init in systemd openrc; do
 	if [ "$init" = systemd ]; then
@@ -143,7 +179,81 @@ for init in systemd openrc; do
 	rm /bad-signature
 	sh /install.sh update
 	cmp /artifact /usr/local/bin/retriever
+	# Собственный маршрут GitHub Releases. Ожидается исходная identity workflow.
+	mirror=https://mirror.example.org/nikoano/retriever/releases/download/v1.2.3
+	cp /usr/local/bin/retriever /saved-update
+	: > /log
+	for invalid in http://mirror.example.org/v1.2.3 https://user:secret@example.org/v1.2.3 \
+		https:///v1.2.3 https://example.org/latest 'https://example.org/v1.2.3?token=hidden' \
+		'https://example.org/tag#abc/v1.2.3'; do
+		reject_update --mirror "$invalid"
+	done
+	reject_update --mirror "$mirror" --from /artifact
+	reject_update --from /artifact --mirror "$mirror"
+	reject_update --mirror "$mirror" --mirror "$mirror"
+	reject_update --mirror "$mirror" --netrc-file /missing
+	reject_update --netrc-file /artifact
+	test ! -s /log
+	for error in no-bundle bad-signature corrupt; do
+		touch "/$error"
+		reject_update --mirror "$mirror"
+		rm "/$error"
+	done
+	: > /log
+	touch /expect-netrc
+	echo 'machine mirror.example.org login reader password mirror-secret' > '/mirror auth'
+	echo '# signed mirror' >> /artifact
+	sh /install.sh update --mirror "$mirror/" --netrc-file '/mirror auth'
+	cmp /artifact /usr/local/bin/retriever
+	test "$(grep -c '^curl ' /log)" = 3
+	test "$(grep '^curl ' /log | grep -Fc "$mirror/")" = 3
+	if grep '^curl ' /log | grep -Eq 'github.com|mirror-secret'; then exit 1; fi
+	rm /expect-netrc '/mirror auth'
+
+	# Без сетевых обращений, даже при наличии Cosign. Путь может содержать пробелы.
+	: > /log
 	touch /bad-signature
+	cp /usr/local/bin/retriever /saved-update
+	cp /artifact '/local update'
+	echo '# local' >> '/local update'
+	chmod 600 '/local update'
+	ln -s '/local update' /alias
+	touch /empty
+	reject_update --from /missing
+	reject_update --from /empty
+	reject_update --from /alias
+	reject_update --from /etc
+	reject_update --from /artifact --from /artifact
+	sh /install.sh stop
+	printf '%s\n' '#!/bin/sh' 'echo hello' > /foreign
+	reject_update --from /foreign
+	printf '%s\n' '#!/bin/sh' 'echo retriever 1.0.0' 'echo hello' > /foreign
+	reject_update --from /foreign
+	rm /foreign
+	sh /install.sh update --from '/local update'
+	test ! -e "/run/$main"
+	cmp '/local update' /usr/local/bin/retriever
+	sh /install.sh start
+	cp '/local update' /saved-update
+	echo 'bad-start' >> '/local update'
+	instances=$(stat -c '%d:%i' /etc/retriever/.instances)
+	touch /race
+	reject_update --from '/local update'
+	grep -q 'обновление уже выполняется' /race-result
+	rm /race-result
+	test "$(stat -c '%d:%i' /etc/retriever/.instances)" = "$instances"
+	test -e "/run/$main"
+	if grep -Eq '^(curl|cosign) ' /log; then exit 1; fi
+	# Сбой между заменой файла и запуском службы тоже должен восстанавливать версию.
+	sed -i '/^bad-start/d' '/local update'
+	echo '# next' >> '/local update'
+	sed '/^mark_binary() {/a\
+		if [ ! -f /failed-once ]; then touch /failed-once; return 1; fi' /install.sh > /fault.sh
+	if sh /fault.sh update --from '/local update'; then exit 1; fi
+	candidate_unchanged
+	test -f /failed-once
+	test -e "/run/$main"
+	rm /fault.sh /failed-once /empty /alias '/local update' /saved-update
 	sh /install.sh uninstall --purge
 	sh /install.sh install --from /artifact
 	sh /install.sh uninstall --purge
@@ -217,6 +327,26 @@ for init in systemd openrc; do
 	cmp /artifact /usr/local/bin/retriever
 	test ! -e "/run/$named"
 	test -e "/run/$main"
+	# Без Cosign остаются обязательными SHA-256 и сверка номера версии с каталогом.
+	cp /usr/local/bin/retriever /saved-update
+	reject_update --mirror https://mirror.example.org/v9.9.9
+	touch /corrupt
+	reject_update --mirror "$mirror"
+	rm /corrupt
+	echo invalid >> /etc/retriever/config.yaml
+	reject_update --from /artifact
+	reject_update --mirror "$mirror"
+	sed -i '/^invalid/d' /etc/retriever/config.yaml
+	echo 'bad-start' >> /artifact
+	reject_update --mirror "$mirror"
+	sed -i '/^bad-start/d' /artifact
+	echo '# mirror' >> /artifact
+	sh /install.sh update --mirror "$mirror" 2>/warning
+	grep -q 'Cosign.*SHA-256' /warning
+	cmp /artifact /usr/local/bin/retriever
+	test ! -e "/run/$named"
+	test -e "/run/$main"
+	rm /saved-update
 	grep -qx custom /etc/retriever/test.yaml
 	touch /var/lib/retriever/config/existing
 	if [ "$init" = systemd ]; then

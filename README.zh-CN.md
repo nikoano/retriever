@@ -9,7 +9,7 @@
 
 <img src="assets/retriever.gif" align="right" width="400" alt="21 张狗狗照片，第一张是拉布拉多寻回犬">
 
-**一个 Linux 可执行文件，提供 SOCKS5、HTTP 代理、SSH 隧道和只读软件包镜像服务。** 各服务可单独启用，也可共享出站连接池。SSH 转发可以直接使用已有的 OpenSSH 服务器。
+**一个 Linux 可执行文件，提供 SOCKS5、HTTP 和 HTTPS 代理、支持 TLS 或 REALITY 的 VLESS、SSH 隧道、SmartDNS 和只读软件包镜像服务。** 各服务可单独启用，也可共享上游列表。SSH 转发可以直接使用已有的 OpenSSH 服务器。
 
 **默认不把镜像或软件包写入磁盘。** Retriever 从上游流式传输文件。可以为磁盘缓存设置容量上限、过期时间，或同时设置两者。缓存未命中时仍需连接上游。
 
@@ -28,6 +28,8 @@ curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install
 如果命令名可用，安装脚本会创建短命令 `retr`。如果提示名称已被占用，请将下方命令中的 `retr` 替换为 `/usr/local/bin/retriever`。容器部署请参阅 [Docker、Compose、Podman 和 Kubernetes](docs/zh-CN/deploy.md)。
 
 使用 `sudo retr update` 更新服务。`sudo retr uninstall` 会保留数据。加上 `--purge` 还会删除已注册实例的配置和工作目录。
+
+无法访问 GitHub 时，可以使用 `--from` 从可信本地二进制文件[更新](docs/zh-CN/install.md)，也可通过 `--mirror` 指定某一版本的 HTTPS 目录。
 
 ## 使用
 
@@ -82,17 +84,19 @@ docker pull mirror.example.com/quay.io/argoproj/argocd:v3.1.7
 
 ## 配置
 
-默认服务的配置文件为 `/etc/retriever/config.yaml`。编辑后请检查配置并重启服务。以下示例假定本机端口 1081 上已有 SOCKS5 代理，3129 上已有备用 HTTP 代理。
+修改 `/etc/retriever/config.yaml` 后，请以服务账户的身份在服务的工作目录中验证配置。这样可以检查密钥文件的读取权限，并按服务实际运行时的方式解析相对路径。验证通过后，可以重启服务并查看日志。
 
 ```sh
-sudo retr check -c /etc/retriever/config.yaml
+sudo -u retriever sh -c 'cd /var/lib/retriever/config && retriever check --config /etc/retriever/config.yaml'
 sudo retr restart
 sudo retr logs
 ```
 
 ### 出站连接
 
-新连接按顺序尝试直连、SOCKS5、HTTP CONNECT、HTTPS 或 SSH 等已配置的出口。只有允许直连时才加入 `direct`。镜像服务在本地解析域名并验证公网 IP，然后通过所选出口连接。普通 SOCKS5 和 SSH 转发支持远程域名解析。
+新连接按顺序尝试直连、SOCKS5、HTTP CONNECT、HTTPS、SSH 或 VLESS 等已配置的出口。只有允许直连时才加入 `direct`。
+
+以下示例假定本机端口 1081 上已有 SOCKS5 代理，3129 上已有备用 HTTP 代理。
 
 ```yaml
 socks:
@@ -106,9 +110,31 @@ upstreams:
     address: 127.0.0.1:3129
 ```
 
+应用连接本地 SOCKS5，Retriever 通过远程 [HTTPS 代理](docs/zh-CN/https.md)或 [VLESS](docs/zh-CN/vless.md) 转发 TCP 流量。
+
+HTTPS 代理可以在同一端口提供五个内置多页网站中的一个，也可以提供自备的静态文件。将 `http.site.theme` 设为 `ceramics` 等主题名称即可启用内置网站。所有网站文件均已包含在可执行文件中。CONNECT 仍需提供用户名和密码。
+
+VLESS 使用单独的端口和保密的 UUID 进行身份验证。客户端和服务端均支持 TLS 和 REALITY。两种模式都可以启用 Vision。四种组合均已在两个 Retriever 实例之间进行测试，也已与 Xray-core 和 sing-box 完成双向互操作测试。
+
 [SSH 密钥](docs/zh-CN/ssh.md#在-yaml-和环境变量中配置密钥)可通过文件路径、YAML 文本或环境变量提供。可以用 `serverHostKey` 指定服务器的 `.pub` 公钥，也可以用 `knownHosts` 或 `knownHostsContent` 验证服务器身份。若三者都未设置，客户端会读取运行用户的 `~/.ssh/known_hosts`，并拒绝未知密钥。
 
 设置 `socks.udp: true` 可启用 [SOCKS5 UDP](docs/zh-CN/udp.md)。此功能需要 `direct` 或 `socks5` 出口，客户端还需能够访问动态分配的 UDP 端口。可使用 `--metrics-listen 127.0.0.1:9091` 单独启用 [Prometheus 指标](docs/zh-CN/metrics.md)。两项功能默认均关闭。
+
+在 [`dns.mode: auto`](docs/zh-CN/configuration.md#dns) 模式下，镜像服务通过 `direct` 直连时使用系统 DNS，其他出口使用 DNS over HTTPS（DoH）。普通代理可以将域名交给远端解析。可选择 `doh` 并配置[共用解析器列表](examples/configs/mirror-doh.yaml)，也可选择 `system` 关闭 DoH。
+
+### SmartDNS
+
+[SmartDNS](docs/zh-CN/smart-dns.md) 提供免密码的 DoT 和 DoH 服务。在 Android 的“私人 DNS”设置中填入服务器主机名即可。[未配置规则](examples/configs/dns-only.yaml)时，客户端会收到普通 DNS 应答。局域网也可启用[使用 UDP 和 TCP 的普通 DNS](examples/configs/dns-plain.yaml)。
+
+[路由规则](docs/zh-CN/routing.md)可按域名、网段或 IP 所属国家选择路由。对于选定的网站，Retriever 在 TCP 443 端口上按主机名（SNI）转发 TLS 流量，其他网站仍然直连。[单台 VPS 配置示例](examples/configs/smart-dns.yaml)。可按客户端 IP 分别限制 DNS 和 SNI 的访问。
+
+### 通过 Telegram 管理
+
+通过 `telegram` 配置段启用[内置机器人](docs/zh-CN/telegram.md)。管理员可以在私聊中查询域名路由、查看统计信息、出口状态和证书有效期、刷新列表或清理缓存。机器人采用长轮询，无需开放入站端口。统计信息仅保存在内存中。
+
+管理员可以通过向导中的按钮创建配置、导入 YAML 并在内存中临时应用配置，进程重启后即失效。机器人继续使用启动时的 `telegram` 配置和通信路径。单独确认后，机器人会将完整的启动配置、临时配置或草稿以 YAML 格式发送到 Telegram，**其中包含所有密钥和密码**。
+
+每次应用前，Doctor 都会检查草稿中的出口。如果配置的出口全部不可用，现有服务保持不变。试用时可选择在五分钟后自动恢复上一次配置。选择保留配置只会取消计时器，配置仍保存在内存中。
 
 ### 配置优先级与缓存
 
@@ -143,11 +169,13 @@ cargo build --release --locked
 
 - [命令行、TLS 与缓存](docs/zh-CN/configuration.md) · [Linux](docs/zh-CN/install.md) · [SSH](docs/zh-CN/ssh.md)
 - [Docker, Compose, Podman, Kubernetes](docs/zh-CN/deploy.md)
+- [使用 Compose 和 Kubernetes 部署 SmartDNS](docs/zh-CN/deploy.md#smartdns)
 - [Docker Engine, containerd, k3s, k0s, CRI-O](docs/zh-CN/containers.md)
 - [Maven, npm, PyPI, Helm, GitHub Releases, APT, …](docs/zh-CN/sources.md)
 - [同一主机上的多个用户名](docs/zh-CN/sources.md#同一主机上的多个用户名)
 - [SSH 连接选择与测试](docs/zh-CN/ssh.md#根据负载选择连接)
-- [UDP](docs/zh-CN/udp.md) · [Prometheus](docs/zh-CN/metrics.md) · [FRP 兼容性](docs/zh-CN/frp.md) · [VLESS 测试](docs/zh-CN/vless.md)
+- [网站和 HTTPS 代理](docs/zh-CN/https.md) · [VLESS、TLS、REALITY 和 Vision](docs/zh-CN/vless.md) · [Telegram](docs/zh-CN/telegram.md)
+- [UDP](docs/zh-CN/udp.md) · [Prometheus](docs/zh-CN/metrics.md) · [FRP 兼容性](docs/zh-CN/frp.md)
 - [配置示例 · YAML 和环境变量](examples/configs/README.zh-CN.md)
 - [Docker Compose · YAML](examples/compose.yaml) · [Docker Compose · ENV](examples/compose-env.yaml)
 - [Kubernetes · YAML](examples/kubernetes-file.yaml) · [Kubernetes · ENV](examples/kubernetes.yaml)

@@ -2,6 +2,8 @@
 """Сверка YAML и .env из examples/configs без запуска служб или контейнеров."""
 
 import argparse
+import base64
+import secrets
 import json
 import os
 import re
@@ -43,8 +45,18 @@ def fixtures(root):
 		"SSH_HOST_KEY_CONTENT": (root / "host").read_text(),
 		"SSH_AUTHORIZED_KEYS_CONTENT": (root / "client.pub").read_text() + (root / "second-client.pub").read_text(),
 		"TLS_CERT": str(root / "tls.crt"), "TLS_KEY": str(root / "tls.key"),
+		"TELEGRAM_TOKEN": "123456789:mock-not-a-real-token", "TELEGRAM_ADMIN_ID": "123456789",
+		"INSTANCE_NAME": "test-eu-01", "SERVER_IP": "192.0.2.33",
+		"SMART_DNS_DOMAIN": "dns.example.org", "SMART_DNS_IP": "192.0.2.123",
+		"SMART_DNS_CERT": str(root / "tls.crt"), "SMART_DNS_KEY": str(root / "tls.key"),
 		"MIRROR_URL": "https://mirror.example.org", "MIRROR_DOMAIN": "mirror.example.org",
 		"PROXY_DOMAIN": "proxy.example.org", "UPSTREAM_ADDRESS": "upstream.example.org:443",
+		"SITE_DIRECTORY": str(EXAMPLES.parent / "site"), "VLESS_DOMAIN": "vless.example.org",
+		"REALITY_SERVER_NAME": "site.example.org", "REALITY_TARGET": "127.0.0.1:9443",
+		"REALITY_PRIVATE_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="),
+		"REALITY_PUBLIC_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("="),
+		"REALITY_SHORT_ID": "0102030405060708",
+		"VLESS_UUID": "e1bced4f-4bdb-40bc-bd80-fa866c51a079",
 		"REVERSE_LISTEN": "127.0.0.1:18080", "MIRROR_PASSWORD": "mock-mirror+=_",
 		"METRICS_PASSWORD": "mock-metrics+=_",
 		"UPSTREAM_PASSWORD": "mock-upstream+=_", "PROXY_PASSWORD": "mock-proxy+=_",
@@ -72,7 +84,7 @@ def decode(values):
 		node = config
 		for parent in parents:
 			node = node.setdefault(parent, {})
-		if field in ("username", "password", "hostKeyContent", "authorizedKeysContent"):
+		if field in ("uuid", "privateKey", "publicKey", "shortId", "username", "password", "token", "hostKeyContent", "authorizedKeysContent"):
 			node[field] = value
 		else:
 			node[field] = yaml.safe_load(value)

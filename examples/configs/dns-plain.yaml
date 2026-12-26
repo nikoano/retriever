@@ -1,0 +1,5 @@
+smartDns:
+  plain:
+    listen: 127.0.0.1:53
+upstreams:
+  - type: direct

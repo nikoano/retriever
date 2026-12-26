@@ -1,0 +1,301 @@
+{
+	"brand": "Alder Fold",
+	"icon": "<rect width=\"40\" height=\"40\" rx=\"20\" fill=\"#204b35\"/><path fill=\"#def793\" d=\"M18 33C19 16 3 12 7 11Q16 10 20 24 19 6 33 7 34 19 23 23L21 33Z\"/>",
+	"subject": [
+		"Perennial field book",
+		"Дневник многолетников",
+		"多年生草花手册"
+	],
+	"title": [
+		"A garden in layers",
+		"Ярусы цветника",
+		"花境的层次"
+	],
+	"lead": [
+		"Follow a small prairie border through the growing season. Four flowers, a planting grid and a notebook for your own observations.",
+		"Наблюдаем за небольшим луговым цветником в течение сезона. Четыре растения, схема посадки и идеи для записей в садовом дневнике.",
+		"跟着一小片草原风格的花境度过生长季。认识四种花，规划种植间距，记下自己的观察。"
+	],
+	"alt": [
+		"Flowering perennials and grasses in nursery rows",
+		"Ряды многолетников и злаков в питомнике",
+		"苗圃里成行的宿根花卉与观赏草"
+	],
+	"collection": [
+		"Plant index",
+		"Растения",
+		"植物名录"
+	],
+	"intro": [
+		"The sketches show four silhouettes for a border inspired by North American grasslands. Flowering times shift with climate and exposure.",
+		"Четыре силуэта для цветника по мотивам североамериканских прерий. Сроки цветения зависят от климата и освещённости.",
+		"四种花形适合以北美草原为灵感的花境。花期随气候和日照条件而变化。"
+	],
+	"items": [
+		{
+			"slug": "aster",
+			"title": [
+				"New England aster",
+				"Астра новоанглийская",
+				"新英格兰紫菀"
+			],
+			"tag": [
+				"Symphyotrichum novae-angliae",
+				"Symphyotrichum novae-angliae",
+				"Symphyotrichum novae-angliae"
+			],
+			"lead": [
+				"A haze of violet flowers late in the season.",
+				"Фиолетовая дымка в конце сезона.",
+				"季末绽放的一片紫色花雾。"
+			],
+			"notes": [
+				"Branching stems put the colour near the top of the plant. In our border, a low band of grass crosses in front of the taller stems.",
+				"На ветвящихся побегах цветки собраны ближе к верхушке. У нас перед высокими стеблями проходит низкая полоса злаков.",
+				"分枝的茎把花色集中到植株上部。在我们的花境中，低矮的观赏草排在高茎前方。"
+			],
+			"trial": [
+				"Sketch the height of the flowering layer in September and compare it with the lawn edge.",
+				"В сентябре зарисуйте высоту цветущего яруса относительно края газона.",
+				"九月时画出花层高度，与草坪边缘作比较。"
+			],
+			"art": "<path d=\"M160 195Q99 112 99 91 M107 126q8-30 30-28Q124 116 107 126 M107 126q-32-12-29-28Q99 98 107 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(99 91)\" fill=\"#b2a1cf\"><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(45.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(90.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(135.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(180.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(225.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(270.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(315.00)\"/><circle r=\"10\" fill=\"#863e1d\"/></g><path d=\"M160 195Q156 112 156 51 M164 126q8-30 30-28Q181 116 164 126 M164 126q-32-12-29-28Q156 98 164 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(156 51)\" fill=\"#b2a1cf\"><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(45.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(90.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(135.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(180.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(225.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(270.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(315.00)\"/><circle r=\"10\" fill=\"#863e1d\"/></g><path d=\"M160 195Q213 112 213 74 M221 126q8-30 30-28Q238 116 221 126 M221 126q-32-12-29-28Q213 98 221 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(213 74)\" fill=\"#b2a1cf\"><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(45.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(90.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(135.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(180.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(225.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(270.00)\"/><ellipse rx=\"6\" ry=\"17\" cy=\"-15\" transform=\"rotate(315.00)\"/><circle r=\"10\" fill=\"#863e1d\"/></g>"
+		},
+		{
+			"slug": "coreopsis",
+			"title": [
+				"Lanceleaf coreopsis",
+				"Кореопсис ланцетный",
+				"剑叶金鸡菊"
+			],
+			"tag": [
+				"Coreopsis lanceolata",
+				"Coreopsis lanceolata",
+				"Coreopsis lanceolata"
+			],
+			"lead": [
+				"Bright yellow flowers rise on fine, flexible stems.",
+				"Ярко-жёлтые корзинки на тонких гибких стеблях.",
+				"明黄色花朵长在纤细柔韧的茎上。"
+			],
+			"notes": [
+				"The narrow leaves stay close to the ground while the flowers move above them. Small repeated groups carry yellow along the length of the path.",
+				"Узкие листья остаются у земли, а над ними покачиваются цветки. Повторяющиеся группы расставляют жёлтые акценты вдоль всей дорожки.",
+				"窄叶靠近地面，花朵在上方摇曳。沿小径重复种植几丛，就能串起一线黄色。"
+			],
+			"trial": [
+				"Step back to the far end of the path. Count how many separate groups you can still see.",
+				"Отойдите к дальнему концу дорожки. Посчитайте, сколько отдельных групп всё ещё различимо.",
+				"退到小径尽头，数一数还能分辨出几丛花。"
+			],
+			"art": "<path d=\"M160 195Q99 112 99 91 M107 126q8-30 30-28Q124 116 107 126 M107 126q-32-12-29-28Q99 98 107 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(99 91)\" fill=\"#f4bd3d\"><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(51.43)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(102.86)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(154.29)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(205.71)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(257.14)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(308.57)\"/><circle r=\"10\" fill=\"#863e1d\"/></g><path d=\"M160 195Q156 112 156 51 M164 126q8-30 30-28Q181 116 164 126 M164 126q-32-12-29-28Q156 98 164 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(156 51)\" fill=\"#f4bd3d\"><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(51.43)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(102.86)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(154.29)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(205.71)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(257.14)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(308.57)\"/><circle r=\"10\" fill=\"#863e1d\"/></g><path d=\"M160 195Q213 112 213 74 M221 126q8-30 30-28Q238 116 221 126 M221 126q-32-12-29-28Q213 98 221 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(213 74)\" fill=\"#f4bd3d\"><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(51.43)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(102.86)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(154.29)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(205.71)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(257.14)\"/><ellipse rx=\"8\" ry=\"14\" cy=\"-15\" transform=\"rotate(308.57)\"/><circle r=\"10\" fill=\"#863e1d\"/></g>"
+		},
+		{
+			"slug": "coneflower",
+			"title": [
+				"Purple coneflower",
+				"Эхинацея пурпурная",
+				"紫松果菊"
+			],
+			"tag": [
+				"Echinacea purpurea",
+				"Echinacea purpurea",
+				"Echinacea purpurea"
+			],
+			"lead": [
+				"A raised copper centre above soft pink petals.",
+				"Выпуклая медная середина над нежно-розовыми лепестками.",
+				"柔粉花瓣托着凸起的铜色花心。"
+			],
+			"notes": [
+				"Watch the petals change angle as each head opens. Once the pink fades, a cluster of dark cones holds the outline of the planting.",
+				"По мере раскрытия лепестки меняют наклон. Когда розовый цвет уходит, группа тёмных головок сохраняет очертания посадки.",
+				"花朵开放时，花瓣的角度逐渐变化。粉色褪去后，深色锥形花心依然勾勒出花丛的轮廓。"
+			],
+			"trial": [
+				"Draw one flower from the side every week. Mark the angle of the lowest petal.",
+				"Раз в неделю рисуйте один цветок сбоку. Отмечайте наклон нижнего лепестка.",
+				"每周从侧面画同一朵花，标记最低花瓣的角度。"
+			],
+			"art": "<path d=\"M160 195Q99 112 99 91 M107 126q8-30 30-28Q124 116 107 126 M107 126q-32-12-29-28Q99 98 107 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(99 91)\" fill=\"#d4866b\"><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(30.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(60.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(90.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(120.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(150.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(180.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(210.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(240.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(270.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(300.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(330.00)\"/><circle r=\"10\" fill=\"#863e1d\"/></g><path d=\"M160 195Q156 112 156 51 M164 126q8-30 30-28Q181 116 164 126 M164 126q-32-12-29-28Q156 98 164 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(156 51)\" fill=\"#d4866b\"><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(30.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(60.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(90.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(120.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(150.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(180.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(210.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(240.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(270.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(300.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(330.00)\"/><circle r=\"10\" fill=\"#863e1d\"/></g><path d=\"M160 195Q213 112 213 74 M221 126q8-30 30-28Q238 116 221 126 M221 126q-32-12-29-28Q213 98 221 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(213 74)\" fill=\"#d4866b\"><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(30.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(60.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(90.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(120.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(150.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(180.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(210.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(240.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(270.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(300.00)\"/><ellipse rx=\"7\" ry=\"18\" cy=\"-15\" transform=\"rotate(330.00)\"/><circle r=\"10\" fill=\"#863e1d\"/></g>"
+		},
+		{
+			"slug": "daisy",
+			"title": [
+				"White wood aster",
+				"Астра растопыренная",
+				"白林紫菀"
+			],
+			"tag": [
+				"Eurybia divaricata",
+				"Eurybia divaricata",
+				"Eurybia divaricata"
+			],
+			"lead": [
+				"Small white stars at the shaded end of the border.",
+				"Россыпь белых звёздочек у притенённого края цветника.",
+				"花境背阴处散落着白色小星星。"
+			],
+			"notes": [
+				"This woodland species connects our meadow planting to the tree line. Its small blooms stand out against darker foliage in dappled light.",
+				"Этот лесной вид связывает луговую посадку с опушкой. В пятнистой тени мелкие цветки выделяются на тёмном фоне листьев.",
+				"这种林地植物把草甸过渡到树下。斑驳的光影中，小白花在深色叶片前格外清晰。"
+			],
+			"trial": [
+				"Compare one patch in morning sun and afternoon shade. Record the time the last direct light leaves it.",
+				"Сравните куртину утром на солнце и после обеда в тени. Отметьте, когда уйдёт последний прямой луч.",
+				"对比早上的阳光和午后的树荫，记下最后一束直射光离开的时刻。"
+			],
+			"art": "<path d=\"M160 195Q99 112 99 91 M107 126q8-30 30-28Q124 116 107 126 M107 126q-32-12-29-28Q99 98 107 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(99 91)\" fill=\"#fff7db\"><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(25.71)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(51.43)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(77.14)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(102.86)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(128.57)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(154.29)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(180.00)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(205.71)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(231.43)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(257.14)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(282.86)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(308.57)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(334.29)\"/><circle r=\"10\" fill=\"#863e1d\"/></g><path d=\"M160 195Q156 112 156 51 M164 126q8-30 30-28Q181 116 164 126 M164 126q-32-12-29-28Q156 98 164 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(156 51)\" fill=\"#fff7db\"><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(25.71)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(51.43)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(77.14)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(102.86)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(128.57)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(154.29)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(180.00)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(205.71)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(231.43)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(257.14)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(282.86)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(308.57)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(334.29)\"/><circle r=\"10\" fill=\"#863e1d\"/></g><path d=\"M160 195Q213 112 213 74 M221 126q8-30 30-28Q238 116 221 126 M221 126q-32-12-29-28Q213 98 221 126\" fill=\"#427443\" stroke=\"#325f36\" stroke-width=\"2\"/><g transform=\"translate(213 74)\" fill=\"#fff7db\"><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(0.00)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(25.71)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(51.43)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(77.14)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(102.86)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(128.57)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(154.29)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(180.00)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(205.71)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(231.43)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(257.14)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(282.86)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(308.57)\"/><ellipse rx=\"5\" ry=\"16\" cy=\"-15\" transform=\"rotate(334.29)\"/><circle r=\"10\" fill=\"#863e1d\"/></g>"
+		}
+	],
+	"journal": [
+		"Garden diary",
+		"Садовый дневник",
+		"园圃日记"
+	],
+	"articles": [
+		{
+			"slug": "light",
+			"title": [
+				"A map of the light",
+				"Карта освещения",
+				"绘制日照图"
+			],
+			"lead": [
+				"One tracing of a flower bed can hold a whole day of shadows.",
+				"Как уместить движение тени за день на одном плане цветника.",
+				"在一张花坛平面图里记录一整天的阴影变化。"
+			],
+			"steps": [
+				[
+					[
+						"Morning",
+						"Утро",
+						"早晨"
+					],
+					[
+						"Mark the outline of the bed and any walls. Shade the areas still out of direct sun at nine.",
+						"Отметьте границы цветника и стены. Заштрихуйте участки, которые в девять ещё в тени.",
+						"画出花坛和围墙的轮廓，涂出九点仍在阴影中的区域。"
+					]
+				],
+				[
+					[
+						"Noon",
+						"Полдень",
+						"中午"
+					],
+					[
+						"Use a second colour at noon. Circle the pockets of shade that have stayed in place.",
+						"В полдень возьмите другой цвет. Обведите островки тени, которые остались на месте.",
+						"中午换一种颜色，把仍然没有阳光的地方圈起来。"
+					]
+				],
+				[
+					[
+						"Evening",
+						"Вечер",
+						"傍晚"
+					],
+					[
+						"Add one more layer before sunset. Repeat in another season to see the effect of the tree canopy.",
+						"Добавьте слой перед закатом. Повторите в другой сезон, чтобы оценить влияние кроны деревьев.",
+						"日落前再添一层。换个季节重复观察，看看树冠的影响。"
+					]
+				]
+			]
+		},
+		{
+			"slug": "rhythm",
+			"title": [
+				"Repeating a colour",
+				"Повтор цвета",
+				"重复一种颜色"
+			],
+			"lead": [
+				"Try a planting arrangement on paper before moving any plants.",
+				"Прежде чем пересаживать растения, попробуйте раскладку на бумаге.",
+				"移栽前，先在纸上尝试不同的布局。"
+			],
+			"steps": [
+				[
+					[
+						"Scale",
+						"Масштаб",
+						"比例"
+					],
+					[
+						"Draw the path and the border to the same scale. Mark the usual place you enter the garden.",
+						"Нарисуйте дорожку и цветник на подносе. Отметьте обычную точку входа в сад.",
+						"按相同比例画出小径与花境，标出平常入园的位置。"
+					]
+				],
+				[
+					[
+						"Groups",
+						"Группы",
+						"分组"
+					],
+					[
+						"Cut nine circles of one colour. Try three groups of three, then a group of five and two pairs.",
+						"Вырежьте девять кругов одного цвета. Разложите по три, затем попробуйте пятёрку и две пары.",
+						"剪出九个同色圆片。先分为三组，每组三片，再试试一组五片和两组两片。"
+					]
+				],
+				[
+					[
+						"Viewpoint",
+						"Точка обзора",
+						"视点"
+					],
+					[
+						"Look along the sketch from the entrance. Note which gaps remain visible behind the first group.",
+						"Посмотрите вдоль эскиза от входа. Отметьте, какие промежутки видны за первой группой.",
+						"从入口方向沿纸面观察，记下第一组之后仍能看到的空隙。"
+					]
+				]
+			]
+		}
+	],
+	"tool": {
+		"title": [
+			"Plant spacing",
+			"Шаг посадки",
+			"株距估算"
+		],
+		"lead": [
+			"Divide bed area by the area of one square in the planting grid. Round up for an initial count and check the edges on your plan.",
+			"Делим площадь на площадь одного квадрата посадочной сетки. Округляем вверх и проверяем крайние ряды на плане.",
+			"用花坛面积除以方格面积，向上取整得到初步株数，再核对边缘位置。"
+		],
+		"inputs": [
+			[
+				[
+					"Bed area, m²",
+					"Площадь цветника, м²",
+					"花坛面积，平方米"
+				],
+				6.0
+			],
+			[
+				[
+					"Centre spacing, cm",
+					"Шаг между центрами, см",
+					"中心间距，厘米"
+				],
+				50.0
+			]
+		],
+		"result": [
+			"Approximate plant count",
+			"Примерное число растений",
+			"预计株数"
+		],
+		"example": [
+			"A 6 m² border with 50 cm between centres gives 6 ÷ 0.25 = 24 plants.",
+			"На 6 м² с шагом 50 см получится 6 ÷ 0,25 = 24 растения.",
+			"花坛面积 6 平方米，株距 50 厘米，预计 6 ÷ 0.25 = 24 株。"
+		]
+	}
+}

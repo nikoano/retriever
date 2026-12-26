@@ -1,0 +1,10 @@
+socks:
+  listen: 127.0.0.1:1080
+upstreams:
+  - type: vless
+    address: ${UPSTREAM_ADDRESS}
+    uuid: ${VLESS_UUID}
+    serverName: ${REALITY_SERVER_NAME}
+    reality:
+      publicKey: ${REALITY_PUBLIC_KEY}
+      shortId: '${REALITY_SHORT_ID}'

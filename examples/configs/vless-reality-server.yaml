@@ -1,0 +1,10 @@
+vless:
+  listen: 0.0.0.0:443
+  uuid: ${VLESS_UUID}
+  reality:
+    serverName: ${REALITY_SERVER_NAME}
+    target: ${REALITY_TARGET}
+    privateKey: ${REALITY_PRIVATE_KEY}
+    shortId: '${REALITY_SHORT_ID}'
+upstreams:
+  - type: direct

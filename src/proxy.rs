@@ -33,7 +33,10 @@ use tokio_rustls::{
 };
 use tokio_rustls_acme::{AcmeAcceptor, AcmeConfig, CertCache, caches::DirCache};
 
+mod site;
 mod udp;
+
+pub use site::Site;
 
 pub type Reply = Response<Body>;
 pub fn error(code: StatusCode) -> Reply {
@@ -68,7 +71,7 @@ pub fn tls_check(cfg: &Tls) -> Result<Option<ServerConfig>> {
 	}
 }
 
-struct CertificateCache(PathBuf);
+pub(crate) struct CertificateCache(pub(crate) PathBuf);
 
 #[async_trait::async_trait]
 impl CertCache for CertificateCache {
@@ -106,12 +109,12 @@ impl CertCache for CertificateCache {
 }
 
 #[derive(Clone, Default)]
-struct Accept {
+pub(crate) struct Accept {
 	normal: Option<Arc<ServerConfig>>,
 	challenge: Option<AcmeAcceptor>,
 }
 impl Accept {
-	fn new(cfg: &Tls) -> Result<Self> {
+	pub(crate) fn new(cfg: &Tls) -> Result<Self> {
 		if let Tls::Auto {
 			domain,
 			directory,
@@ -159,7 +162,38 @@ impl Accept {
 		})
 	}
 
-	async fn accept(self, io: TcpStream) -> Result<Option<BoxIo>> {
+	pub(crate) fn with_alpn(mut self, protocols: &[&[u8]]) -> Self {
+		if let Some(config) = &mut self.normal {
+			Arc::make_mut(config).alpn_protocols = protocols.iter().map(|p| p.to_vec()).collect();
+		}
+		self
+	}
+
+	pub(crate) async fn vision(
+		self,
+		socket: TcpStream,
+	) -> Result<Option<beam_core::tls::TlsStream>> {
+		let cfg = self.normal.context("TLS required for Vision")?;
+		let (socket, conn) = if let Some(challenge) = self.challenge {
+			let Some(start) = challenge.accept(socket).await? else {
+				return Ok(None);
+			};
+			(
+				start.io,
+				start
+					.accepted
+					.into_connection(cfg)
+					.map_err(|(err, _)| err)?,
+			)
+		} else {
+			(socket, tokio_rustls::rustls::ServerConnection::new(cfg)?)
+		};
+		Ok(Some(
+			beam_core::tls::TlsStream::accept(socket, conn, Vec::new()).await?,
+		))
+	}
+
+	pub(crate) async fn accept(self, io: impl crate::Io + 'static) -> Result<Option<BoxIo>> {
 		let Some(cfg) = self.normal else {
 			return Ok(Some(Box::new(io)));
 		};
@@ -178,7 +212,8 @@ impl Accept {
 pub enum App {
 	Metrics(Option<Login>, Option<Arc<crate::cache::Cache>>),
 	Mirror(Gateway),
-	Http(Option<Login>),
+	Http(Option<Login>, Option<Site>),
+	Vless(crate::vless::Server),
 	Socks(Option<Login>, bool),
 	Tunnel(String, u16),
 }
@@ -189,7 +224,8 @@ pub async fn listener(addr: SocketAddr, tls: Tls, app: App, net: Arc<Network>) -
 	let accept = Accept::new(&tls)?;
 	let service = match &app {
 		App::Metrics(..) => None,
-		App::Http(_) => Some(Service::Http),
+		App::Http(..) => Some(Service::Http),
+		App::Vless(_) => Some(Service::Vless),
 		App::Mirror(_) => Some(Service::Mirror),
 		App::Tunnel(..) => Some(Service::Tunnel),
 		App::Socks(..) => Some(Service::Socks),
@@ -198,6 +234,7 @@ pub async fn listener(addr: SocketAddr, tls: Tls, app: App, net: Arc<Network>) -
 	let app = Arc::new(app);
 	let permits = Arc::new(tokio::sync::Semaphore::new(4096));
 	tracing::info!("listening on {addr}");
+	net.shutdown.ready().await;
 	loop {
 		let (io, slot) = tokio::select! {
 			biased;
@@ -219,16 +256,22 @@ pub async fn listener(addr: SocketAddr, tls: Tls, app: App, net: Arc<Network>) -
 				None
 			};
 			let metrics = net.metrics.clone();
-			let failed = match timeout(CONNECT_TIMEOUT, accept.accept(io)).await {
-				Ok(Ok(Some(io))) => {
-					let stream: BoxIo = match service {
-						Some(kind) => Box::new(metrics.measure(io, kind)),
-						None => io,
-					};
-					serve(stream, app, net, slot, endpoints).await.is_err()
+			let failed = if let App::Vless(v) = app.as_ref()
+				&& v.advanced()
+			{
+				crate::vless::session(io, v, accept, net).await.is_err()
+			} else {
+				match timeout(CONNECT_TIMEOUT, accept.accept(io)).await {
+					Ok(Ok(Some(io))) => {
+						let stream: BoxIo = match service {
+							Some(kind) => Box::new(metrics.measure(io, kind)),
+							None => io,
+						};
+						serve(stream, app, net, slot, endpoints).await.is_err()
+					}
+					Ok(Ok(None)) => false,
+					_ => true,
 				}
-				Ok(Ok(None)) => false,
-				_ => true,
 			};
 			if failed {
 				if let Some(kind) = service {
@@ -239,6 +282,25 @@ pub async fn listener(addr: SocketAddr, tls: Tls, app: App, net: Arc<Network>) -
 		});
 	}
 }
+pub(crate) async fn shared_mirror(
+	io: BoxIo,
+	app: Arc<App>,
+	net: Arc<Network>,
+	slot: Arc<tokio::sync::OwnedSemaphorePermit>,
+) -> Result<()> {
+	let metrics = net.metrics.clone();
+	let stream: BoxIo = if metrics.enabled {
+		Box::new(metrics.measure(io, Service::Mirror))
+	} else {
+		io
+	};
+	let result = serve(stream, app, net, slot, None).await;
+	if result.is_err() && metrics.enabled {
+		metrics.fail(Service::Mirror);
+	}
+	result
+}
+
 async fn serve(
 	mut io: BoxIo,
 	app: Arc<App>,
@@ -247,6 +309,7 @@ async fn serve(
 	endpoints: Option<udp::Endpoints>,
 ) -> Result<()> {
 	match app.as_ref() {
+		App::Vless(cfg) => return crate::vless::serve(io, cfg, net).await,
 		App::Socks(auth, udp) => {
 			let command =
 				timeout(CONNECT_TIMEOUT, socks_request(&mut io, auth.as_ref(), *udp)).await??;
@@ -293,9 +356,10 @@ async fn serve(
 								auth.as_ref(),
 							));
 						}
-						App::Http(auth) => {
-							(Service::Http, forward(req, auth.as_ref(), net, slot).await)
-						}
+						App::Http(auth, site) => (
+							Service::Http,
+							forward(req, auth.as_ref(), site.as_ref(), net, slot).await,
+						),
 						App::Mirror(gateway) => (Service::Mirror, gateway.serve(req, &net).await),
 						_ => unreachable!(),
 					};
@@ -414,9 +478,17 @@ fn strip(h: &mut header::HeaderMap) {
 async fn forward(
 	mut req: Request<Incoming>,
 	auth: Option<&Login>,
+	site: Option<&Site>,
 	net: Arc<Network>,
 	slot: Arc<tokio::sync::OwnedSemaphorePermit>,
 ) -> Result<Reply> {
+	if let Some(site) = site
+		&& req.uri().scheme().is_none()
+		&& req.uri().authority().is_none()
+		&& req.uri().path().starts_with('/')
+	{
+		return site.serve(req.method(), req.uri().path()).await;
+	}
 	if let Some(a) = auth {
 		let pair = req
 			.headers()
@@ -427,7 +499,11 @@ async fn forward(
 			let mut r = error(StatusCode::PROXY_AUTHENTICATION_REQUIRED);
 			r.headers_mut().insert(
 				header::PROXY_AUTHENTICATE,
-				header::HeaderValue::from_static("Basic realm=\"Retriever\""),
+				header::HeaderValue::from_static(if site.is_some() {
+					"Basic realm=\"proxy\""
+				} else {
+					"Basic realm=\"Retriever\""
+				}),
 			);
 			return Ok(r);
 		}

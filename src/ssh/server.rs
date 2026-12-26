@@ -123,6 +123,7 @@ async fn run_inner(
 	let (key, authorized) = cfg.keys()?;
 	cfg.host_key_content = None;
 	cfg.authorized_keys_content = None;
+	shutdown.ready().await;
 	let mut options = server::Config::default();
 	options.keys.push(key);
 	options.methods = russh::MethodSet::from(&[russh::MethodKind::PublicKey][..]);

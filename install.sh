@@ -138,6 +138,23 @@ EOF
 	fi
 }
 
+download() {
+	set -- -qfsSL --proto '=https' "$1" -o "$2" --globoff --proto-redir '=https'
+	if [ -n "$netrc" ]; then
+		# Данные зеркала нужны только на этом хосте.
+		set -- "$@" --netrc-file "$netrc" --max-redirs 0
+	fi
+	curl "$@"
+}
+
+release_tag() {
+	case "$1" in
+		''|*[!v0-9.]*) fail 'некорректный тег релиза' ;;
+	esac
+	printf '%s\n' "$1" | grep -Exq 'v[0-9]+[.][0-9]+[.][0-9]+' ||
+		fail 'ожидается тег релиза vX.Y.Z'
+}
+
 fetch_binary() {
 	case "$(uname -m)" in
 		x86_64|amd64) arch=amd64 ;;
@@ -147,26 +164,31 @@ fetch_binary() {
 	asset=retriever-linux-$arch
 	tag=
 	release=$repo/releases/latest/download
-	if command -v cosign >/dev/null; then
+	if [ -n "$mirror" ]; then
+		release=${mirror%/}
+		case "$release" in
+			*[[:space:]]*|*'@'*|*'?'*|*'#'*|*\\*) fail 'нужен URL зеркала без пароля, параметров и фрагмента' ;;
+		esac
+		printf '%s\n' "$release" | grep -Eq '^https://([[:alnum:]._-]+|\[[[:xdigit:]:.]+\])(:[0-9]+)?/' ||
+			fail 'нужен HTTPS URL каталога релиза на зеркале'
+		tag=${release##*/}
+		release_tag "$tag"
+	elif command -v cosign >/dev/null; then
 		# Файлы и identity должны относиться к одному и тому же тегу.
 		url=$(curl -qfsSL --proto '=https' "$repo/releases/latest" -o /dev/null --write-out '%{url_effective}')
 		tag=${url#"$repo/releases/tag/"}
-		case "$tag" in
-			''|*[!v0-9.]*) fail 'некорректный адрес последнего релиза' ;;
-		esac
 		[ "$url" = "$repo/releases/tag/$tag" ] || fail 'неожиданный адрес последнего релиза'
-		printf '%s\n' "$tag" | grep -Exq 'v[0-9]+[.][0-9]+[.][0-9]+' ||
-			fail 'ожидается тег релиза vX.Y.Z'
+		release_tag "$tag"
 		release=$repo/releases/download/$tag
 	fi
-	curl -qfsSL --proto '=https' "$release/SHA256SUMS" -o "$tmp/SHA256SUMS"
-	curl -qfsSL --proto '=https' "$release/$asset" -o "$tmp/new"
+	download "$release/SHA256SUMS" "$tmp/SHA256SUMS"
+	download "$release/$asset" "$tmp/new"
 	checksum=$(awk -v file="$asset" '$2 == file { print $1 }' "$tmp/SHA256SUMS")
 	[ "${#checksum}" = 64 ] || fail "не найдена контрольная сумма $asset"
 	actual=$(sha256sum "$tmp/new")
 	[ "${actual%% *}" = "$checksum" ] || fail "не совпадает SHA-256 для $asset"
-	if [ -n "$tag" ]; then
-		curl -qfsSL --proto '=https' "$release/$asset.sigstore.json" -o "$tmp/$asset.sigstore.json"
+	if command -v cosign >/dev/null; then
+		download "$release/$asset.sigstore.json" "$tmp/$asset.sigstore.json"
 		cosign verify-blob --bundle "$tmp/$asset.sigstore.json" \
 			--certificate-identity "$repo/.github/workflows/build.yml@refs/tags/$tag" \
 			--certificate-oidc-issuer https://token.actions.githubusercontent.com \
@@ -215,17 +237,26 @@ mark_binary() {
 	mv -f "$tmp/marker" "$marker"
 }
 
-check_config() {
-	# Новый бинарник проверяется до замены, из каталога и с правами службы.
+as_service() {
+	custom=$1
+	shift
 	chown root:retriever "$tmp"
 	chmod 710 "$tmp"
-	# shellcheck disable=SC2016
-	set -- -c 'cd "$1" && exec "$2" check --config "$3"' retriever-check "$work" "$1" "$conf"
 	if command -v runuser >/dev/null; then
 		set -- runuser -u retriever -- /bin/sh "$@"
 	else
 		set -- su -s /bin/sh retriever "$@"
 	fi
+	if [ "$custom" = yes ]; then
+		echo "Для проверки $unit используется окружение установщика. Нужны те же переменные, что у службы." >&2
+		"$@"
+	else
+		env -i PATH="$PATH" "$@"
+	fi
+}
+
+check_config() {
+	# Новый бинарник проверяется до замены, из каталога и с правами службы.
 	if [ "$init" = systemd ]; then
 		custom=no
 		if systemctl show -p Environment -p EnvironmentFiles -p PassEnvironment --value "$unit.service" 2>/dev/null | grep -q . ||
@@ -237,12 +268,8 @@ check_config() {
 	else
 		custom=no
 	fi
-	if [ "$custom" = yes ]; then
-		echo "Для проверки $unit используется окружение установщика. Нужны те же переменные, что у службы." >&2
-		"$@"
-	else
-		env -i PATH="$PATH" "$@"
-	fi
+	# shellcheck disable=SC2016
+	as_service "$custom" -c 'cd "$1" && exec "$2" check --config "$3"' retriever-check "$work" "$1" "$conf"
 }
 
 # До успешной проверки конфигурации сохраняем файлы, подготовленные администратором.
@@ -255,6 +282,17 @@ prepare_path() {
 }
 
 cleanup() {
+	# После замены до конца перезапуска откат нужен также при сбое записи маркера или сигнале.
+	if [ -f "$tmp/prev" ] && [ ! -e "$tmp/new" ]; then
+		trap '' HUP INT TERM
+		echo 'Возвращаю предыдущий бинарник Retriever' >&2
+		mv -f "$tmp/prev" "$bin" || fail "не удалось вернуть $bin, резервная копия в $tmp/prev"
+		mark_binary
+		for old in $running; do
+			instance_paths "$old"
+			control restart || echo "Проверь службу $unit" >&2
+		done
+	fi
 	if [ -f "$tmp/preflight" ]; then
 		if [ -f "$tmp/permissions" ]; then
 			while read -r owner mode path; do
@@ -347,8 +385,24 @@ EOF
 }
 
 update_binary() {
-	fetch_binary
+	if [ -n "$local_bin" ]; then
+		[ -f "$local_bin" ] && [ -s "$local_bin" ] && [ ! -L "$local_bin" ] ||
+			fail 'для --from нужен обычный непустой файл'
+		cp -- "$local_bin" "$tmp/new"
+	else
+		fetch_binary
+	fi
 	chmod 755 "$tmp/new"
+	# Проверяем и при остановленных экземплярах. Пользователь службы нужен до любой замены.
+	# shellcheck disable=SC2016
+	version=$(as_service no -c 'exec "$1" version' retriever-version "$tmp/new") ||
+		fail 'новый бинарник не запускается'
+	case "$version" in *[[:cntrl:]]*) fail 'некорректная версия Retriever' ;; esac
+	printf '%s\n' "$version" | grep -Eq '^retriever [0-9]+[.][0-9]+[.][0-9]+([+-][A-Za-z0-9.+-]+)?$' ||
+		fail 'файл не сообщает версию Retriever'
+	if [ -n "$mirror" ]; then
+		[ "$version" = "retriever ${tag#v}" ] || fail 'версия бинарника не соответствует тегу зеркала'
+	fi
 	running=
 	while IFS= read -r id; do
 		instance_paths "$id"
@@ -363,17 +417,9 @@ update_binary() {
 	mark_binary
 	for id in $running; do
 		instance_paths "$id"
-		if ! restart_service; then
-			echo "Ошибка запуска $unit, возвращаю предыдущий бинарник" >&2
-			mv -f "$tmp/prev" "$bin"
-			mark_binary
-			for old in $running; do
-				instance_paths "$old"
-				control restart || echo "Проверь службу $unit" >&2
-			done
-			exit 1
-		fi
+		restart_service || fail "ошибка запуска $unit после обновления"
 	done
+	rm "$tmp/prev"
 }
 
 uninstall() {
@@ -414,6 +460,8 @@ main() {
 	instance=config
 	purge=no
 	local_bin=
+	mirror=
+	netrc=
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
 			--instance)
@@ -425,13 +473,27 @@ main() {
 				[ "$command" = uninstall ] || fail '--purge допустим только при удалении'
 				purge=yes ;;
 			--from)
-				[ "$command" = install ] || fail '--from допустим только при установке'
+				case "$command" in install|update) ;; *) fail '--from допустим только при установке или обновлении' ;; esac
+				[ -z "$local_bin$mirror" ] || fail 'нужен один источник бинарника'
 				local_bin=${2:?не указан путь к бинарнику}
+				shift ;;
+			--mirror)
+				[ "$command" = update ] || fail '--mirror допустим только при обновлении'
+				[ -z "$local_bin$mirror" ] || fail 'нужен один источник бинарника'
+				mirror=${2:?не указан URL каталога релиза}
+				shift ;;
+			--netrc-file)
+				[ -z "$netrc" ] || fail 'повторный --netrc-file'
+				netrc=${2:?не указан путь к файлу netrc}
 				shift ;;
 			*) fail "неизвестный параметр $1" ;;
 		esac
 		shift
 	done
+	if [ -n "$netrc" ]; then
+		[ -n "$mirror" ] || fail '--netrc-file требует --mirror'
+		[ "$netrc" != - ] && [ -f "$netrc" ] && [ -r "$netrc" ] || fail 'нужен доступный файл netrc'
+	fi
 	if [ -d /run/systemd/system ]; then
 		init=systemd
 	elif command -v rc-service >/dev/null; then
@@ -454,15 +516,27 @@ main() {
 	elif [ "$command" = update ] && [ ! -x "$bin" ]; then
 		fail 'Retriever не установлен'
 	fi
+	if [ "$command" = update ]; then
+		# Список экземпляров при обновлении сохраняет inode. Блокировка живёт до выхода
+		# установщика, включая откат. Дочерние процессы не должны наследовать дескриптор.
+		exec 9< "$list"
+		if command -v flock >/dev/null; then
+			flock -n 9 || fail 'обновление уже выполняется или блокировка недоступна'
+		elif command -v busybox >/dev/null && busybox --list | grep -qx flock; then
+			busybox flock -n 9 || fail 'обновление уже выполняется или блокировка недоступна'
+		else
+			fail 'для обновления требуется flock из util-linux или BusyBox'
+		fi
+	fi
 	check_binary
 	if [ "$command" = uninstall ]; then uninstall; return; fi
 	(umask 022; mkdir -p /usr/local/bin)
 	tmp=$(mktemp -d /usr/local/bin/.retriever.XXXXXX)
-	trap cleanup EXIT
+	trap 'cleanup 9<&-' EXIT
 	trap 'exit 1' HUP INT TERM
 	case "$command" in
 		install) install_service ;;
-		update) update_binary ;;
+		update) update_binary 9<&- ;;
 	esac
 }
 

@@ -4,5 +4,6 @@
 /target/
 /acme/
 /cache/
+/smartdns/
 /.env
 /config.yaml

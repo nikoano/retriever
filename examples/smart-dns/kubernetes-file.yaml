@@ -1,0 +1,98 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: retriever-smart-dns-config
+data:
+  config.yaml: |
+    smartDns:
+      domain: dns.example.com
+      publicIp: 203.0.113.10
+      tls:
+        mode: auto
+        directory: ./acme
+      access:
+        allow: ["198.51.100.0/24"]
+      dot:
+        listen: 0.0.0.0:8853
+      sni:
+        listen: 0.0.0.0:8443
+        access:
+          allow: ["198.51.100.0/24"]
+      rules:
+        proxy:
+          profiles: [openai, youtube]
+        directory: ./smartdns
+    upstreams:
+      - type: direct
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: retriever-smart-dns-state
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: retriever-smart-dns
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: retriever-smart-dns}
+  template:
+    metadata:
+      labels: {app: retriever-smart-dns}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: retriever
+          image: ghcr.io/nikoano/retriever:latest
+          workingDir: /home/nonroot
+          args: ["run", "--config", "/etc/retriever/config.yaml"]
+          ports:
+            - {name: https, containerPort: 8443, protocol: TCP}
+            - {name: dot, containerPort: 8853, protocol: TCP}
+          readinessProbe:
+            exec:
+              command: ["/usr/local/bin/retriever", "health", "--config", "/etc/retriever/config.yaml"]
+            periodSeconds: 15
+            timeoutSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: state, mountPath: /home/nonroot}
+            - {name: config, mountPath: /etc/retriever, readOnly: true}
+      volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: retriever-smart-dns-state
+        - name: config
+          configMap:
+            name: retriever-smart-dns-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: retriever-smart-dns
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  selector: {app: retriever-smart-dns}
+  ports:
+    - {name: https, port: 443, targetPort: https, protocol: TCP}
+    - {name: dot, port: 853, targetPort: dot, protocol: TCP}
