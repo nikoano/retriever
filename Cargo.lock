@@ -5498,7 +5498,6 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
- "memoffset",
 ]
 
 [[package]]
@@ -7469,7 +7468,7 @@ dependencies = [
  "ipnet",
  "ipstack",
  "lol_html",
- "nix 0.31.4",
+ "nix 0.32.0",
  "noyalib",
  "percent-encoding",
  "png",
