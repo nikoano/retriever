@@ -279,7 +279,7 @@ checksum = "0258346f92c78dbc5b336b9a5b27c64447aa10643bc64e651db2edb145361564"
 dependencies = [
  "anstyle",
  "memchr",
- "unicode-width 0.2.3",
+ "unicode-width",
 ]
 
 [[package]]
@@ -1338,7 +1338,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.1.14",
+ "unicode-width",
 ]
 
 [[package]]
@@ -3073,7 +3073,7 @@ dependencies = [
  "tree-sitter-yaml",
  "unicode-bidi",
  "unicode-segmentation",
- "unicode-width 0.2.3",
+ "unicode-width",
  "uuid",
  "web-time",
  "windows 0.62.2",
@@ -4854,17 +4854,17 @@ dependencies = [
 
 [[package]]
 name = "ksni"
-version = "0.3.9"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a8d7f1e0780c380123b30566c46f273a42612eb54b607724ed99a6f7dedb332"
+checksum = "9099ded0b0743cfa2f5a3ac0794528a51f0f22fb340b74e0c1df2e33202c76e0"
 dependencies = [
- "arc-swap",
  "crossbeam-queue",
  "futures-util",
  "pastey 0.2.4",
+ "rustc-hash 2.1.5",
  "serde",
  "tokio",
- "zbus 5.19.0+retriever.1",
+ "zbus 6.9.0",
 ]
 
 [[package]]
@@ -7081,7 +7081,7 @@ dependencies = [
  "thiserror 2.0.24",
  "unicode-segmentation",
  "unicode-truncate",
- "unicode-width 0.2.3",
+ "unicode-width",
 ]
 
 [[package]]
@@ -7113,7 +7113,7 @@ dependencies = [
  "strum",
  "time",
  "unicode-segmentation",
- "unicode-width 0.2.3",
+ "unicode-width",
 ]
 
 [[package]]
@@ -7503,7 +7503,7 @@ dependencies = [
  "tun-rs",
  "turn-client-proto",
  "turn-server-proto",
- "unicode-width 0.2.3",
+ "unicode-width",
  "url",
  "uuid",
  "webpki-roots",
@@ -9799,7 +9799,7 @@ checksum = "16b380a1238663e5f8a691f9039c73e1cdae598a30e9855f541d29b08b53e9a5"
 dependencies = [
  "itertools 0.14.0",
  "unicode-segmentation",
- "unicode-width 0.2.3",
+ "unicode-width",
 ]
 
 [[package]]
@@ -9807,12 +9807,6 @@ name = "unicode-vo"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b1d386ff53b415b7fe27b50bb44679e2cc4660272694b7b6f3326d8480823a94"
-
-[[package]]
-name = "unicode-width"
-version = "0.1.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dd6e30e90baa6f72411720665d41d89b9a3d039dc45b8faea1ddd07f617f6af"
 
 [[package]]
 name = "unicode-width"
