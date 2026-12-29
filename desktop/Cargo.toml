@@ -54,7 +54,7 @@ retriever-apple = { path = "apple" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = "0.3"
-x11rb = "0.13"
+x11rb = "0.14"
 secret-service = {version = "6",default-features=false,features=["crypto-rust","rt-tokio"]}
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
