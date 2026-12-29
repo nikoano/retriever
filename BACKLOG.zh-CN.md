@@ -67,7 +67,7 @@
 
 ### 文档与发布
 
-- [x] 在 CI 中检查标签与 Cargo.toml 版本是否一致。运行 rustfmt、Clippy、ShellCheck 和安装脚本测试。每周执行 RustSec 和 Dependabot 检查。
+- [x] 在 CI 中检查标签与 Cargo.toml 版本是否一致。运行 rustfmt、Clippy、ShellCheck 和安装脚本测试。每周对照 RustSec 数据库检查漏洞并检查依赖项的许可证。
 - [x] 使用 Cosign 为两个可执行文件、安装脚本、SHA256SUMS 和多架构 OCI 索引签名。提供[签名验证](SECURITY.zh-CN.md#验证发布版本)和[本地检查](CONTRIBUTING.zh-CN.md#本地检查)说明。
 - [x] 提供英语、俄语和简体中文 README，并添加语言切换链接。
 - [x] 在 README 中加入[由 21 张狗狗照片组成的 GIF](assets/retriever.gif)，列出[作者、来源和许可证](assets/credits.zh-CN.md)。

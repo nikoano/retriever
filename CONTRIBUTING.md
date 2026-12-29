@@ -57,7 +57,7 @@ NODE_PATH="$tools/node_modules" unshare --net --map-root-user sh -ec '
 '
 ```
 
-В CI и раз в неделю `cargo audit` проверяет `Cargo.lock` по базе RustSec. Известная уязвимость блокирует выпуск. Предупреждения о прекращении поддержки видны в журнале. На каждом таком запуске `cargo deny --locked --workspace check licenses` сопоставляет лицензии зависимостей со списком в [deny.toml](deny.toml). Dependabot еженедельно проверяет обновления Cargo и GitHub Actions. На обеих архитектурах CI отдельно запускает тест ACME с Pebble.
+В CI и раз в неделю `cargo audit` проверяет `Cargo.lock` по базе RustSec. Известная уязвимость блокирует выпуск. Предупреждения о прекращении поддержки видны в журнале. На каждом таком запуске `cargo deny --locked --workspace check licenses` сопоставляет лицензии зависимостей со списком в [deny.toml](deny.toml). На обеих архитектурах CI отдельно запускает тест ACME с Pebble.
 
 Для совместимости с GPUI и AccessKit в Linux используется [локальная ветка zbus](vendor/zbus) на основе 5.19.0 с переносом исправления [RUSTSEC-2026-0724](https://github.com/z-galaxy/zbus/pull/2251). Декодер игнорирует неизвестные поля и биты флагов D-Bus. Код поля 0 остаётся ошибкой. `cargo audit` не проверяет локальные копии пакетов как версии из реестра. Поведение проверяет [тест заголовков](desktop/tests/dbus.rs).
 

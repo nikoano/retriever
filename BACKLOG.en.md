@@ -67,7 +67,7 @@
 
 ### Documentation and releases
 
-- [x] Check the tag against the Cargo.toml version in CI. Run rustfmt, Clippy, ShellCheck and the installer tests. Schedule weekly RustSec and Dependabot checks.
+- [x] Check the tag against the Cargo.toml version in CI. Run rustfmt, Clippy, ShellCheck and the installer tests. Schedule weekly RustSec and dependency license checks.
 - [x] Sign both binaries, the installer, SHA256SUMS and the multi-architecture OCI index with Cosign. Document [signature verification](SECURITY.en.md#verifying-a-release) and [local checks](CONTRIBUTING.en.md#local-checks).
 - [x] Provide English, Russian and Simplified Chinese versions of the README with language links.
 - [x] Add a [GIF with 21 dog photos](assets/retriever.gif) to the README and list [authors, sources and licenses](assets/credits.en.md).
