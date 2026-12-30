@@ -53,46 +53,6 @@ export GH_REPO="$GITHUB_REPOSITORY"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-python3 - "$version" "$multilingual_notes" > "$tmp/notes" <<'PYTHON'
-import os
-import re
-import sys
-from pathlib import Path
-
-version, multilingual = sys.argv[1:]
-warnings = {
-	"CHANGELOG.md": "APK подписан временным ключом. Установка следующей сборки поверх этой версии невозможна. При удалении приложения теряются локальные профили.",
-	"CHANGELOG.en.md": "This APK uses a temporary signing key. The next build cannot be installed as an update. Uninstalling the app deletes local profiles.",
-	"CHANGELOG.zh-CN.md": "此 APK 使用临时密钥签名。下一个版本无法覆盖安装。卸载应用会删除本地配置。",
-}
-
-def section(file):
-	path = Path(file)
-	if not path.is_file():
-		raise SystemExit(f"Нет файла {file}")
-	lines = path.read_text(encoding="utf-8").splitlines()
-	starts = [i + 1 for i, line in enumerate(lines) if line == f"## {version}"]
-	if len(starts) == 1:
-		start = starts[0]
-		end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
-		body = "\n".join(lines[start:end])
-		if body.strip():
-			if os.environ.get("ANDROID_SIGNING") == "temporary":
-				return f"> **Android** — {warnings[file]}\n\n{body}"
-			return body
-	raise SystemExit(f"Нет единственной непустой секции {file} для {version}")
-
-if multilingual == "true":
-	base = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GH_REPO']}/blob/v{version}/"
-	for lang, file in [("Русский", "CHANGELOG.md"), ("English", "CHANGELOG.en.md"), ("简体中文", "CHANGELOG.zh-CN.md")]:
-		body = section(file).strip()
-		print(f"## [{lang}]({base}{file}#{version.replace('.', '')})\n")
-		print(re.sub(r"\]\((?=[\w.-]+/)", lambda _: "](" + base, body))
-		print()
-else:
-	print(section("CHANGELOG.md"))
-PYTHON
-
 if [[ ${1:-} == --dispatch ]]; then
 	ref="refs/tags/$tag"
 	if git show-ref --verify --quiet "refs/remotes/origin/$tag"; then
@@ -102,7 +62,7 @@ if [[ ${1:-} == --dispatch ]]; then
 	if git show-ref --verify --quiet "$ref"; then
 		commit=$(git rev-parse --verify "$ref^{commit}")
 		if [[ $commit != "$GITHUB_SHA" ]]; then
-			echo "Тег $tag уже указывает на $commit. Для нового коммита обновите Cargo.toml и CHANGELOG.md." >&2
+			echo "Тег $tag уже указывает на $commit. Для нового коммита обновите версии в Cargo.toml и desktop/Cargo.toml." >&2
 			exit 1
 		fi
 		echo "Повторный запуск для $tag ($commit)"
@@ -145,7 +105,30 @@ if jq -e 'has("tag_name")' "$tmp/existing" >/dev/null; then
 		exit 1
 	fi
 fi
-printf '\n<!-- retriever %s -->\n%s\n' "$GITHUB_SHA" "$macos_marker" >> "$tmp/notes"
+
+release_note() {
+	if [[ $multilingual_notes == true ]]; then
+		printf '## %s\n\n' "$1"
+	fi
+	printf '%s\n' "$2"
+	if [[ ${ANDROID_SIGNING:-} == temporary ]]; then
+		printf '\n> **Android** — %s\n' "$3"
+	fi
+}
+
+{
+	release_note 'Русский' "Выпуск Retriever $tag." \
+		'APK подписан временным ключом. Установка следующей сборки поверх этой версии невозможна. При удалении приложения теряются локальные профили.'
+	if [[ $multilingual_notes == true ]]; then
+		printf '\n'
+		release_note 'English' "Retriever $tag release." \
+			'This APK uses a temporary signing key. The next build cannot be installed as an update. Uninstalling the app deletes local profiles.'
+		printf '\n'
+		release_note '简体中文' "Retriever $tag 已发布。" \
+			'此 APK 使用临时密钥签名。下一个版本无法覆盖安装。卸载应用会删除本地配置。'
+	fi
+	printf '\n<!-- retriever %s -->\n%s\n' "$GITHUB_SHA" "$macos_marker"
+} > "$tmp/notes"
 
 desktop=(
 	retriever-desktop-windows-amd64.msi

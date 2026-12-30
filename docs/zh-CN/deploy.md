@@ -213,7 +213,7 @@ docker buildx build --platform linux/amd64 --load -t retriever:local -f .github/
 
 构建 Linux arm64 版本时，请将上述命令中的编译目标和架构分别改为 `aarch64-unknown-linux-musl` 和 `arm64`。GitHub Actions 为每种架构使用独立的运行器。
 
-发布版本时，请在 `Cargo.toml` 中的包版本号前加上 `v`，并将结果用作标签 `vX.Y.Z`。工作流从俄语版 `CHANGELOG.md` 的对应章节提取发行说明。[中文更新日志](../../CHANGELOG.zh-CN.md)也收录了相同的版本。工作流将二进制文件、安装脚本、校验和、签名和许可证发布到 GitHub Releases，并将带有 `X.Y.Z` 标签的已签名镜像发布到 GHCR。
+发布版本时，请在 `Cargo.toml` 中的包版本号前加上 `v`，并将结果用作标签 `vX.Y.Z`。发行说明包含标签中的版本号。工作流将二进制文件、安装脚本、校验和、签名和许可证发布到 GitHub Releases，并将带有 `X.Y.Z` 标签的已签名镜像发布到 GHCR。
 
 发布工作流每次只处理一个版本。只有在 GitHub 上成功发布版本，且该版本是最高的稳定版本时，工作流才会更新 `latest`。若更新镜像标签失败，已发布的版本仍然可用。
 

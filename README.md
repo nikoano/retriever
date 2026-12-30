@@ -492,4 +492,4 @@ App ────── HTTP ────── direct ────────�
 - [All settings in one YAML file](examples/values.yaml) · [YAML and environment examples](examples/configs/README.en.md) · [Containers and Kubernetes](docs/en/deploy.md)
 - [Multiple Linux instances](docs/en/install.md#multiple-instances) · [Windows service](desktop/README.en.md#standalone-windows-service) · [FRP compatibility](docs/en/frp.md)
 - [Security and release verification](SECURITY.en.md) · [Building, testing and contributing](CONTRIBUTING.en.md) · [Packaging](packaging/README.en.md)
-- [Changelog](CHANGELOG.en.md) · [Backlog](BACKLOG.en.md) · [Apache License 2.0](LICENSE) · [Photo credits and licenses](assets/credits.en.md)
+- [Apache License 2.0](LICENSE) · [Photo credits and licenses](assets/credits.en.md)

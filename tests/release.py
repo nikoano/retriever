@@ -95,16 +95,15 @@ def stub(tool, args):
 			assert ("временным ключом" in notes and "теряются локальные профили" in notes) == temporary
 			assert ("temporary signing key" in notes and "deletes local profiles" in notes) == (temporary and languages == "true")
 			assert ("临时密钥" in notes and "删除本地配置" in notes) == (temporary and languages == "true")
+			assert f"Выпуск Retriever {tag}." in notes
+			assert notes.endswith(f"<!-- retriever {SHA} -->\n<!-- retriever macos={flag} -->\n")
 			if languages == "true":
-				base = f"https://github.invalid/Owner/Retriever/blob/{tag}/"
-				for lang, file in [("Русский", "CHANGELOG.md"), ("English", "CHANGELOG.en.md"), ("简体中文", "CHANGELOG.zh-CN.md")]:
-					assert f"## [{lang}]({base}{file}#1100)" in notes
-				assert f"- Изменения {tag}" in notes and f"- [Guide]({base}docs/en/configuration.md#dns)" in notes
-				assert "- [更新](https://example.org/notes)" in notes and "1.11.0" not in notes
-				assert notes.endswith(f"<!-- retriever {SHA} -->\n<!-- retriever macos={flag} -->\n")
+				assert f"## Русский\n\nВыпуск Retriever {tag}." in notes
+				assert f"## English\n\nRetriever {tag} release." in notes
+				assert f"## 简体中文\n\nRetriever {tag} 已发布。" in notes
 			else:
-				body = notes.split("\n\n", 1)[1] if temporary else notes
-				assert body.strip() == f"- Изменения {tag}\n\n<!-- retriever {SHA} -->\n<!-- retriever macos={flag} -->", notes
+				assert notes.startswith(f"Выпуск Retriever {tag}.\n")
+				assert "## " not in notes
 			(root / "notes").write_text(notes)
 			if args[1] == "create":
 				assert "--draft" in args and "--verify-tag" in args
@@ -172,9 +171,6 @@ def test(root):
 		(bin_dir / name).chmod(0o700)
 	for name in ("install.sh", "LICENSE", "THIRD_PARTY_NOTICES"):
 		(root / name).write_text(name)
-	(root / "CHANGELOG.md").write_text(
-		"## 1.11.0\n\n- Другая версия\n\n## 1.10.0\n\n- Изменения v1.10.0\n"
-		"## 1.9.9\n\n- Изменения v1.9.9\n## 1.9.8\n\n- Ещё одна версия\n## 1.9.7\n\n")
 	tag = "v1.10.0"
 	first = [release("v1.9.8"), release("v8.0.0", draft=True),
 		release("v9.0.0", prerelease=True), release("v7.0.0-rc.1")]
@@ -279,28 +275,20 @@ def test(root):
 	manual("dispatch", commit=SHA)
 	manual("", commit="d" * 40, rejected=True)
 	manual("", collision="yes", rejected=True)
-	for invalid in ["1.9.7", "1.12.0", "1.10.0-beta", "1.2", "v1.10.0"]:
+	for invalid in ["1.10.0-beta", "1.2", "v1.10.0"]:
 		manual("", version=invalid, rejected=True)
 	manual("create-tag", fail="create-tag")
 	manual("create-tag dispatch", fail="dispatch")
 	manual("dispatch", commit=SHA)
 
 	manual("", multilingual="yes", rejected=True)
-	manual("", multilingual="true", rejected=True)
-	(root / "CHANGELOG.en.md").write_text("## 1.10.0\n\n- [Guide](docs/en/configuration.md#dns)\n")
-	zh = root / "CHANGELOG.zh-CN.md"
-	for invalid in ["## 1.10.0\n\n## 1.11.0\n- a", "## 1.10.0\n- a\n## 1.10.0\n- b"]:
-		zh.write_text(invalid)
-		manual("", multilingual="true", rejected=True)
-		run("", multilingual=True, rejected=True)
-	zh.write_text("## 1.11.0\n- 1.11.0\n## 1.10.0\n\n- [更新](https://example.org/notes)\n")
 	manual("create-tag dispatch", multilingual="true", flag="true")
 
 	build = "api login build sign"
 	run(build + " draft upload --latest=true latest", multilingual=True)
 	retry = "api login inspect verify"
-	run("", version="v1.12.0", rejected=True)
-	run("", version="v1.9.7", rejected=True)
+	run("", version="1.12.0", rejected=True)
+	run("", version="v1.9.7-beta", rejected=True)
 	run("api", fail="api")
 	run("api", release(tag, draft=True, body="<!-- retriever another -->"), rejected=True)
 	for package in MACOS:

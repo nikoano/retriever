@@ -29,7 +29,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 
 修复问题时，建议添加能在修复前复现问题的测试。单元测试与实现放在一起。代理和镜像服务的集成测试分别位于 `tests/proxy.rs` 和 `tests/gateway.rs`。
 
-修改配置项时，请核对[配置指南](docs/zh-CN/configuration.md)、[综合示例](examples/values.yaml)以及受影响的[场景](examples/configs/README.zh-CN.md)中的 YAML 和 `.env` 两种写法。示例中的敏感值使用环境变量占位符。行为变更应同步记录在三种语言的[更新日志](CHANGELOG.zh-CN.md)中。GitHub Actions 使用俄语版 `CHANGELOG.md` 生成发行说明。
+修改配置项时，请核对[配置指南](docs/zh-CN/configuration.md)、[综合示例](examples/values.yaml)以及受影响的[场景](examples/configs/README.zh-CN.md)中的 YAML 和 `.env` 两种写法。示例中的敏感值使用环境变量占位符。
 
 ## GitHub Actions
 
@@ -85,7 +85,7 @@ python3 -B tests/turn.py --binary target/debug/retriever
 cargo test --locked --test meeting
 ```
 
-[文档检查脚本](tests/docs.py)需要 Python 3.11 或更高版本和 `markdown-it-py`。它会检查本地链接及目标语言、锚点、翻译、语言切换链接和代码示例，还会检查当前版本、每份更新日志的版本顺序、各节条目数及所链接的指南是否一致。仅修改 Markdown 文件时，CI 会运行[独立的文档检查](.github/workflows/docs.yml)。发布构建也会在发布前执行相同的检查。
+[文档检查脚本](tests/docs.py)需要 Python 3.11 或更高版本和 `markdown-it-py`。它会检查本地链接及目标语言、锚点、翻译、语言切换链接和代码示例。仅修改 Markdown 文件时，CI 会运行[独立的文档检查](.github/workflows/docs.yml)。发布构建也会在发布前执行相同的检查。
 
 安装 [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit) 和 [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) 后，可在本地检查依赖项。
 
@@ -134,9 +134,9 @@ python3 tests/release.py
 
 ### 发布新版本
 
-创建标签前，请在所选分支的 `Cargo.toml` 和 `desktop/Cargo.toml` 中设置相同的版本号 `X.Y.Z`，并更新 `Cargo.lock` 和三种语言的更新日志。`CHANGELOG.md` 中应恰好有一个内容非空的 `## X.Y.Z` 章节。手动触发工作流时，工作流会在创建标签前核对两个版本号并检查此章节，随后自动创建 GitHub Release。
+创建标签前，请在所选分支的 `Cargo.toml` 和 `desktop/Cargo.toml` 中设置相同的版本号 `X.Y.Z`，并更新 `Cargo.lock`。手动触发工作流时，工作流会在创建标签前检查两个版本号是否一致，随后自动创建 GitHub Release。
 
-GitHub Releases 默认使用俄语更新日志。如需列出三种语言，请在手动运行 Release 时勾选 `multilingual_notes`。创建标签前，脚本会检查每份更新日志中是否恰好有一个对应版本的非空章节。文档链接指向该标签下的文件。已发布的说明不会更改。
+发行说明包含标签中的 Retriever 版本号，默认使用俄语。手动运行 Release 时勾选 `multilingual_notes` 即可添加英语和简体中文翻译。已发布的说明不会更改。
 
 1. 打开 [Actions → Release](https://github.com/nikoano/retriever/actions/workflows/release.yml)，点击 **Run workflow** 并选择分支。若需同时发布两种架构的 DMG，请勾选 **Собирать macOS (Intel и Apple Silicon)**（`build_macos`，默认关闭），然后确认运行。
 2. 任务会在启动时选定的提交上创建 `vX.Y.Z` 标签。**Summary** 中的链接指向另一次基于标签的工作流运行，可在其中查看测试、签名和发布结果。

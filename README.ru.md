@@ -492,4 +492,4 @@ App ────── HTTP ────── direct ────────�
 - [Все настройки в одном YAML](examples/values.yaml) · [Примеры YAML и ENV](examples/configs/README.md) · [Контейнеры и Kubernetes](docs/deploy.md)
 - [Несколько экземпляров Linux](docs/install.md#несколько-экземпляров) · [Служба Windows](desktop/README.md#отдельная-служба-windows) · [Совместимость с FRP](docs/frp.md)
 - [Безопасность и проверка выпуска](SECURITY.md) · [Сборка, тесты и участие в разработке](CONTRIBUTING.md) · [Сборка пакетов](packaging/README.md)
-- [История изменений](CHANGELOG.md) · [Бэклог](BACKLOG.md) · [Лицензия Apache 2.0](LICENSE) · [Авторы фотографий и лицензии](assets/credits.md)
+- [Лицензия Apache 2.0](LICENSE) · [Авторы фотографий и лицензии](assets/credits.md)

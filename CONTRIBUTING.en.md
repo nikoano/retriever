@@ -29,7 +29,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 
 For a bug fix, add a test that reproduces the problem before the fix. Unit tests live alongside the code. Integration tests for the proxy and mirror are in `tests/proxy.rs` and `tests/gateway.rs`.
 
-When changing a setting, update the [configuration guide](docs/en/configuration.md), the [combined example](examples/values.yaml) and both the YAML and `.env` versions of each affected [scenario](examples/configs/README.en.md). Use environment variable placeholders for secrets. Record changes in behavior in all three versions of the [changelog](CHANGELOG.en.md). GitHub Actions uses the Russian `CHANGELOG.md` for release notes.
+When changing a setting, update the [configuration guide](docs/en/configuration.md), the [combined example](examples/values.yaml) and both the YAML and `.env` versions of each affected [scenario](examples/configs/README.en.md). Use environment variable placeholders for secrets.
 
 ## GitHub Actions
 
@@ -85,7 +85,7 @@ The [embedding test](tests/meeting.rs) covers TCP and UDP forwarding, expiration
 cargo test --locked --test meeting
 ```
 
-The [documentation check](tests/docs.py) requires Python 3.11 or later and `markdown-it-py`. It checks local links and their target languages, anchors, translations, language switchers and code examples. It also checks the current version, release order, item counts and the set of linked guides in each changelog section. Markdown-only changes run a [separate CI check](.github/workflows/docs.yml). Release builds run the same check before publishing.
+The [documentation check](tests/docs.py) requires Python 3.11 or later and `markdown-it-py`. It checks local links and their target languages, anchors, translations, language switchers and code examples. Markdown-only changes run a [separate CI check](.github/workflows/docs.yml). Release builds run the same check before publishing.
 
 With [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit) and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) installed, run the dependency checks locally.
 
@@ -134,9 +134,9 @@ python3 tests/release.py
 
 ### Publishing a release
 
-Before tagging the selected branch, set the same version `X.Y.Z` in `Cargo.toml` and `desktop/Cargo.toml`. Update `Cargo.lock` and all three changelogs. Include exactly one nonempty `## X.Y.Z` section in `CHANGELOG.md`. A manual workflow run checks the two versions and the section before creating the tag. The workflow creates the GitHub Release automatically.
+Before tagging the selected branch, set the same version `X.Y.Z` in `Cargo.toml` and `desktop/Cargo.toml`. Update `Cargo.lock`. A manual workflow run checks that the versions match before creating the tag. The workflow creates the GitHub Release automatically.
 
-By default GitHub Releases uses the Russian changelog. To include all three languages, enable `multilingual_notes` when dispatching Release. Before creating the tag, the script requires exactly one non-empty section for that version in each changelog. Documentation links point to files at that tag. Published descriptions remain unchanged.
+The release notes show the Retriever version from the tag. The default language is Russian. Enabling `multilingual_notes` when dispatching Release adds English and Simplified Chinese translations. Published descriptions remain unchanged.
 
 1. Open [Actions → Release](https://github.com/nikoano/retriever/actions/workflows/release.yml), click **Run workflow** and select a branch. To include both DMGs, check **Собирать macOS (Intel и Apple Silicon)** (`build_macos`, off by default). Confirm the run.
 2. The job creates `vX.Y.Z` at the commit selected when the run started. Follow the link in **Summary** to the separate tag run for test, signing and publication results.

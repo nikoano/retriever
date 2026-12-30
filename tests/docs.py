@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Локальные ссылки, переводы, примеры и версии в документации. Сеть не нужна."""
+"""Локальные ссылки, переводы и примеры в документации. Сеть не нужна."""
 
 import os
 import re
 import sys
-import tomllib
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -16,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 MD = MarkdownIt().enable("table")
 LANGUAGES = ("English", "Русский", "简体中文")
 TRILINGUAL = Path("vendor/beam-sys/PATCH.md")
-CHANGELOG = Path("CHANGELOG.md")
 README = tuple(map(Path, ("README.md", "README.ru.md", "README.zh-CN.md")))
 
 
@@ -32,9 +30,6 @@ def translations(path):
 	return tuple(path.with_name(name + suffix) for suffix in (".en.md", ".md", ".zh-CN.md"))
 
 
-CHANGELOGS = translations(CHANGELOG)
-
-
 class Page(HTMLParser):
 	def __init__(self, path):
 		super().__init__()
@@ -42,17 +37,12 @@ class Page(HTMLParser):
 		self.anchors = set()
 		self.switches = set()
 		self.blocks = []
-		self.releases = []
-		self.guides = {}
 		self.text = (ROOT / path).read_text(encoding="utf-8")
 		tokens = MD.parse(self.text)
 		for i, token in enumerate(tokens):
 			self.line = token.map[0] + 1 if token.map else 1
 			if token.type == "heading_open":
 				title = tokens[i + 1]
-				if token.tag == "h2" and path in CHANGELOGS:
-					self.releases.append((title.content, 0))
-					self.guides[title.content] = set()
 				text = "".join(t.content for t in title.children if t.type in ("text", "code_inline"))
 				slug = re.sub(r"[^\w -]", "", text.lower()).replace(" ", "-")
 				anchor = slug
@@ -61,9 +51,6 @@ class Page(HTMLParser):
 					n += 1
 					anchor = f"{slug}-{n}"
 				self.anchors.add(anchor)
-			elif token.type == "list_item_open" and token.level == 1 and self.releases:
-				name, count = self.releases[-1]
-				self.releases[-1] = (name, count + 1)
 			elif token.type in ("fence", "code_block"):
 				self.blocks.append((token.info, token.content))
 			elif token.type == "html_block":
@@ -77,10 +64,6 @@ class Page(HTMLParser):
 					elif child.type == "link_open":
 						url = child.attrGet("href")
 						self.links.append((self.line, url))
-						if self.releases:
-							link = urlsplit(url)
-							if not link.scheme and not link.netloc and link.path.endswith(".md"):
-								self.guides[self.releases[-1][0]].add(translations(Path(unquote(link.path)))[1])
 						label = token.children[j + 1].content
 						if label in LANGUAGES:
 							self.switches.add((label, url))
@@ -101,13 +84,12 @@ def documents():
 		if "node_modules" in dirs:
 			dirs.remove("node_modules")
 		for name in names:
-			if name.endswith(".md"):
+			if name.endswith(".md") and not (Path(base) == ROOT and name.startswith("CHANGELOG.")):
 				yield (Path(base) / name).relative_to(ROOT)
 
 
 def main():
 	pages = {path: Page(path) for path in sorted(documents())}
-	version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 	errors = []
 	links = anchors = 0
 	for path, page in pages.items():
@@ -146,19 +128,6 @@ def main():
 			if path == group[1] and page.blocks != pages[target].blocks:
 				errors.append(f"{path} и {target} — примеры кода различаются")
 
-	releases = pages[CHANGELOG].releases if CHANGELOG in pages else []
-	for path in CHANGELOGS:
-		local = pages[path].releases if path in pages else []
-		if not local or local[0][0] != version:
-			errors.append(f"{path} — ожидается первый раздел ## {version}")
-		if [name for name, _ in local] != [name for name, _ in releases] or len(local) != len(dict(local)):
-			errors.append(f"{path} — проверьте версии, их порядок и дубликаты в сравнении с CHANGELOG.md")
-			continue
-		for (name, expected), (_, actual) in zip(releases, local):
-			if pages[path].guides[name] != pages[CHANGELOG].guides[name]:
-				errors.append(f"{path} — в разделе {name} ссылки на инструкции отличаются от CHANGELOG.md")
-			if not actual or actual != expected:
-				errors.append(f"{path} — проверьте пункты раздела {name}, в CHANGELOG.md их {expected}")
 	if errors:
 		sys.exit("\n".join(errors))
 	print(f"Документация проверена. Страниц {len(pages)}, локальных ссылок {links}, из них с якорями {anchors}.")

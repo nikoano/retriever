@@ -492,4 +492,4 @@ App ────── HTTP ────── direct ────────�
 - [完整 YAML 配置](examples/values.yaml) · [YAML 和环境变量示例](examples/configs/README.zh-CN.md) · [容器与 Kubernetes](docs/zh-CN/deploy.md)
 - [多个 Linux 实例](docs/zh-CN/install.md#多个实例) · [Windows 服务](desktop/README.zh-CN.md#独立的-windows-服务) · [FRP 兼容性](docs/zh-CN/frp.md)
 - [安全与版本验证](SECURITY.zh-CN.md) · [构建、测试与贡献](CONTRIBUTING.zh-CN.md) · [打包](packaging/README.zh-CN.md)
-- [更新日志](CHANGELOG.zh-CN.md) · [待办事项](BACKLOG.zh-CN.md) · [Apache 2.0 许可证](LICENSE) · [照片作者和许可](assets/credits.zh-CN.md)
+- [Apache 2.0 许可证](LICENSE) · [照片作者和许可](assets/credits.zh-CN.md)

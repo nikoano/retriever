@@ -213,7 +213,7 @@ docker buildx build --platform linux/amd64 --load -t retriever:local -f .github/
 
 For Linux arm64, use `aarch64-unknown-linux-musl` and `arm64` in the commands above. GitHub Actions uses a separate runner for each architecture.
 
-For a release, the `vX.Y.Z` tag must match the package version in `Cargo.toml` prefixed with `v`. The workflow uses the matching section of the Russian `CHANGELOG.md` for the release notes. The [English changelog](../../CHANGELOG.en.md) covers the same versions. It publishes the binaries, installer, checksums, signatures, and license to GitHub Releases and a signed image tagged `X.Y.Z` to GHCR.
+For a release, the `vX.Y.Z` tag must match the package version in `Cargo.toml` prefixed with `v`. The release notes show the version from the tag. It publishes the binaries, installer, checksums, signatures, and license to GitHub Releases and a signed image tagged `X.Y.Z` to GHCR.
 
 Releases run one at a time. The workflow updates `latest` only after it successfully creates the GitHub release and only for the highest stable version. If updating the image tag fails, the published release remains available.
 
