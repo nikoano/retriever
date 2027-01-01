@@ -171,6 +171,10 @@ SOCKS5 支持 TCP CONNECT 和可选的 [UDP ASSOCIATE](udp.md)。需在各个入
 
 `telegramWeb` 入口通过 HTTPS 和 WebView 接受支持 [WEB v1](https://github.com/telegramdesktop/tproxy-server/blob/master/PROTOCOL.md) 的 Telegram 客户端。Retriever 从每个流的 MTProxy 头中读取数据中心编号，通过 `via` 指定的出口连接对应的数据中心。[SSH 示例](../../examples/configs/telegram-web.yaml)的出口只需允许 TCP 转发的 OpenSSH，无需单独部署 MTProxy、机器人或 SmartDNS。
 
+在 Desktop 或终端向导 `retriever setup` 中，**Telegram WEB** 可设置公开网站、TLS、传输方式和限制。出口可选择直连、新建 SSH 或已有出口。新建 SSH 出口的队列允许 512 个请求，使用已有出口时保留原来的连接池设置。密钥留空时，向导会在生成 YAML 时创建新的 `dd` 密钥。要继续使用旧链接，需要保留原密钥。
+
+在终端选择 **Telegram WEB · ссылка и QR-код** 并确认后，会显示当前草稿中所选入口的访问凭据。草稿可能尚未在服务器上运行。Tab 切换全屏二维码，C 通过 OSC 52 请求复制到剪贴板（需要终端支持），Enter 或 Esc 隐藏凭据。[机器人](telegram.md#telegram-web)也提供模板和连接链接。
+
 `TG_WEB_DOMAIN` 是专用域名，不含协议和端口。公网 TCP 443 必须通往独立的 TLS 监听地址。SmartDNS 和其他入口不能共用相同的地址和端口。`tls.mode: auto` 使用 `domain` 申请证书，手动模式需要 `cert` 和 `key`。普通请求由 `site` 处理。网站与 WEB 同源，`site.directory` 中只能放置可信文件。
 
 `TG_WEB_SECRET` 由 `dd` 和 32 位十六进制数字组成。支持 WEB 的客户端使用 `tg://webproxy?server=<域名>&secret=<含 dd 的完整密钥>`。链接、密钥以及带 `bridge` 参数的页面 URL 均可授予访问权限，不应写入日志。使用 [ENV 示例](../../examples/configs/telegram-web.env)时，进程需要单独接收 `TG_WEB_SECRET`，在解析 `RETR_LISTENERS` 后再进行替换。

@@ -25,12 +25,13 @@ use std::{
 	time::Duration,
 };
 use tokio::time::{Instant, timeout};
+use zeroize::Zeroizing;
 
 const HELLO: &[u8] = &[0x10, 0, 0, 0, 0, 0, 0, 1, 1];
 const WELCOME: &[u8] = &[0x11, 0, 0, 0, 0, 0, 0, 0];
 const BOOTSTRAP_TTL: Duration = Duration::from_secs(120);
 const IDLE: Duration = Duration::from_secs(120);
-pub(crate) const MAX_STREAMS: usize = 128;
+pub const MAX_STREAMS: usize = 128;
 
 #[derive(Clone, Copy, Default, Deserialize, Hash, PartialEq, Eq)]
 enum Carrier {
@@ -70,6 +71,16 @@ impl Default for Limits {
 	}
 }
 
+pub fn telegram_web_limits() -> [(&'static str, u16); 4] {
+	let v = Limits::default();
+	[
+		("maxSessions", v.max_sessions),
+		("maxStreams", v.max_streams),
+		("maxPendingBootstraps", v.max_pending_bootstraps),
+		("maxOpensPerSecond", v.max_opens_per_second),
+	]
+}
+
 #[derive(Deserialize, Hash)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -85,21 +96,42 @@ pub struct Config {
 	secret: [u8; 16],
 }
 
+fn decode_secret(value: &str) -> Option<[u8; 16]> {
+	let hex = value.strip_prefix("dd")?;
+	let mut secret = [0; 16];
+	if hex.len() != 32 {
+		return None;
+	}
+	base16ct::mixed::decode(hex.as_bytes(), &mut secret).ok()?;
+	Some(secret)
+}
+
+pub fn valid_telegram_web_secret(value: &str) -> bool {
+	decode_secret(value).is_some()
+}
+
 fn dd_secret<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u8; 16], D::Error> {
 	let value = String::deserialize(d)?;
-	let mut secret = [0; 16];
-	if let Some(hex) = value.strip_prefix("dd")
-		&& hex.len() == 32
-		&& base16ct::mixed::decode(hex.as_bytes(), &mut secret).is_ok()
-	{
-		return Ok(secret);
-	}
-	Err(serde::de::Error::custom(
-		"telegramWeb.secret requires dd followed by 32 hex digits",
-	))
+	decode_secret(&value).ok_or_else(|| {
+		serde::de::Error::custom("telegramWeb.secret requires dd followed by 32 hex digits")
+	})
+}
+
+pub(crate) fn format_secret(secret: &[u8; 16]) -> Zeroizing<String> {
+	let mut dd = Zeroizing::new([0xdd; 17]);
+	dd[1..].copy_from_slice(secret);
+	Zeroizing::new(base16ct::lower::encode_string(dd.as_slice()))
 }
 
 impl Config {
+	pub(crate) fn link(&self) -> Zeroizing<String> {
+		Zeroizing::new(format!(
+			"tg://webproxy?server={}&secret={}",
+			self.domain,
+			format_secret(&self.secret).as_str()
+		))
+	}
+
 	pub(crate) fn prepare(&mut self) -> Result<()> {
 		let limits = self.limits;
 		ensure!(

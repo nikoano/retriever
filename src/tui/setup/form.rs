@@ -114,6 +114,9 @@ fn configure(ui: &mut Ui, id: &str, title: &str, existing: &str) -> Result<Optio
 		.iter()
 		.map(|f| (f.id.into(), f.default.clone()))
 		.collect();
+	if id == "telegramWeb" && !existing.trim().is_empty() {
+		values.insert("route".into(), "existing".into());
+	}
 	let mut selected = 0;
 	loop {
 		let visible: Vec<_> = fields
@@ -124,7 +127,9 @@ fn configure(ui: &mut Ui, id: &str, title: &str, existing: &str) -> Result<Optio
 			.iter()
 			.map(|f| {
 				let value = &values[f.id];
-				let shown = if value.is_empty() {
+				let shown = if f.id == "secret" && value.is_empty() && id == "telegramWeb" {
+					"Создать автоматически"
+				} else if value.is_empty() {
 					"—"
 				} else if f.secret {
 					"••••••"
@@ -238,6 +243,28 @@ pub(super) fn extras(ui: &mut Ui, yaml: &str) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn web_secret_is_generated_once_and_hidden_in_preview() -> Result<()> {
+		let mut values: Values = fields("telegramWeb")
+			.into_iter()
+			.map(|f| (f.id.into(), f.default))
+			.collect();
+		values.insert("domain".into(), "proxy.example.com".into());
+		let yaml = build("telegramWeb", &values, "")?;
+		let doc = engine::document(&yaml)?;
+		let links = engine::telegram_web_links(&doc)?;
+		assert_eq!(links.len(), 1);
+		let secret = links[0]
+			.1
+			.strip_prefix("tg://webproxy?server=proxy.example.com&secret=")
+			.unwrap();
+		assert_eq!(secret.len(), 34);
+		assert!(secret.starts_with("dd"));
+		assert!(yaml.contains(secret));
+		assert!(!super::super::preview(&yaml)?.contains(secret));
+		Ok(())
+	}
 
 	#[test]
 	fn diagnostics_use_independent_loopback_ports_and_keep_auth() -> Result<()> {

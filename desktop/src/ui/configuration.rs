@@ -400,10 +400,16 @@ impl Desktop {
 		w: &mut Window,
 		cx: &mut Context<Self>,
 	) {
+		let append = !self.editor.read(cx).value().trim().is_empty();
 		let fields = wizard::fields(id, &self.preferences.options.language)
 			.into_iter()
 			.map(|field| {
-				let value = input(field.placeholder, &field.default, field.secret, w, cx);
+				let initial = if append && field.id == "route" {
+					"existing"
+				} else {
+					&field.default
+				};
+				let value = input(field.placeholder, initial, field.secret, w, cx);
 				(field, value)
 			})
 			.collect();
@@ -411,7 +417,7 @@ impl Desktop {
 			id,
 			title: label,
 			fields,
-			append: !self.editor.read(cx).value().trim().is_empty(),
+			append,
 		});
 	}
 
@@ -609,6 +615,13 @@ impl Desktop {
 				.map(|(_, v)| v.read(cx).value().to_string())
 				.unwrap_or_default()
 		};
+		if form.id == "telegramWeb" {
+			card=card.gap(px(10.)).child(p.note(self.t(
+                "Публичный домен и порт 443. Оставьте секрет пустым для генерации. После сохранения ссылка и QR будут в «Профили → Поделиться».",
+                "Use a public domain on port 443. Leave the secret blank to generate one. After saving, open Profiles → Share for the link and QR code.",
+                "使用公网域名和 443 端口。密钥留空即可自动生成。保存后在「配置文件 → 分享」获取链接和二维码。",
+            )));
+		}
 		if form.id == "telegram" {
 			card = card.child(p.note(self.t(
 				"Указанные администраторы смогут управлять службами и получать конфигурацию с секретами.",
@@ -650,7 +663,7 @@ impl Desktop {
 						cx,
 						"fingerprint",
 						self.t("Сверить отпечаток", "Verify fingerprint", "核对指纹"),
-						"key",
+						"circle-check",
 						Self::inspect,
 					));
 				}
@@ -706,6 +719,40 @@ impl Desktop {
 							cx,
 							format!("choice-{i}-{j}"),
 							match choice {
+								"auto" => self.t(
+									"Автоматически (ACME)",
+									"Automatic (ACME)",
+									"自动 (ACME)",
+								),
+								"manual" => self.t("Свои файлы", "Certificate files", "证书文件"),
+								"theme" => self.t("Встроенный", "Built-in", "内置"),
+								"directory" => {
+									self.t("Свой каталог", "Custom directory", "自定义目录")
+								}
+								"direct" => self.t("Напрямую", "Direct", "直连"),
+								"ssh" => self.t("Новый SSH", "New SSH", "新建 SSH"),
+								"existing" if form.id == "telegramWeb" => {
+									self.t("Из профиля", "From profile", "已有出口")
+								}
+								"default" => self.t("По умолчанию", "Defaults", "默认"),
+								"custom" => self.t("Задать вручную", "Custom", "自定义"),
+								"https-lanes" => self.t(
+									"HTTPS · раздельные потоки",
+									"HTTPS · per stream",
+									"HTTPS · 独立流",
+								),
+								"https" if form.id == "telegramWeb" => self.t(
+									"HTTPS · общая очередь",
+									"HTTPS · shared queue",
+									"HTTPS · 共享队列",
+								),
+								"ceramics" => self.t("Керамика", "Ceramics", "陶瓷"),
+								"timber" => self.t("Древесина", "Timber", "木材"),
+								"aggregates" => self.t("Песок и щебень", "Aggregates", "砂石"),
+								"native-plants" => self.t("Растения", "Plants", "园艺"),
+								"architectural-photo" => {
+									self.t("Фотография", "Photography", "摄影")
+								}
 								"new" => self.t("Новый", "New", "新建"),
 								"existing" => self.t("Существующий", "Existing", "现有"),
 								"file" => self.t("Файл ключа", "Private key file", "私钥文件"),
@@ -802,7 +849,7 @@ impl Desktop {
 			for (col, preset) in presets.iter().enumerate() {
 				let glyph = match preset.id {
 					"mirror" | "registry" => "inbox",
-					"dns" | "smartDns" | "smartdns" => "globe",
+					"dns" | "smartDns" | "smartdns" | "telegramWeb" => "globe",
 					"ssh" | "server" | "reverse" => "hard-drive",
 					"telegram" => "bot",
 					"tunnel" | "forward" => "arrow-right",

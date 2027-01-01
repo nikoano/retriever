@@ -181,7 +181,6 @@ fn object(path: &[&str]) -> Value {
 		}
 		["listeners", "telegramWeb"] => {
 			required.extend(["listen", "domain", "tls", "secret", "site"]);
-			spec["properties"]["tls"]["properties"]["mode"]["not"] = json!({"const":"off"});
 		}
 		["listeners", "https"] => required.extend(["listen", "tls"]),
 		["socks" | "http" | "metrics" | "dashboard"]
@@ -233,6 +232,17 @@ mod tests {
 	#[test]
 	fn schema_uses_the_same_fields_as_the_wizards() {
 		let doc = schema();
+		let web = doc["properties"]["listeners"]["items"]["oneOf"]
+			.as_array()
+			.unwrap()
+			.iter()
+			.find(|i| i["properties"]["type"]["const"] == "telegramWeb")
+			.unwrap();
+		assert_eq!(web["properties"]["secret"]["writeOnly"], true);
+		assert_eq!(
+			web["properties"]["tls"]["properties"]["mode"]["anyOf"][0]["enum"],
+			json!(["auto", "manual"])
+		);
 		let entries = doc["properties"]["upstreams"]["items"]["oneOf"]
 			.as_array()
 			.unwrap();

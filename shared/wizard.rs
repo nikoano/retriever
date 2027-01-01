@@ -118,6 +118,15 @@ pub fn presets(language: &str) -> Vec<Preset> {
 			],
 		),
 		preset(
+			"telegramWeb",
+			["Telegram WEB"; 3],
+			[
+				"Прокси для Telegram через HTTPS с публичным сайтом",
+				"Telegram proxy over HTTPS with a public website",
+				"通过 HTTPS 提供 Telegram 代理和公开网站",
+			],
+		),
+		preset(
 			"telegram",
 			["Бот Telegram", "Telegram bot", "Telegram 机器人"],
 			[
@@ -401,6 +410,128 @@ pub fn fields(id: &str, lang: &str) -> Vec<Field> {
 				"authorized_keys",
 			),
 		]),
+		"telegramWeb" => {
+			fields.extend([
+				name("tg"),
+				f(
+					"domain",
+					["Домен", "Domain", "域名"],
+					"",
+					"proxy.example.org",
+				),
+				f(
+					"listen",
+					["Адрес и порт", "Listen address", "监听地址"],
+					"0.0.0.0:443",
+					"0.0.0.0:443",
+				),
+				f(
+					"secret",
+					["Секрет", "Secret", "密钥"],
+					"",
+					text(
+						lang,
+						[
+							"Пусто — создать автоматически",
+							"Leave blank to generate",
+							"留空自动生成",
+						],
+					),
+				),
+				f(
+					"carrier",
+					["Транспорт", "Transport", "传输"],
+					"https-lanes",
+					"",
+				)
+				.choices(spec::choices(&["listeners", "telegramWeb", "carrier"])),
+				f(
+					"tlsMode",
+					["Сертификат TLS", "TLS certificate", "TLS 证书"],
+					"auto",
+					"",
+				)
+				.choices(spec::choices(&[
+					"listeners",
+					"telegramWeb",
+					"tls",
+					"mode",
+				])),
+				f(
+					"cert",
+					["Файл сертификата", "Certificate file", "证书文件"],
+					"",
+					"cert.pem",
+				),
+				f(
+					"key",
+					["Файл ключа TLS", "TLS key file", "TLS 密钥文件"],
+					"",
+					"key.pem",
+				),
+				#[cfg(unix)]
+				f(
+					"siteMode",
+					["Публичный сайт", "Public website", "公开网站"],
+					"theme",
+					"",
+				)
+				.choices(&["theme", "directory"]),
+				f(
+					"theme",
+					["Тема сайта", "Site theme", "网站主题"],
+					"ceramics",
+					"",
+				)
+				.choices(spec::choices(&["site", "theme"])),
+				#[cfg(unix)]
+				f(
+					"directory",
+					["Каталог сайта", "Site directory", "网站目录"],
+					"",
+					"/var/www/site",
+				),
+				f("route", ["Выход", "Upstream", "出口"], "direct", "")
+					.choices(&["direct", "ssh", "existing"]),
+				via(),
+			]);
+			fields.extend(
+				self::fields("ssh", lang)
+					.into_iter()
+					.filter(|v| !matches!(v.id, "name" | "socks" | "http")),
+			);
+			fields.push(
+				f("limitsMode", ["Лимиты", "Limits", "限制"], "default", "")
+					.choices(&["default", "custom"]),
+			);
+			for (key, n) in spec::telegram_web_limits() {
+				let label = match key {
+					"maxSessions" => [
+						"Сеансов на вход",
+						"Sessions per listener",
+						"每个入口的会话数",
+					],
+					"maxStreams" => ["Потоков на сеанс", "Streams per session", "每个会话的流数"],
+					"maxPendingBootstraps" => {
+						["Ожидающих токенов", "Pending tokens", "待使用的令牌数"]
+					}
+					"maxOpensPerSecond" => {
+						["Открытий в секунду", "Opens per second", "每秒打开的流数"]
+					}
+					_ => unreachable!(),
+				};
+				fields.push(f(
+					key,
+					label,
+					&n.to_string(),
+					if key == "maxStreams" {
+						"1–128"
+					} else {
+						"1–65535"
+					},
+				));
+			}
+		}
 		"telegram" => fields.extend([
 			f(
 				"token",
@@ -429,6 +560,25 @@ pub fn fields(id: &str, lang: &str) -> Vec<Field> {
 
 pub fn visible(field: &str, value: impl Fn(&str) -> String) -> bool {
 	match field {
+		"cert" | "key" => value("tlsMode") == "manual",
+		"directory" => value("siteMode") == "directory",
+		"theme" => value("siteMode") != "directory",
+		"via" if !value("route").is_empty() => value("route") == "existing",
+		"maxSessions" | "maxStreams" | "maxPendingBootstraps" | "maxOpensPerSecond" => {
+			value("limitsMode") == "custom"
+		}
+		"host"
+		| "port"
+		| "username"
+		| "keyMode"
+		| "privateKey"
+		| "privateKeyPassphrase"
+		| "knownHosts"
+		| "serverHostKey"
+			if matches!(value("route").as_str(), "direct" | "existing") =>
+		{
+			false
+		}
 		"name" | "listen" | "target" | "reuse" => true,
 		_ if value("reuse") == "existing" => false,
 		"privateKey" | "privateKeyPassphrase" => {
@@ -501,7 +651,10 @@ fn add_upstream(root: &mut Value, names: &[String], entry: Value) -> Result<()> 
 		for key in ["listeners", "tunnels"] {
 			if let Some(items) = root.get_mut(key).and_then(Value::as_array_mut) {
 				for item in items {
-					if item["type"] != "ssh" {
+					if !matches!(
+						item["type"].as_str(),
+						Some("ssh" | "turnServer" | "turnUdp")
+					) {
 						pin(item)
 					}
 				}
@@ -651,6 +804,87 @@ fn plain_dns(v: &Values, name: &str, via: &[String], smart: bool) -> Result<Valu
 	Ok(item)
 }
 
+fn telegram_web(root: &mut Value, names: &[String], v: &Values, name: &str) -> Result<Value> {
+	let get = |key| value(v, key);
+	let req = |key| required(v, key);
+	let domain = spec::normalize_domain(get("domain"))
+		.context("Укажите домен Telegram WEB без схемы, пути и порта")?;
+	ensure!(
+		get("secret").is_empty() || spec::valid_telegram_web_secret(get("secret")),
+		"Секрет должен начинаться с dd, за которым следуют 32 шестнадцатеричные цифры"
+	);
+	let listen = get("listen")
+		.parse::<SocketAddr>()
+		.context("Проверьте адрес и порт входа Telegram WEB")?;
+	ensure!(listen.port() != 0, "Порт входа должен быть больше нуля");
+
+	let tls = match req("tlsMode")? {
+		"auto" => json!({"mode":"auto"}),
+		"manual" => json!({"mode":"manual","cert":req("cert")?,"key":req("key")?}),
+		_ => bail!("Выберите режим TLS"),
+	};
+	let site = if get("siteMode") == "directory" {
+		json!({"directory":req("directory")?})
+	} else {
+		json!({"theme":req("theme")?})
+	};
+	let via = match req("route")? {
+		"ssh" => {
+			let mut relay = ssh(v, name)?;
+			relay["pool"] = json!({"maxQueue":512});
+			add_upstream(root, names, relay)?;
+			vec![name.to_owned()]
+		}
+		"existing" => {
+			ensure!(
+				!names.is_empty(),
+				"В профиле нет выходов. Выберите прямой выход или SSH"
+			);
+			let selection = list(get("via"));
+			ensure!(
+				selection.iter().all(|n| names.iter().any(|name| name == n)),
+				"Выберите выходы из профиля"
+			);
+			routes(root, names, get("via"))?
+		}
+		"direct" => {
+			if let Some(i) = names.iter().position(|n| n == "direct") {
+				ensure!(
+					root["upstreams"][i]["type"] == "direct",
+					"Имя direct уже занято другим выходом"
+				);
+			}
+			routes(root, names, "direct")?
+		}
+		_ => bail!("Выберите выход"),
+	};
+	let mut item = json!({
+		"name":name, "type":"telegramWeb", "domain":domain, "listen":listen,
+		"tls":tls, "site":site, "carrier":req("carrier")?, "via":via
+	});
+	if get("limitsMode") == "custom" {
+		for (key, _) in spec::telegram_web_limits() {
+			let max = if key == "maxStreams" {
+				spec::TELEGRAM_WEB_MAX_STREAMS
+			} else {
+				usize::from(u16::MAX)
+			};
+			let n = get(key)
+				.parse::<usize>()
+				.ok()
+				.filter(|n| (1..=max).contains(n))
+				.with_context(|| format!("Для поля {key} укажите число от 1 до {max}"))?;
+			item["limits"][key] = json!(n);
+		}
+	}
+	item["secret"] = if get("secret").is_empty() {
+		json!(retriever_core::credentials::telegram_web_secret()?.as_str())
+	} else {
+		json!(get("secret"))
+	};
+	Ok(item)
+}
+
 fn configure(root: &mut Value, id: &str, v: &Values, names: &[String]) -> Result<()> {
 	let get = |k| value(v, k);
 	let req = |k| required(v, k);
@@ -658,6 +892,10 @@ fn configure(root: &mut Value, id: &str, v: &Values, names: &[String]) -> Result
 		return add_bot(root, names, v);
 	}
 	let name = req("name")?;
+	if id == "telegramWeb" {
+		let item = telegram_web(root, names, v, name)?;
+		return append(root, "listeners", item);
+	}
 	if id == "reverse" {
 		return reverse(root, names, v, name);
 	}
@@ -934,6 +1172,175 @@ mod tests {
 		assert!(external(&c)?.is_empty());
 		assert!(draft("mirror", &[("password", "another"), ("via", "direct")], &c).is_err());
 		Ok(())
+	}
+
+	#[test]
+	fn web_defaults_generate_private_links_for_independent_listeners() -> Result<()> {
+		for lang in ["ru", "en", "zh-CN"] {
+			assert_eq!(
+				presets(lang)
+					.iter()
+					.filter(|p| p.id == "telegramWeb")
+					.count(),
+				1
+			);
+			let fields = fields("telegramWeb", lang);
+			assert!(
+				fields
+					.iter()
+					.any(|f| f.id == "secret" && f.secret && f.default.is_empty())
+			);
+			let names = fields
+				.iter()
+				.map(|f| f.id)
+				.collect::<std::collections::BTreeSet<_>>();
+			assert_eq!(names.len(), fields.len());
+			assert!(fields.iter().all(|f| !f.label.is_empty()
+				&& (f.choices.is_empty() || f.choices.contains(&f.default.as_str()))));
+		}
+		let first = draft("telegramWeb", &[("domain", "Proxy.Example.com.")], "")?;
+		let root: Value = noyalib::from_str(&first)?;
+		let web = &root["listeners"][0];
+		let secret = web["secret"].as_str().unwrap();
+		assert_eq!(secret.len(), 34);
+		assert!(secret.starts_with("dd") && secret.bytes().all(|b| b.is_ascii_hexdigit()));
+		assert_eq!(web["tls"], json!({"mode":"auto"}));
+		assert_eq!(web["carrier"], "https-lanes");
+		assert_eq!(web["via"], json!(["direct"]));
+		assert_eq!(web["site"]["theme"], "ceramics");
+		assert_eq!(external(&first)?, ["0.0.0.0:443"]);
+		let next = draft(
+			"telegramWeb",
+			&[
+				("name", "second"),
+				("domain", "other.example.org"),
+				("listen", "127.0.0.1:8443"),
+				("route", "existing"),
+			],
+			&first,
+		)?;
+		let links = engine::telegram_web_links(&engine::document(&next)?)?;
+		assert_eq!(links.len(), 2);
+		assert_eq!(links[0].0, "tg");
+		assert!(
+			links[0].1.as_str()
+				== format!("tg://webproxy?server=proxy.example.com&secret={secret}")
+		);
+		assert!(
+			links[1]
+				.1
+				.starts_with("tg://webproxy?server=other.example.org&secret=dd")
+		);
+		assert!(!links[1].1.ends_with(secret));
+		Ok(())
+	}
+
+	#[test]
+	fn web_existing_routes_manual_tls_and_limits() -> Result<()> {
+		let saved = "socks: {listen: '127.0.0.1:8899'}\nupstreams: [{name: outside, type: http, address: 'upstream.example.org:8080'}]";
+		let secret = "dd000102030405060708090a0b0c0d0e0f";
+		let result = draft(
+			"telegramWeb",
+			&[
+				("domain", "proxy.example.org"),
+				("secret", secret),
+				("route", "existing"),
+				("via", "outside"),
+				("tlsMode", "manual"),
+				("cert", "cert.pem"),
+				("key", "key.pem"),
+				("theme", "timber"),
+				("carrier", "https"),
+				("limitsMode", "custom"),
+				("maxSessions", "99"),
+				("maxStreams", "51"),
+				("maxPendingBootstraps", "300"),
+				("maxOpensPerSecond", "47"),
+			],
+			saved,
+		)?;
+		let root: Value = noyalib::from_str(&result)?;
+		let web = &root["listeners"][0];
+		assert_eq!(
+			web["tls"],
+			json!({"mode":"manual","cert":"cert.pem","key":"key.pem"})
+		);
+		assert_eq!(web["site"], json!({"theme":"timber"}));
+		assert_eq!(web["via"], json!(["outside"]));
+		assert_eq!(
+			web["limits"],
+			json!({"maxStreams":51,"maxSessions":99,"maxPendingBootstraps":300,"maxOpensPerSecond":47})
+		);
+		assert_eq!(root["upstreams"].as_array().unwrap().len(), 1);
+		assert!(web["secret"] == secret);
+		let ssh = draft(
+			"telegramWeb",
+			&[
+				("domain", "proxy.example.org"),
+				("route", "ssh"),
+				("host", "ssh.example.com"),
+				("username", "user"),
+				("keyMode", "agent"),
+			],
+			saved,
+		)?;
+		let root: Value = noyalib::from_str(&ssh)?;
+		assert_eq!(root["upstreams"][1]["pool"]["maxQueue"], 512);
+		assert_eq!(root["upstreams"][1]["agent"], true);
+		assert_eq!(root["listeners"][0]["via"], json!(["tg"]));
+		assert_eq!(root["socks"]["via"], json!(["outside"]));
+		Ok(())
+	}
+
+	#[test]
+	fn web_rejects_bad_inputs_and_only_shows_selected_options() {
+		let base = [("domain", "proxy.example.org"), ("limitsMode", "custom")];
+		for pair in [
+			("domain", ""),
+			("domain", "127.0.0.1"),
+			("tlsMode", "off"),
+			("tlsMode", "manual"),
+			("route", "existing"),
+			("route", "ssh"),
+			("carrier", "http"),
+			("theme", "missing"),
+			("maxStreams", "129"),
+			("maxOpensPerSecond", "0"),
+			("maxSessions", "-1"),
+			("secret", "user-secret"),
+		] {
+			let mut input = base.to_vec();
+			input.push(pair);
+			let err = draft("telegramWeb", &input, "").unwrap_err();
+			assert!(!format!("{err:#}").contains("user-secret"));
+		}
+		let values: Values = fields("telegramWeb", "ru")
+			.into_iter()
+			.map(|f| (f.id.into(), f.default))
+			.collect();
+		let show = |k| visible(k, |key| value(&values, key).to_owned());
+		for hidden in [
+			"cert",
+			"key",
+			"directory",
+			"via",
+			"host",
+			"port",
+			"privateKey",
+			"maxSessions",
+		] {
+			assert!(!show(hidden));
+		}
+		for field in [
+			"domain",
+			"theme",
+			"route",
+			"secret",
+			"carrier",
+			"limitsMode",
+		] {
+			assert!(show(field));
+		}
 	}
 
 	#[test]

@@ -10,6 +10,10 @@ pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>> {
 	Ok(bytes)
 }
 
+pub fn telegram_web_secret() -> Result<Zeroizing<String>> {
+	Ok(crate::telegram_web::format_secret(&*random::<16>()?))
+}
+
 pub fn uuid() -> Result<Zeroizing<String>> {
 	let id = uuid::Builder::from_random_bytes(*random::<16>()?).into_uuid();
 	Ok(Zeroizing::new(id.hyphenated().to_string()))

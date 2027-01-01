@@ -1,3 +1,4 @@
+use crate::config::fields::{choices, telegram_web_limits};
 use noyalib::Value;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -33,6 +34,7 @@ pub(super) const TEMPLATES: &[(&str, &str)] = templates! {
 	"Клиент SSH" => "ssh-openssh",
 	"Туннели через SSH" => "ssh-tunnel",
 	"Обратный туннель SSH" => "ssh-reverse",
+	"Telegram WEB" => "telegram-web",
 };
 
 static PLACEHOLDER: LazyLock<Regex> =
@@ -46,6 +48,13 @@ pub(super) struct Template {
 
 impl Template {
 	pub(super) fn new(index: usize) -> Self {
+		if TEMPLATES[index].0 == "Telegram WEB" {
+			return Self {
+				index,
+				fields: vec!["TG_WEB_DOMAIN", "tls", "site", "carrier", "via", "limits"],
+				answers: Vec::new(),
+			};
+		}
 		let mut fields = Vec::new();
 		for capture in PLACEHOLDER.captures_iter(TEMPLATES[index].1) {
 			let name = capture.get(1).unwrap().as_str();
@@ -60,10 +69,65 @@ impl Template {
 		}
 	}
 
+	pub(super) fn options(&self) -> Vec<&'static str> {
+		match self.fields[self.answers.len()] {
+			"site" => choices(&["site", "theme"])
+				.iter()
+				.copied()
+				.chain(["Свой каталог"])
+				.collect(),
+			"carrier" => choices(&["listeners", "telegramWeb", "carrier"]).to_vec(),
+			"tls" => choices(&["listeners", "telegramWeb", "tls", "mode"]).to_vec(),
+			"via" => vec!["Через SSH", "Напрямую"],
+			"limits" => vec!["По умолчанию", "Свои лимиты"],
+			_ => vec![],
+		}
+	}
+
+	fn nested(key: &str, value: &str) -> Vec<&'static str> {
+		match (key, value) {
+			("tls", "manual") => vec!["TLS_CERT", "TLS_KEY"],
+			("site", "Свой каталог") => vec!["SITE_DIRECTORY"],
+			("via", "Через SSH") => vec!["SSH_HOST", "SSH_USER", "SSH_KEY", "SSH_KNOWN_HOSTS"],
+			("limits", "Свои лимиты") => {
+				telegram_web_limits().map(|(key, _)| key).to_vec()
+			}
+			_ => vec![],
+		}
+	}
+
 	pub(super) fn prompt(&self) -> String {
 		let step = self.answers.len();
 		let name = self.fields[step];
 		let label = match name {
+			"TG_WEB_DOMAIN" => {
+				"Домен входа без схемы и порта. Публичный TCP 443 должен вести на этот вход. Секрет dd создаётся автоматически и попадает в экспорт YAML"
+			}
+			"tls" => {
+				"Сертификат HTTPS. auto — автоматический выпуск через ACME, manual — готовые файлы на сервере."
+			}
+			"site" => {
+				"Сайт будет доступен публично. Выберите тему или каталог только с общедоступными файлами."
+			}
+			"carrier" => {
+				"Транспорт. https-lanes разделяет потоки при HTTP/2. Для общей очереди подходит https."
+			}
+			"via" => {
+				"Выход к серверам Telegram. Через SSH нужен OpenSSH с разрешённым TCP forwarding."
+			}
+			"limits" => {
+				let defaults = telegram_web_limits()
+					.map(|(name, n)| format!("{name} = {n}"))
+					.join("\n");
+				return format!(
+					"Telegram WEB · шаг {}\nЛимиты по умолчанию\n{defaults}",
+					step + 1
+				);
+			}
+			"maxSessions" => "Число одновременных сеансов",
+			"maxPendingBootstraps" => "Число ожидающих кодов запуска",
+			"maxStreams" => "Число потоков в одном сеансе",
+			"maxOpensPerSecond" => "Число открытий потоков в секунду на сеанс",
 			"TLS_CERT" => "Путь к файлу сертификата",
 			"TLS_KEY" => "Путь к файлу закрытого ключа TLS",
 			"PROXY_PASSWORD" => "Пароль прокси",
@@ -95,6 +159,9 @@ impl Template {
 			"SSH_AUTHORIZED_KEYS" => "Путь к файлу authorized_keys",
 			_ => "Значение поля",
 		};
+		if !self.options().is_empty() {
+			return format!("{} · шаг {}\n{label}", TEMPLATES[self.index].0, step + 1);
+		}
 		let note = if name.starts_with("TELEGRAM_") {
 			"\nЭти данные попадут в экспорт черновика. Для временного запуска бот сохранит стартовые настройки Telegram."
 		} else {
@@ -108,21 +175,76 @@ impl Template {
 		)
 	}
 
-	pub(super) fn answer(&mut self, text: &str) {
+	pub(super) fn answer(&mut self, text: &str) -> Result<(), &'static str> {
+		let options = self.options();
+		if !options.is_empty() && !options.contains(&text) {
+			return Err("Выберите вариант кнопкой.");
+		}
+		let i = self.answers.len();
+		let field = self.fields[i];
+		if field == "TG_WEB_DOMAIN" && crate::smart_dns::rules::normalize(text).is_none() {
+			return Err("Нужен домен без схемы, пути и порта.");
+		}
+		if field.starts_with("max") {
+			let value = text
+				.trim()
+				.parse::<u16>()
+				.ok()
+				.filter(|&n| n > 0)
+				.ok_or("Нужно целое число от 1 до 65535.")?;
+			if field == "maxStreams" && usize::from(value) > crate::telegram_web::MAX_STREAMS {
+				return Err("Допускается от 1 до 128 потоков на сеанс.");
+			}
+		}
+		self.fields.splice(i + 1..i + 1, Self::nested(field, text));
 		self.answers.push(text.to_owned());
+		Ok(())
 	}
 
 	pub(super) fn previous(&mut self) -> bool {
-		self.answers.pop().is_some()
+		let Some(answer) = self.answers.pop() else {
+			return false;
+		};
+		let i = self.answers.len();
+		let n = Self::nested(self.fields[i], &answer).len();
+		self.fields.drain(i + 1..i + 1 + n);
+		true
 	}
 
-	pub(super) fn complete(&self) -> Option<Value> {
+	pub(super) fn complete(&self) -> anyhow::Result<Option<Value>> {
 		if self.answers.len() != self.fields.len() {
-			return None;
+			return Ok(None);
 		}
-		let mut yaml = noyalib::from_str(TEMPLATES[self.index].1).expect("embedded example");
+		let mut yaml: Value = noyalib::from_str(TEMPLATES[self.index].1).expect("embedded example");
+		if self.fields.first() == Some(&"TG_WEB_DOMAIN") {
+			let web = &mut yaml["listeners"][0];
+			web["secret"] = Value::String(crate::credentials::telegram_web_secret()?.to_string());
+			for (&key, value) in self.fields.iter().zip(&self.answers) {
+				match key {
+					"carrier" => web["carrier"] = Value::String(value.clone()),
+					"site" if value == "Свой каталог" => {
+						web["site"] = noyalib::from_str("directory: ${SITE_DIRECTORY}")?
+					}
+					"site" => web["site"]["theme"] = Value::String(value.clone()),
+					"tls" if value == "manual" => {
+						web["tls"] =
+							noyalib::from_str("mode: manual\ncert: ${TLS_CERT}\nkey: ${TLS_KEY}")?
+					}
+					"limits" if value == "По умолчанию" => {
+						web.remove("limits");
+					}
+					k if k.starts_with("max") => {
+						web["limits"][k] = Value::from(value.trim().parse::<u16>()?)
+					}
+					_ => (),
+				}
+			}
+			if !self.fields.contains(&"SSH_HOST") {
+				yaml["upstreams"] = noyalib::from_str("[{name: relay, type: direct}]")?;
+			}
+		}
 		self.fill(&mut yaml);
-		Some(yaml)
+		Ok(Some(yaml))
 	}
 
 	// Ответы вставляются в уже разобранные строки за один проход.

@@ -138,6 +138,7 @@ pub struct Info {
 	smart_domain: Option<String>,
 	smart_address: Option<IpAddr>,
 	smart_ipv6: Option<std::net::Ipv6Addr>,
+	web_inputs: Vec<String>,
 }
 
 impl Info {
@@ -188,6 +189,7 @@ impl Info {
 		);
 		let certs = settings.certificates();
 		let mut listeners = Vec::new();
+		let mut web_inputs = Vec::new();
 		let mut notice = String::new();
 		let via = |r: &config::Route| {
 			if r.via.is_empty() {
@@ -204,13 +206,13 @@ impl Info {
 			}
 		};
 		for b in &settings.listeners {
+			let site = matches!(&b.kind, config::Input::TelegramWeb(_))
+				|| matches!(&b.kind, config::Input::Http(l) if l.site.is_some());
+			if site && !notice.contains("Сайт") {
+				notice.push_str("\nСайт будет доступен публично. Проверьте содержимое статики.");
+			}
 			let auth = match &b.kind {
 				config::Input::Socks(l, _) | config::Input::Mixed(l) | config::Input::Http(l) => {
-					if l.site.is_some() && !notice.contains("Сайт") {
-						notice.push_str(
-							"\nСайт будет доступен публично. Проверьте содержимое статики.",
-						);
-					}
 					if l.auth.is_some() {
 						" · с паролем"
 					} else {
@@ -219,6 +221,10 @@ impl Info {
 						}
 						" · без пароля"
 					}
+				}
+				config::Input::TelegramWeb(_) => {
+					web_inputs.push(b.route.name.clone());
+					" · HTTPS · секрет dd"
 				}
 				_ => "",
 			};
@@ -311,6 +317,7 @@ impl Info {
 			smart_domain: settings.smart_dns.as_ref().map(|s| s.domain.clone()),
 			smart_address: settings.smart_dns.as_ref().and_then(|s| s.public_ip),
 			smart_ipv6: settings.smart_dns.as_ref().and_then(|s| s.public_ipv6),
+			web_inputs,
 		})
 	}
 }
@@ -398,6 +405,10 @@ enum Action {
 		index: usize,
 		label: String,
 	},
+	WebLink {
+		generation: u64,
+		name: String,
+	},
 }
 
 struct Confirmation {
@@ -434,6 +445,9 @@ impl Dialog {
 			Action::Share { label, .. } => format!(
 				"Отправить QR-код выхода «{label}» из черновика? Код даёт доступ к подключению и может содержать пароль, UUID, закрытый ключ SSH или TURN и ссылку на встречу. В копии стартовой конфигурации переменные уже раскрыты. Файл останется в Telegram."
 			),
+			Action::WebLink { name, .. } => format!(
+				"Отправить ссылку и QR-код действующего входа Telegram WEB «{name}» в этот чат? Они содержат секрет, дают доступ к прокси и останутся в Telegram."
+			),
 			Action::Purge => "Удалить все завершённые объекты кеша зеркала?".to_owned(),
 			Action::Reconnect { name, .. } => format!(
 				"Переподключить SSH-выход «{name}»? Текущие соединения могут прерваться."
@@ -442,6 +456,7 @@ impl Dialog {
 		let parent = match &action {
 			Action::Remote { target, .. } => target.refresh(),
 			Action::Share { .. } => "draft-qr".into(),
+			Action::WebLink { .. } => "config-web".into(),
 			Action::Export(editor::Source::Draft) => "draft-open".into(),
 			Action::Purge => "mirror".into(),
 			Action::Reconnect { .. } => "upstreams".into(),
@@ -485,6 +500,10 @@ impl Bot {
 				revision, index, ..
 			} => {
 				let page = self.send_qr(dialog, id, revision, index).await;
+				return self.reply(panel, page).await;
+			}
+			Action::WebLink { generation, name } => {
+				let page = self.send_web_link(id, generation, &name).await;
 				return self.reply(panel, page).await;
 			}
 			Action::Generate => {

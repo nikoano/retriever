@@ -103,6 +103,12 @@ Open **Dev tools → Templates**, select a target and click **Generate**. Deskto
 - For Helm and Argo CD enter the source name from `mirror.sources.helm`. Merge Debian and Ubuntu APT, APK and DNF fragments with existing repositories. Retain signature verification.
 - Poetry sources are per project. The first command changes `pyproject.toml` when run. **HTTP_PROXY** provides session-only PowerShell and sh commands for clients that support proxy variables.
 
+## Telegram WEB
+
+**Setup → Telegram WEB** configures the domain, listen address, TLS, site, transport and limits. The route can be direct, a new SSH connection or an existing upstream. When extending a profile with several upstreams, enter their names in order, separated by commas. Leaving the secret blank generates a new `dd` secret when the wizard creates the YAML. The editor and YAML exports show this secret.
+
+After saving, **Profiles → Share** lists the **Telegram WEB** listeners by name. **Link and QR** asks for confirmation before offering to copy the `tg://webproxy` link or save the PNG. The link opens in Telegram and grants access to the proxy. The saved profile may differ from the running configuration. Desktop does not expand environment variables for sharing, so the profile must contain the domain and secret. See [domain and port requirements](../docs/en/configuration.md#telegram-web).
+
 ## Transfer connections
 
 1. In **Profiles**, select a saved profile and click **Share**. Choose an upstream, verify its address and confirm that you want to show the QR code. Save the PNG or copy the link. Long keys may only fit in a link. In the [Telegram bot](../docs/en/telegram.md), tap **QR-код** (QR code) to share an upstream from your draft.

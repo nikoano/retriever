@@ -237,7 +237,11 @@ impl Wizard {
 				TEMPLATES[*i].0
 			))
 			.row([("Заменить черновик", "replace")]),
-			Screen::Fill(form) => Page::new(form.prompt()),
+			Screen::Fill(form) => {
+				let mut p = Page::new(form.prompt());
+				buttons(&mut p, "a", form.options().into_iter().map(String::from));
+				p
+			}
 			Screen::Add => {
 				let mut p = Page::new(format!("{title}\nВыберите поле или введите его имя."));
 				buttons(&mut p, "k", self.missing().into_iter().map(String::from));
@@ -283,6 +287,13 @@ impl Wizard {
 			["upstreams", "ssh", "privateKeyPassphrase"] => p.text.push_str("\nПарольная фраза закрытого ключа клиента. Текст сохранится в чате Telegram и войдёт в экспорт YAML."),
 			[.., "turnRelay"] => p.text.push_str("\nУкажите address и auth для своего TURN или provider и meetingLink для приглашения. Для приглашения нужен встроенный адаптер площадки. В peer укажите IP и UDP-порт приёмника Retriever, в publicKey — его открытый ключ. Ссылка и закрытый ключ клиента останутся в чате Telegram."),
 			["listeners", "turnServer"] => p.text.push_str("\nУкажите IP и порт службы в target. Поместите закрытый ключ приёмника в privateKeyContent, а открытый ключ клиента в publicKey."),
+			["listeners", "telegramWeb"] => p.text.push_str("\nДля Telegram WEB нужны отдельный домен, публичный TCP 443 и TLS. Сайт виден всем. Выходы к ЦОДам Telegram задаются в via."),
+			["listeners", "telegramWeb", "secret"] => {
+				p.text.push_str("\nСекрет состоит из dd и 32 шестнадцатеричных цифр. Значение войдёт в экспорт YAML.");
+				if node.is_null() {
+					p = p.row([("Сгенерировать dd", "web-secret")]);
+				}
+			}
 			["upstreams", _, "httpsRelay"] => p.text.push_str("\nУкажите адрес доверенного HTTPS-прокси в виде имя:порт. Поле ip заменяет только DNS, сертификат проверяется по имени из address. Через CONNECT идут только TCP-соединения."),
 			[..,"via","#"] => p.text.push_str("\nВыберите выход или введите его имя."),
 			_=>(),
@@ -328,6 +339,7 @@ impl Wizard {
 			let generic = node.is_null()
 				&& !agent
 				&& !text
+				&& !matches!(profile_path(path), ["listeners", "telegramWeb", ..])
 				&& !matches!(path, [.., "auth", _] | [.., "via", "#"]);
 			if !text && (node.is_bool() || kind(path) == Kind::Boolean || agent || generic) {
 				p = p.row([("Да (true)", "yes"), ("Нет (false)", "no")]);
@@ -429,12 +441,22 @@ impl Wizard {
 		self.page()
 	}
 
-	fn form(&mut self, form: Template) {
-		if let Some(value) = form.complete() {
-			*self = Self::new(value);
-		} else {
-			self.screen = Screen::Fill(form);
+	fn complete(&mut self) -> Page {
+		if let Screen::Fill(form) = &mut self.screen {
+			match form.complete() {
+				Ok(Some(value)) if fits(&value) => *self = Self::new(value),
+				Ok(Some(_)) => {
+					self.screen = Screen::Browse;
+					return self.error(LIMIT);
+				}
+				Ok(None) => (),
+				Err(_) => {
+					form.previous();
+					return self.error("Не удалось создать шаблон. Черновик не изменён.");
+				}
+			}
 		}
+		self.page()
 	}
 
 	pub(super) fn button(&mut self, key: &str) -> Page {
@@ -451,9 +473,14 @@ impl Wizard {
 			"templates" => self.screen = Screen::Templates,
 			"replace" => {
 				if let Screen::Replace(i) = screen {
-					self.form(Template::new(i));
+					self.screen = Screen::Fill(Template::new(i));
+					return self.complete();
 				}
 			}
+			"web-secret" => match crate::credentials::telegram_web_secret() {
+				Ok(secret) => return self.replace(Value::String(secret.to_string())),
+				Err(_) => return self.error("Не удалось создать секрет Telegram WEB."),
+			},
 			"field" => self.screen = Screen::Add,
 			"append" => return self.add("#"),
 			"text" => self.screen = Screen::Text,
@@ -503,12 +530,18 @@ impl Wizard {
 						self.offset = 0;
 					}
 					b'k' => return self.add(self.missing()[i]),
+					b'a' if let Screen::Fill(form) = &screen => {
+						let choice = form.options()[i];
+						self.screen = screen;
+						return self.input(choice);
+					}
 					b'v' => {
 						let choice = self.options(&self.current().1)[i].to_owned();
 						return self.replace(Value::String(choice));
 					}
 					b't' if self.root.as_mapping().is_some_and(|m| m.is_empty()) => {
-						self.form(Template::new(i))
+						self.screen = Screen::Fill(Template::new(i));
+						return self.complete();
 					}
 					b't' => self.screen = Screen::Replace(i),
 					_ => unreachable!(),
@@ -525,15 +558,10 @@ impl Wizard {
 		}
 		match &mut self.screen {
 			Screen::Fill(form) => {
-				form.answer(text);
-				if let Some(value) = form.complete() {
-					if !fits(&value) {
-						self.screen = Screen::Browse;
-						return self.error(LIMIT);
-					}
-					*self = Self::new(value);
+				if let Err(error) = form.answer(text) {
+					return self.error(error);
 				}
-				self.page()
+				self.complete()
 			}
 			Screen::Add => {
 				let key = text.trim();

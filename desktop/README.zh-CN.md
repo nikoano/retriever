@@ -103,6 +103,12 @@ Docker CLI 的**例外**字段支持 `localhost,127.0.0.1,192.168.0.0/16,cr.yand
 - Helm 和 Argo CD 使用 `mirror.sources.helm` 中的源名称。将 Debian 和 Ubuntu 的 APT、APK、DNF 片段合并到现有软件源并保留签名校验。
 - Poetry 按项目设置软件源。第一条命令运行时会修改 `pyproject.toml`。**HTTP_PROXY** 为支持代理变量的客户端提供仅当前会话生效的 PowerShell 和 sh 命令。
 
+## Telegram WEB
+
+**设置向导 → Telegram WEB** 可设置域名、监听地址、TLS、网站、传输方式和限制。可选择直连、新建 SSH 或已有出口。向已有配置添加入口时，可用逗号分隔多个出口名称，顺序即连接顺序。密钥留空时，向导在生成 YAML 时创建新的 `dd` 密钥。编辑器和导出的 YAML 中会显示此密钥。
+
+保存后，**配置文件 → 分享** 按名称列出 **Telegram WEB** 入口。点击 **链接和二维码** 并确认后，即可复制 `tg://webproxy` 链接或保存 PNG。此链接可在 Telegram 中打开并授予代理访问权限。保存的配置可能与当前运行的配置不同。分享时 Desktop 不展开环境变量，因此配置中需要包含实际域名和密钥。详见[域名和端口要求](../docs/zh-CN/configuration.md#telegram-web)。
+
 ## 传输连接
 
 1. 在**配置文件**中选择已保存的配置，点击**分享**。选择出口，核对地址并确认显示二维码。可以保存 PNG 或复制链接。密钥过长时只能复制链接。也可以在 [Telegram 机器人](../docs/zh-CN/telegram.md)中点击 **QR-код**（二维码），分享个人草稿中的出口。

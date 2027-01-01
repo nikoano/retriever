@@ -1,3 +1,8 @@
+pub use crate::smart_dns::rules::normalize as normalize_domain;
+pub use crate::telegram_web::{
+	MAX_STREAMS as TELEGRAM_WEB_MAX_STREAMS, telegram_web_limits, valid_telegram_web_secret,
+};
+
 // Пути массивов используют тип элемента (listeners, upstreams) или # вместо индекса.
 pub(crate) const FORMATS: &str = "helm fixed oci maven gradle npm pypi cargo nuget gems go composer debian ubuntu alpine rpm github";
 pub(crate) const WRITABLE: &[&str] = &[
@@ -223,6 +228,7 @@ pub fn choices(path: &[&str]) -> &'static [&'static str] {
 		],
 		[.., "flow"] => &["xtls-rprx-vision"],
 		[.., "mirror", "sources", _, _, "auth", "mode"] => &["anonymous", "service", "passthrough"],
+		[.., "telegramWeb", "tls", "mode"] => &["auto", "manual"],
 		[.., "tls", "mode"] => &["manual", "auto", "off"],
 		[.., "dns", "mode"] => &["auto", "doh", "system"],
 		[.., "turnRelay", "provider"] => &["vk", "telemost"],

@@ -3,6 +3,7 @@
 mod common;
 
 use anyhow::{Result, ensure};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use common::cli;
 use nix::{
 	fcntl::{FcntlArg, OFlag, fcntl},
@@ -111,6 +112,49 @@ const MIXED: &str = "listeners:
 upstreams:
   - {name: local, type: direct}
 ";
+
+#[tokio::test]
+async fn setup_copies_only_the_selected_web_link_after_confirmation() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let path = dir.path().join("config.yaml");
+	let config = "listeners:
+  - name: one
+    type: telegramWeb
+    listen: 127.0.0.1:443
+    domain: other.example.com
+    secret: ddffffffffffffffffffffffffffffffff
+    tls: {mode: auto}
+    site: {theme: ceramics}
+  - name: two
+    type: telegramWeb
+    listen: 127.0.0.2:443
+    domain: proxy.example.com
+    secret: dd000102030405060708090a0b0c0d0e0f
+    tls: {mode: auto}
+    site: {theme: ceramics}
+upstreams: [{type: direct}]";
+	fs::write(&path, config)?;
+	let link = "tg://webproxy?server=proxy.example.com&secret=dd000102030405060708090a0b0c0d0e0f";
+	let clipboard = format!("\x1b]52;c;{}\x07", STANDARD.encode(link));
+	session(
+		dir.path(),
+		"setup",
+		&[
+			("QR-код", "\x1b[F\r"),
+			("выбор входа", "\r"),
+			("черновика", "n"),
+			("QR-код", "\r"),
+			("выбор входа", "j\r"),
+			("черновика", "y"),
+			("секрет доступа", "\t"),
+			("█", "c"),
+			(&clipboard, "\rq"),
+		],
+	)
+	.await?;
+	assert_eq!(fs::read_to_string(path)?, config);
+	Ok(())
+}
 
 #[tokio::test]
 async fn setup_restores_original_yaml_after_adding_dashboard() -> Result<()> {

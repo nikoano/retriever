@@ -44,14 +44,21 @@ impl Rpc for Mock {
 		self.call("getFile", json!(id)).await?;
 		Ok(Zeroizing::new(FIXTURE.to_owned()))
 	}
-	async fn upload(&self, chat: i64, name: &str, caption: &str, content: &[u8]) -> Result<()> {
+	async fn upload(
+		&self,
+		chat: i64,
+		name: &str,
+		caption: &str,
+		content: &[u8],
+		link: Option<&str>,
+	) -> Result<()> {
 		let content = match std::str::from_utf8(content) {
 			Ok(text) => json!(text),
 			Err(_) => json!(content),
 		};
 		self.call(
 			"sendDocument",
-			json!({"chat_id":chat,"name":name,"caption":caption,"content":content}),
+			json!({"chat_id":chat,"name":name,"caption":caption,"content":content,"link":link}),
 		)
 		.await?;
 		Ok(())
@@ -860,6 +867,113 @@ async fn exports_are_complete_confirmed_and_private() -> Result<()> {
 }
 
 #[tokio::test]
+async fn web_template_and_confirmed_live_link_are_private() -> Result<()> {
+	let _guard = PORT_REBIND.read().await;
+	let (mut bot, mock) = setup()?;
+	let dir = tempfile::tempdir()?;
+	let tls = rcgen::generate_simple_self_signed(vec!["web.invalid".into()])?;
+	let cert = dir.path().join("cert.pem");
+	let key = dir.path().join("key.pem");
+	std::fs::write(&cert, tls.cert.pem())?;
+	std::fs::write(&key, tls.signing_key.serialize_pem())?;
+	let address = tokio::net::TcpListener::bind("127.0.0.1:0")
+		.await?
+		.local_addr()?;
+	let secret = "dd000102030405060708090a0b0c0d0e0f";
+	let base = wizard::parse(&format!(
+		"
+telegram: {{token: '123:SECRET', admins: [17, 18]}}
+listeners:
+  - name: tg
+    type: telegramWeb
+    domain: web.invalid
+    listen: '{address}'
+    secret: '{secret}'
+    site: {{theme: ceramics}}
+    tls: {{mode: manual, cert: '{}', key: '{}'}}
+upstreams: [{{type: direct}}]",
+		cert.display(),
+		key.display()
+	))?;
+	let (control, server) = crate::runtime::Supervisor::new(base, None).await?;
+	let view = control.current().unwrap();
+	assert!(
+		view.info
+			.as_ref()
+			.unwrap()
+			.notice
+			.contains("Сайт будет доступен публично")
+	);
+	bot.control = Some(control);
+	let bot = Arc::new(bot);
+	let mut dialogs = HashMap::new();
+	bot.update(&press(&bot, 17, "config"), &mut dialogs).await?;
+	let choose = |label| callback(17, &instance_button(&mock, label));
+	for label in ["Создать", "Шаблоны", "Telegram WEB"] {
+		bot.update(&choose(label), &mut dialogs).await?;
+	}
+	bot.update(&message(7, 17, "web.invalid"), &mut dialogs)
+		.await?;
+	for label in [
+		"auto",
+		"ceramics",
+		"https-lanes",
+		"Напрямую",
+		"По умолчанию",
+	] {
+		bot.update(&choose(label), &mut dialogs).await?;
+	}
+	let draft = editor::draft(&dialogs[&17]).unwrap();
+	let generated = draft["listeners"][0]["secret"].as_str().unwrap().to_owned();
+	assert_ne!(generated, secret);
+	crate::config::parse(draft)?;
+	bot.update(&press(&bot, 17, "config"), &mut dialogs).await?;
+	bot.update(&choose("Telegram WEB · ссылка и QR"), &mut dialogs)
+		.await?;
+	let select = choose("tg");
+	bot.update(&select, &mut dialogs).await?;
+	assert!(last_text(&mock).contains("содержат секрет"));
+	let confirm = last_button(&mock);
+	bot.update(&callback(18, &confirm), &mut dialogs).await?;
+	let mut group = callback(17, &confirm);
+	group["callback_query"]["message"]["chat"]["type"] = json!("group");
+	bot.update(&group, &mut dialogs).await?;
+	assert!(
+		mock.0
+			.lock()
+			.unwrap()
+			.iter()
+			.all(|(m, _)| *m != "sendDocument")
+	);
+	bot.update(&callback(17, &confirm), &mut dialogs).await?;
+	bot.update(&callback(17, &confirm), &mut dialogs).await?;
+	assert!(last_text(&mock).contains("истёк"));
+	let stale = bot.send_web_link(17, view.generation + 1, "tg").await;
+	assert!(stale.text.contains("недоступен"));
+	server.run(std::future::ready(false)).await?;
+	let calls = mock.0.lock().unwrap();
+	let docs = calls
+		.iter()
+		.filter(|(m, _)| *m == "sendDocument")
+		.collect::<Vec<_>>();
+	assert_eq!(docs.len(), 1);
+	let file = &docs[0].1;
+	let link = format!("tg://webproxy?server=web.invalid&secret={secret}");
+	assert_eq!(file["name"], "telegram-web.png");
+	assert_eq!(file["chat_id"], 17);
+	assert_eq!(file["link"], link);
+	assert_eq!(file["content"], json!(crate::qr::png(&link)?));
+	for (method, data) in calls.iter() {
+		let text = data.to_string();
+		assert!(!text.contains(&generated));
+		if *method != "sendDocument" {
+			assert!(!text.contains(secret) && !text.contains("tg://webproxy"));
+		}
+	}
+	Ok(())
+}
+
+#[tokio::test]
 async fn qr_only_exports_one_confirmed_upstream_from_the_same_private_draft() -> Result<()> {
 	let _guard = PORT_REBIND.read().await;
 	let (mut bot, mock) = setup()?;
@@ -1072,7 +1186,7 @@ async fn resume_interrupts_poll_and_backoff_without_resetting_bot_or_temporary_c
 		async fn download(&self, _: &str) -> Result<Zeroizing<String>> {
 			unreachable!()
 		}
-		async fn upload(&self, _: i64, _: &str, _: &str, _: &[u8]) -> Result<()> {
+		async fn upload(&self, _: i64, _: &str, _: &str, _: &[u8], _: Option<&str>) -> Result<()> {
 			unreachable!()
 		}
 	}

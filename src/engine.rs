@@ -134,6 +134,21 @@ pub fn describe(value: &Value) -> Result<Layout> {
 	layout(&config::parse(value)?)
 }
 
+/// Ссылки содержат секрет. В обычную сводку Layout они не попадают.
+pub fn telegram_web_links(doc: &Value) -> Result<Vec<(String, zeroize::Zeroizing<String>)>> {
+	Ok(config::parse(doc)?
+		.listeners
+		.into_iter()
+		.filter_map(|binding| {
+			if let Input::TelegramWeb(web) = binding.kind {
+				Some((binding.route.name, web.link()))
+			} else {
+				None
+			}
+		})
+		.collect())
+}
+
 pub fn active_listeners(doc: Value, disabled: &[String]) -> Result<Option<Value>> {
 	filter_listeners(doc, disabled, false)
 }

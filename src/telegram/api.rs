@@ -11,7 +11,14 @@ const LONG_POLL: u64 = 30;
 pub(super) trait Rpc: Send + Sync {
 	async fn call(&self, method: &'static str, data: Value) -> Result<Value>;
 	async fn download(&self, id: &str) -> Result<Zeroizing<String>>;
-	async fn upload(&self, chat: i64, name: &str, caption: &str, content: &[u8]) -> Result<()>;
+	async fn upload(
+		&self,
+		chat: i64,
+		name: &str,
+		caption: &str,
+		content: &[u8],
+		link: Option<&str>,
+	) -> Result<()>;
 }
 
 pub(super) struct Client<T = Network> {
@@ -100,7 +107,13 @@ async fn bounded<T>(duration: Duration, request: impl Future<Output = Result<T>>
 		.map_err(|_| anyhow::anyhow!("Telegram transport or API failure"))
 }
 
-fn multipart(chat: i64, name: &str, caption: &str, content: &[u8]) -> Result<(String, Vec<u8>)> {
+fn multipart(
+	chat: i64,
+	name: &str,
+	caption: &str,
+	content: &[u8],
+	link: Option<&str>,
+) -> Result<(String, Vec<u8>)> {
 	use std::io::Write;
 	let mime = if name.ends_with(".png") {
 		"image/png"
@@ -109,8 +122,20 @@ fn multipart(chat: i64, name: &str, caption: &str, content: &[u8]) -> Result<(St
 	};
 	let boundary = format!("retriever-{}", nonce()?);
 	let mut body = Vec::new();
-	let id = chat.to_string();
-	for (key, value) in [("chat_id", id.as_str()), ("caption", caption)] {
+	let mut fields = vec![("chat_id", chat.to_string())];
+	if let Some(link) = link {
+		fields.push(("caption", format!("{link}\n\n{caption}")));
+		let code = json!([{"type":"code","offset":0,"length":link.encode_utf16().count()}]);
+		fields.push(("caption_entities", code.to_string()));
+		// CopyTextButton ограничен 256 символами. Длинная ссылка остаётся в подписи.
+		if link.chars().count() <= 256 {
+			let keyboard = json!({"inline_keyboard":[[{"text":"Копировать ссылку","copy_text":{"text":link}}]]});
+			fields.push(("reply_markup", keyboard.to_string()));
+		}
+	} else {
+		fields.push(("caption", caption.to_owned()));
+	}
+	for (key, value) in fields {
 		write!(
 			body,
 			"--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n"
@@ -150,8 +175,15 @@ impl<T: Connector> Rpc for Client<T> {
 		.await
 	}
 
-	async fn upload(&self, chat: i64, name: &str, caption: &str, content: &[u8]) -> Result<()> {
-		let (kind, body) = multipart(chat, name, caption, content)?;
+	async fn upload(
+		&self,
+		chat: i64,
+		name: &str,
+		caption: &str,
+		content: &[u8],
+		link: Option<&str>,
+	) -> Result<()> {
+		let (kind, body) = multipart(chat, name, caption, content, link)?;
 		bounded(
 			Duration::from_secs(40),
 			self.submit("sendDocument", &kind, body),
@@ -266,9 +298,28 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn web_link_in_caption_and_copy_button() -> Result<()> {
+		for len in [256, 257] {
+			let link = "a".repeat(len);
+			let (_, body) = multipart(17, "telegram-web.png", "QR", b"fixture", Some(&link))?;
+			let text = String::from_utf8(body)?;
+			assert!(text.contains(&format!("name=\"caption\"\r\n\r\n{link}\n\nQR")));
+			assert!(text.contains("name=\"caption_entities\""));
+			assert!(text.contains(&format!("\"length\":{len}")));
+			assert_eq!(text.contains("name=\"reply_markup\""), len == 256);
+			assert_eq!(
+				text.contains(&format!("\"copy_text\":{{\"text\":\"{link}\"}}")),
+				len == 256
+			);
+			assert!(!text.contains("callback_data"));
+		}
+		Ok(())
+	}
+
+	#[test]
 	fn multipart_document_preserves_all_bytes() -> Result<()> {
 		let yaml = "privateKeyContent: |\n  password: % ! $ #\n  ключ\n";
-		let (kind, body) = multipart(17, "retriever.yaml", "⚠️ Временно", yaml.as_bytes())?;
+		let (kind, body) = multipart(17, "retriever.yaml", "⚠️ Временно", yaml.as_bytes(), None)?;
 		let boundary = kind.strip_prefix("multipart/form-data; boundary=").unwrap();
 		let body = String::from_utf8(body)?;
 		assert_eq!(body.matches(boundary).count(), 4);
@@ -276,7 +327,7 @@ mod tests {
 		assert!(body.contains("name=\"caption\"\r\n\r\n⚠️ Временно\r\n"));
 		assert!(body.ends_with(&format!("name=\"document\"; filename=\"retriever.yaml\"\r\nContent-Type: application/yaml\r\n\r\n{yaml}\r\n--{boundary}--\r\n")));
 		let png = b"\x89PNG\r\n\x1a\n\0\xff";
-		let (kind, body) = multipart(17, "retriever.png", "QR", png)?;
+		let (kind, body) = multipart(17, "retriever.png", "QR", png, None)?;
 		let boundary = kind.strip_prefix("multipart/form-data; boundary=").unwrap();
 		assert!(
 			body.ends_with(
@@ -367,7 +418,7 @@ mod tests {
 			assert_eq!(updates[0]["update_id"], 8);
 			let file = api.download("config").await?;
 			assert_eq!(file.as_str(), "test: 42\n");
-			api.upload(17, "config.yaml", "YAML", file.as_bytes())
+			api.upload(17, "config.yaml", "YAML", file.as_bytes(), None)
 				.await?;
 			let edit = json!({"chat_id":17,"message_id":19,"text":"Меню",
 				"reply_markup":{"inline_keyboard":[[{"text":"Отмена","callback_data":"cancel"}]]}});

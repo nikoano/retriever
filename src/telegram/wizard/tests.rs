@@ -54,6 +54,22 @@ fn templates_are_literal_cancelable_and_complete() {
 	for (label, _) in TEMPLATES {
 		let mut w = wizard("{}");
 		click(&mut w, &["Шаблоны", label]);
+		if *label == "Telegram WEB" {
+			w.input("web.example.org");
+			click(
+				&mut w,
+				&[
+					"auto",
+					"ceramics",
+					"https-lanes",
+					"Напрямую",
+					"По умолчанию",
+				],
+			);
+			assert_eq!(w.value()["upstreams"][0]["type"].as_str(), Some("direct"));
+			assert!(w.value()["listeners"][0].get("limits").is_none());
+			crate::config::parse(w.value()).unwrap();
+		}
 		let mut count = 0;
 		while w.waiting() {
 			check_page(&w.page());
@@ -100,6 +116,81 @@ fn templates_are_literal_cancelable_and_complete() {
 	);
 	assert_eq!(mirror["tls"]["domain"].as_str(), Some("${MIRROR_PASSWORD}"));
 	assert_eq!(mirror["auth"]["password"].as_str(), Some(secret));
+}
+
+#[test]
+fn web_template_checks_options_and_keeps_secrets_out_of_buttons() -> Result<()> {
+	let mut w = wizard("{}");
+	click(&mut w, &["Шаблоны", "Telegram WEB"]);
+	assert!(
+		w.input("https://wrong.invalid")
+			.text
+			.contains("Нужен домен")
+	);
+	check_page(&w.input("web.invalid"));
+	assert!(!has_button(&w, "off"));
+	assert!(w.input("off").text.contains("кнопкой"));
+	click(&mut w, &["manual", "Назад", "manual"]);
+	w.input("/tmp/cert.pem");
+	assert!(w.input("/tmp/key.pem").text.contains("публично"));
+	click(&mut w, &["Свой каталог"]);
+	w.input("/srv/public");
+	click(&mut w, &["https", "Через SSH"]);
+	for text in ["ssh.invalid", "relay", "/tmp/SECRET", "/tmp/known_hosts"] {
+		check_page(&w.input(text));
+	}
+	click(&mut w, &["Свои лимиты"]);
+	assert!(w.input("0").text.contains("целое число"));
+	assert!(w.input("65536").text.contains("целое число"));
+	for (key, n) in crate::config::fields::telegram_web_limits() {
+		assert!(w.page().text.contains(key));
+		if key == "maxStreams" {
+			assert!(w.input("129").text.contains("128"));
+		}
+		check_page(&w.input(&(n + 1).to_string()));
+	}
+	assert!(!w.waiting());
+	let web = &w.value()["listeners"][0];
+	assert_eq!(web["tls"]["mode"].as_str(), Some("manual"));
+	assert_eq!(web["tls"]["key"].as_str(), Some("/tmp/key.pem"));
+	assert_eq!(web["site"]["directory"].as_str(), Some("/srv/public"));
+	assert_eq!(web["carrier"].as_str(), Some("https"));
+	assert_eq!(web["via"][0].as_str(), Some("relay"));
+	assert_eq!(
+		w.value()["upstreams"][0]["privateKey"].as_str(),
+		Some("/tmp/SECRET")
+	);
+	for (key, n) in crate::config::fields::telegram_web_limits() {
+		assert_eq!(web["limits"][key].as_u64(), Some(u64::from(n + 1)));
+	}
+	let secret = web["secret"].as_str().unwrap();
+	assert!(secret.starts_with("dd") && secret.len() == 34);
+	assert!(!w.page().text.contains(secret));
+	let _cfg: crate::config::Config = noyalib::from_value(w.value())?;
+	Ok(())
+}
+
+#[test]
+fn web_editor_generates_a_new_dd_secret_without_disclosing_it() {
+	let mut w = wizard("listeners: [{type: telegramWeb, name: tg}]");
+	click(&mut w, &["listeners", "1 · tg", "＋ Поле", "secret"]);
+	let generate = action(&w, "Сгенерировать dd");
+	let page = w.button(&generate);
+	let value = w.value()["listeners"][0]["secret"]
+		.as_str()
+		.unwrap()
+		.to_owned();
+	assert!(value.starts_with("dd") && value.len() == 34);
+	assert!(!page.text.contains(&value));
+	assert!(!has_button(&w, "Сгенерировать dd"));
+	w.button(&generate);
+	assert_eq!(
+		w.value()["listeners"][0]["secret"].as_str(),
+		Some(value.as_str())
+	);
+	click(&mut w, &["Назад", "＋ Поле", "tls", "＋ Поле", "mode"]);
+	assert!(!has_button(&w, "off"));
+	assert!(has_button(&w, "auto") && has_button(&w, "manual"));
 }
 
 #[test]

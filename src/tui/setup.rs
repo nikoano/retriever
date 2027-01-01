@@ -1,12 +1,25 @@
 mod file;
 mod form;
 
-use super::Ui;
+use super::{Ui, ui::page};
 use crate::wizard;
 use anyhow::{Result, ensure};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use crossterm::event::KeyCode;
+use qrcode::{QrCode, render::unicode::Dense1x2};
+use ratatui::{
+	Frame,
+	layout::{Constraint::*, Layout, Rect},
+	style::Stylize,
+	widgets::{Paragraph, Wrap},
+};
 use retriever_core::{engine, fields};
 use serde_json::Value;
-use std::path::Path;
+use std::{
+	io::{self, Write},
+	path::Path,
+};
+use zeroize::Zeroizing;
 
 fn document(yaml: &str) -> Result<Value> {
 	let root: Value =
@@ -146,6 +159,111 @@ fn new_draft(ui: &mut Ui) -> Result<Option<String>> {
 	Ok(None)
 }
 
+fn connection_frame(frame: &mut Frame, title: &str, link: &str, qr: &str, full: bool) {
+	let width = qr.lines().next().unwrap_or_default().chars().count() as u16;
+	let height = qr.lines().count() as u16;
+	let area = if full {
+		let [area, help] = Layout::vertical([Min(1), Length(1)]).areas(frame.area());
+		frame.render_widget(" Tab ссылка   C копировать   Esc скрыть".cyan(), help);
+		area
+	} else {
+		let area = page(
+			frame,
+			title,
+			"C копировать   Tab QR на весь экран   Enter / Esc скрыть",
+		);
+		let text = Paragraph::new(link).wrap(Wrap { trim: false }).centered();
+		let lines = text.line_count(area.width) as u16;
+		let [warning, url, area] = Layout::vertical([Length(1), Length(lines), Min(0)]).areas(area);
+		frame.render_widget(
+			Paragraph::new("Ссылка содержит секрет доступа")
+				.yellow()
+				.centered(),
+			warning,
+		);
+		frame.render_widget(text, url);
+		area
+	};
+	if width <= area.width && height <= area.height {
+		let qr_area = Rect::new(
+			area.x + (area.width - width) / 2,
+			area.y + (area.height - height) / 2,
+			width,
+			height,
+		);
+		frame.render_widget(Paragraph::new(qr).black().on_white(), qr_area);
+	} else {
+		let hint = if !full && width <= frame.area().width && height < frame.area().height {
+			"Tab открывает QR-код на весь экран".to_string()
+		} else {
+			format!(
+				"Для QR-кода нужен терминал от {width} × {} символов",
+				height + 1
+			)
+		};
+		frame.render_widget(
+			Paragraph::new(hint).wrap(Wrap { trim: false }).centered(),
+			area,
+		);
+	}
+}
+
+fn telegram_web(ui: &mut Ui, yaml: &str) -> Result<()> {
+	let links = ui
+		.block_on(async { engine::telegram_web_links(&engine::document(yaml)?) })
+		.map_err(|_| {
+			anyhow::anyhow!("Не удалось получить ссылку. Проверьте конфигурацию Telegram WEB.")
+		})?;
+	let index = match links.len() {
+		0 => {
+			return ui.show(
+				"Telegram WEB",
+				"В черновике нет входов Telegram WEB. Такой вход доступен в меню «Добавить вход или выход».",
+			);
+		}
+		1 => 0,
+		_ => {
+			let names: Vec<_> = links.iter().map(|(name, _)| name).collect();
+			let Some(index) = ui.menu("Telegram WEB · выбор входа", &names, 0)? else {
+				return Ok(());
+			};
+			index
+		}
+	};
+	let (name, link) = &links[index];
+	if !ui.confirm("Показать ссылку и QR-код?", &format!(
+		"Вход «{name}» из текущего черновика.\nСсылка и QR-код содержат секрет и дают доступ к прокси. Они будут видны всем, кто видит терминал."
+	))? {
+		return Ok(());
+	}
+	let title = format!("Telegram WEB · {name}");
+	let code = QrCode::new(link.as_bytes())
+		.map_err(|_| anyhow::anyhow!("Ссылка не помещается в QR-код"))?;
+	let qr = Zeroizing::new(code.render::<Dense1x2>().build());
+	let mut full = false;
+	loop {
+		ui.draw(|frame| connection_frame(frame, &title, link, &qr, full))?;
+		let Some(key) = ui.key(None)? else { continue };
+		match key.code {
+			KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') => return Ok(()),
+			KeyCode::Tab => full = !full,
+			KeyCode::Char('c' | 'C' | 'с' | 'С') => {
+				// Копирование в терминале, в том числе через SSH, без внешнего процесса.
+				let text = Zeroizing::new(STANDARD.encode(link.as_bytes()));
+				let mut output = io::stdout().lock();
+				write!(output, "\x1b]52;c;{}\x07", text.as_str())?;
+				output.flush()?;
+				drop(output);
+				return ui.show(
+					"Telegram WEB · ссылка скрыта",
+					"Запрос на копирование отправлен через OSC 52. Если терминал его не поддерживает, ссылку можно выделить вручную. После переноса очистите буфер обмена и его историю.",
+				);
+			}
+			_ => (),
+		}
+	}
+}
+
 pub(super) fn run(ui: &mut Ui, path: &Path, install: bool) -> Result<bool> {
 	let original = file::read(path)?;
 	let before = original.as_deref();
@@ -174,6 +292,7 @@ pub(super) fn run(ui: &mut Ui, path: &Path, install: bool) -> Result<bool> {
 			"Проверить конфигурацию",
 			"Doctor · проверить выходы через сеть",
 			"Создать заново",
+			"Telegram WEB · ссылка и QR-код",
 		];
 		if before.is_some() && file::backup_path(path).exists() {
 			items.push("Загрузить резервную копию в черновик");
@@ -207,6 +326,7 @@ pub(super) fn run(ui: &mut Ui, path: &Path, install: bool) -> Result<bool> {
 				.map(|_| None),
 			6 => doctor(ui, &draft).map(|_| None),
 			7 => new_draft(ui),
+			8 => telegram_web(ui, &draft).map(|_| None),
 			_ => file::restore(path, before.unwrap_or_default()).map(Some),
 		};
 		match result {
@@ -226,11 +346,43 @@ mod tests {
 
 	#[test]
 	fn preview_masks_nested_credentials_and_does_not_expand_environment() -> Result<()> {
-		let yaml = "listeners: [{name: '${NAME}', auth: {password: 'one'}, reality: {privateKey: 'two'}}]\nmanagement: {hub: {readers: [{token: 'three'}]}}";
+		let yaml = "listeners: [{name: '${NAME}', auth: {password: 'one'}, reality: {privateKey: 'two'}}, {type: telegramWeb,secret: 'four'}]\nmanagement: {hub: {readers: [{token: 'three'}]}}";
 		let text = preview(yaml)?;
 		assert!(text.contains("${NAME}"));
-		for secret in ["one", "two", "three"] {
+		for secret in ["one", "two", "three", "four"] {
 			assert!(!text.contains(secret));
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn connection_view_keeps_the_whole_qr_or_shows_a_hint() -> Result<()> {
+		let link =
+			"tg://webproxy?server=proxy.example.com&secret=dd000102030405060708090a0b0c0d0e0f";
+		let qr = QrCode::new(link).unwrap().render::<Dense1x2>().build();
+		for (cols, rows, full, show_code) in [
+			(100, 34, false, true),
+			(80, 24, false, false),
+			(80, 24, true, true),
+			(40, 16, true, false),
+		] {
+			let mut terminal =
+				ratatui::Terminal::new(ratatui::backend::TestBackend::new(cols, rows))?;
+			terminal.draw(|frame| connection_frame(frame, "Telegram WEB", link, &qr, full))?;
+			let text: String = terminal
+				.backend()
+				.buffer()
+				.content()
+				.iter()
+				.map(|c| c.symbol())
+				.collect();
+			assert_eq!(text.contains("tg://webproxy"), !full);
+			if show_code {
+				assert!(qr.lines().all(|row| text.contains(row)));
+			} else {
+				assert!(!text.contains(['▀', '▄', '█']));
+				assert!(text.contains("QR-код"));
+			}
 		}
 		Ok(())
 	}
