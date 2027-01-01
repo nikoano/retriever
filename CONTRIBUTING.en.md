@@ -59,7 +59,7 @@ NODE_PATH="$tools/node_modules" unshare --net --map-root-user sh -ec '
 
 CI checks `Cargo.lock` against the RustSec database with `cargo audit` and checks dependency licenses with `cargo deny --locked --workspace check licenses` using [deny.toml](deny.toml). Both checks also run weekly. Known vulnerabilities block releases. Warnings about unmaintained dependencies appear in the logs.
 
-For Linux GPUI and AccessKit, the [local zbus fork](vendor/zbus) backports the [RUSTSEC-2026-0724 fix](https://github.com/z-galaxy/zbus/pull/2251) to 5.19.0. It ignores unknown D-Bus fields and flag bits while rejecting field code 0. `cargo audit` does not scan path dependencies as registry packages. See the [header tests](desktop/tests/dbus.rs).
+Desktop on Linux uses two release lines of `zbus` from crates.io. The tray (`ksni`) and AccessKit use version 5, while `secret-service` and `notify-rust` use version 6. Dependency updates cover both lines as well as `zvariant` and `zgvariant`. The [D-Bus regression tests](desktop/tests/dbus.rs) verify that the decoder preserves known header fields, ignores unknown fields and flag bits, and rejects field code 0.
 
 ## Local checks
 

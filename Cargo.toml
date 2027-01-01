@@ -1,6 +1,6 @@
 [workspace]
 members = ["desktop", "desktop/apple", "android/native", "ios/native"]
-exclude = ["vendor/beam-sys", "vendor/zbus"]
+exclude = ["vendor/beam-sys"]
 default-members = ["."]
 resolver = "3"
 
@@ -107,7 +107,3 @@ strip = "symbols"
 # В upstream beam-sys запрещает сборку для macOS и iOS. Изменения описаны в vendor/beam-sys/PATCH.md.
 [patch."https://github.com/DemirSe/beam.git"]
 beam-sys = { path = "vendor/beam-sys" }
-
-# GPUI и AccessKit требуют zbus 5. RUSTSEC-2026-0724 исправлен в локальной ветке.
-[patch.crates-io]
-zbus = { path = "vendor/zbus" }

@@ -59,7 +59,7 @@ NODE_PATH="$tools/node_modules" unshare --net --map-root-user sh -ec '
 
 CI 使用 `cargo audit` 对照 RustSec 数据库检查 `Cargo.lock`，使用 `cargo deny --locked --workspace check licenses` 按照 [deny.toml](deny.toml) 检查依赖项的许可证。这两项检查还会每周运行一次。已知漏洞会阻止发布，停止维护的依赖项会在日志中产生警告。
 
-为兼容 Linux 的 GPUI 和 AccessKit，[本地 zbus](vendor/zbus) 基于 5.19.0 回移了 [RUSTSEC-2026-0724 修复](https://github.com/z-galaxy/zbus/pull/2251)。解析时忽略未知的 D-Bus 字段和标志位，仍拒绝字段代码 0。`cargo audit` 不会按注册表版本检查路径依赖。参见[消息头测试](desktop/tests/dbus.rs)。
+Linux 版 Desktop 同时使用 crates.io 的两个 `zbus` 主版本。系统托盘（`ksni`）和 AccessKit 使用 5.x，`secret-service` 和 `notify-rust` 使用 6.x。更新依赖时需同时检查这两个版本系列以及 `zvariant` 和 `zgvariant`。[D-Bus 回归测试](desktop/tests/dbus.rs)验证解码器保留已知头字段、忽略未知字段和标志位，并拒绝字段代码 0。
 
 ## 本地检查
 

@@ -58,7 +58,7 @@ x11rb = "0.13"
 secret-service = {version = "6",default-features=false,features=["crypto-rust","rt-tokio"]}
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-zbus = {version = "5.19", default-features = false, features = ["tokio"]}
+zbus = {version = "5.19.3", default-features = false, features = ["tokio"]}
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
