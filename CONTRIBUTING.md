@@ -59,7 +59,7 @@ NODE_PATH="$tools/node_modules" unshare --net --map-root-user sh -ec '
 
 В CI и раз в неделю `cargo audit` проверяет `Cargo.lock` по базе RustSec. Известная уязвимость блокирует выпуск. Предупреждения о прекращении поддержки видны в журнале. На каждом таком запуске `cargo deny --locked --workspace check licenses` сопоставляет лицензии зависимостей со списком в [deny.toml](deny.toml). На обеих архитектурах CI отдельно запускает тест ACME с Pebble.
 
-Для Linux Desktop нужны две ветки `zbus` из crates.io. Трей (`ksni`) и AccessKit используют ветку 5, а `secret-service` и `notify-rust` — ветку 6. При обновлении проверяются обе ветки и связанные `zvariant` и `zgvariant`. [Регрессионные тесты D-Bus](desktop/tests/dbus.rs) проверяют, что декодер сохраняет известные поля заголовка, игнорирует неизвестные поля и биты флагов и отклоняет код поля 0.
+Для Linux Desktop нужны две ветки `zbus` из crates.io. AccessKit и `ashpd` 0.13 используют ветку 5, а трей (`ksni`), `secret-service` и `notify-rust` — ветку 6. При обновлении проверяются обе ветки и связанные `zvariant` и `zgvariant`. [Регрессионные тесты D-Bus](desktop/tests/dbus.rs) проверяют, что декодер сохраняет известные поля заголовка, игнорирует неизвестные поля и биты флагов и отклоняет код поля 0.
 
 ## Локальные проверки
 

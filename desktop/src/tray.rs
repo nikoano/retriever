@@ -102,10 +102,10 @@ mod linux {
 				data: self.1.clone(),
 			}]
 		}
-		fn activate(&mut self, _: i32, _: i32) {
+		fn activate(&mut self, _: i32, _: i32, _: Option<String>) {
 			let _ = self.0.send("show");
 		}
-		fn watcher_offline(&self, _: ksni::OfflineReason) -> bool {
+		fn tray_unavailable(&self, _: ksni::Error) -> bool {
 			let _ = self.0.send("show");
 			false
 		}
@@ -115,7 +115,7 @@ mod linux {
 				.map(|(id, label)| {
 					StandardItem {
 						label: label.into(),
-						activate: Box::new(move |t: &mut Self| {
+						activate: Box::new(move |t: &mut Self, _| {
 							let _ = t.0.send(id);
 						}),
 						..Default::default()
@@ -139,7 +139,7 @@ mod linux {
 			Ok(Self(h, rx))
 		}
 		pub fn online(&self) -> bool {
-			!self.0.is_closed()
+			!self.0.is_stopped()
 		}
 		pub fn next(&self) -> Option<String> {
 			self.1.try_recv().ok().map(String::from)

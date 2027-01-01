@@ -59,7 +59,7 @@ NODE_PATH="$tools/node_modules" unshare --net --map-root-user sh -ec '
 
 CI 使用 `cargo audit` 对照 RustSec 数据库检查 `Cargo.lock`，使用 `cargo deny --locked --workspace check licenses` 按照 [deny.toml](deny.toml) 检查依赖项的许可证。这两项检查还会每周运行一次。已知漏洞会阻止发布，停止维护的依赖项会在日志中产生警告。
 
-Linux 版 Desktop 同时使用 crates.io 的两个 `zbus` 主版本。系统托盘（`ksni`）和 AccessKit 使用 5.x，`secret-service` 和 `notify-rust` 使用 6.x。更新依赖时需同时检查这两个版本系列以及 `zvariant` 和 `zgvariant`。[D-Bus 回归测试](desktop/tests/dbus.rs)验证解码器保留已知头字段、忽略未知字段和标志位，并拒绝字段代码 0。
+Linux 版 Desktop 同时使用 crates.io 的两个 `zbus` 主版本。AccessKit 和 `ashpd` 0.13 使用 5.x，系统托盘（`ksni`）、`secret-service` 和 `notify-rust` 使用 6.x。更新依赖时需同时检查这两个版本系列以及 `zvariant` 和 `zgvariant`。[D-Bus 回归测试](desktop/tests/dbus.rs)验证解码器保留已知头字段、忽略未知字段和标志位，并拒绝字段代码 0。
 
 ## 本地检查
 
