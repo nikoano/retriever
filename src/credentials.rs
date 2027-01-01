@@ -4,7 +4,7 @@ use base16ct::lower::encode_string;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use zeroize::Zeroizing;
 
-fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>> {
+pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>> {
 	let mut bytes = Zeroizing::new([0; N]);
 	rand::fill(bytes.as_mut()).map_err(|_| anyhow!("system randomness unavailable"))?;
 	Ok(bytes)

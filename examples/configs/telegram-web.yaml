@@ -1,0 +1,26 @@
+listeners:
+  - name: tg
+    type: telegramWeb
+    listen: 0.0.0.0:443
+    domain: ${TG_WEB_DOMAIN}
+    secret: ${TG_WEB_SECRET}
+    carrier: https-lanes
+    limits:
+      maxSessions: 16
+      maxPendingBootstraps: 128
+      maxStreams: 32
+      maxOpensPerSecond: 32
+    tls:
+      mode: auto
+    site:
+      theme: ceramics
+    via: [relay]
+upstreams:
+  - name: relay
+    type: ssh
+    host: ${SSH_HOST}
+    username: ${SSH_USER}
+    privateKey: ${SSH_KEY}
+    knownHosts: ${SSH_KNOWN_HOSTS}
+    pool:
+      maxQueue: 512

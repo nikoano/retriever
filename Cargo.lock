@@ -7442,7 +7442,7 @@ dependencies = [
 
 [[package]]
 name = "retriever"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -7515,7 +7515,7 @@ dependencies = [
 
 [[package]]
 name = "retriever-android"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7531,7 +7531,7 @@ dependencies = [
 
 [[package]]
 name = "retriever-apple"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -7549,7 +7549,7 @@ dependencies = [
 
 [[package]]
 name = "retriever-desktop"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7599,7 +7599,7 @@ dependencies = [
 
 [[package]]
 name = "retriever-ios"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "objc2 0.6.5",

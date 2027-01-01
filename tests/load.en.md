@@ -91,3 +91,15 @@ The optional `--xray` and `--sing-box` arguments take local binary paths. For ea
 The JSON report includes executable versions, profile, request count, bytes and peak RSS in KiB per process. Timed runs also include elapsed time, requests per second, MiB/s, median and P95 in ms. Byte counts include request and response bodies in both directions. The script writes the report to stdout or the file specified with `--json`. The generator and the local HTTPS service influence throughput. The [methodology and results](../docs/en/load-test.md) apply to loopback.
 
 In REALITY tests an additional HTTPS request with the allowed SNI passes through the Retriever server to the local target site. The client verifies the certificate against the temporary CA. For a different SNI, the test requires a failed connection and verifies that the target site did not receive a TLS handshake.
+
+## Telegram WEB
+
+The [local test](telegram_web_load.cjs) needs Linux, Node.js 18+, OpenSSL, `ssh-keygen`, `ip` and `unshare`. It generates temporary keys, runs Retriever and a simulated DC in a loopback-only network namespace and sends no traffic to Telegram.
+
+```sh
+cargo build --release --locked
+node --test tests/telegram_web.cjs
+node tests/telegram_web_load.cjs target/release/retriever
+```
+
+The test loads the bridge over HTTPS and emulates its WebView boundary. In `https-lanes` mode 16 sessions simultaneously open 32 streams each over SSH. While the receiver pauses a 24 MiB transfer, a 1 KiB echo on the adjacent stream must arrive in less than 900 ms. After resuming, the test verifies all bytes and checks that channels close. In `https` mode it creates and deletes 160 sessions in succession. Reported latencies apply to the local environment.

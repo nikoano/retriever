@@ -119,7 +119,7 @@ metrics:
 See the complete examples for [four SSH servers with failover and Telegram](../../examples/configs/multi-ssh.yaml) and [SOCKS5, HTTP, HTTPS and a TCP tunnel](../../examples/configs/multi-mixed.yaml).
 
 - Each entry in `listeners` provides a `name`, `type` and listener settings. For proxies and tunnels, specify `listen`. Listener names must be unique among listeners, and upstream names among upstreams. Use 1–64 characters from `A–Z`, `a–z`, `0–9`, `-`, `_` and `.`. An unnamed upstream uses its one-based position as its name, for example `via: ['1']`.
-- You can configure multiple `socks5`, `http`, `mixed`, `https`, `vless` and `tunnel` listeners. `https` requires TLS. One `mirror` and one `smartDns` are allowed per process. A listener of type `ssh` runs an SSH server and does not accept `via`. Define remote forwards on the corresponding SSH upstream under `reverse`.
+- You can configure multiple `socks5`, `http`, `mixed`, `https`, `telegramWeb`, `vless` and `tunnel` listeners. `https` requires TLS. One `mirror` and one `smartDns` are allowed per process. A listener of type `ssh` runs an SSH server and does not accept `via`. Define remote forwards on the corresponding SSH upstream under `reverse`.
 - `via` lists the allowed upstreams in the order to try them. Entries in `listeners` that can choose from multiple upstreams must set it. With a single upstream the field is optional. Empty lists, unknown names and duplicate entries in `via` are invalid. Direct access requires a `direct` upstream on the selected route.
 - You can combine `listeners` with top-level `socks`, `http`, `vless`, `mirror`, `smartDns`, `server` and `tunnels`. Without `via`, each such section that uses outbound connections follows the full list in declaration order. The default listener name is the section name. Tunnel names default to `tunnel-1`, `tunnel-2` and so on.
 
@@ -166,6 +166,37 @@ The `socks5`, `http` and `https` upstream types take an `address` and an optiona
 If a connection fails, Retriever tries the next upstream on the route. If the TCP connection to an HTTP, HTTPS, SOCKS5 or VLESS proxy fails, Retriever skips that upstream for five seconds when there is another option. Failure to connect to a specific destination leaves the order unchanged for other requests. The SSH pool manages its own reconnections.
 
 Retriever retries on a new request. Repository responses such as 401 and 404 do not trigger failover. Existing streams stay on their original upstream. The client must retry interrupted downloads.
+
+### Telegram WEB
+
+The `telegramWeb` listener accepts Telegram clients that support [WEB v1](https://github.com/telegramdesktop/tproxy-server/blob/master/PROTOCOL.md) over HTTPS with a WebView. For each stream Retriever reads the data center ID from the MTProxy header and connects to that DC through `via`. The [SSH example](../../examples/configs/telegram-web.yaml) requires only OpenSSH with TCP forwarding at the exit. It works independently of a separate MTProxy, the bot and SmartDNS.
+
+`TG_WEB_DOMAIN` is a dedicated hostname without a scheme or port. Public TCP port 443 must reach a dedicated TLS listener. SmartDNS and other listeners cannot share its address and port. With `tls.mode: auto` the certificate uses `domain`. Manual TLS requires `cert` and `key`. The `site` handler serves regular visitors. The website shares the WEB origin, so `site.directory` must contain only trusted files.
+
+`TG_WEB_SECRET` consists of `dd` and 32 hexadecimal digits. A WEB-capable client accepts `tg://webproxy?server=<domain>&secret=<full secret including dd>`. The link, secret and page URL containing the `bridge` parameter grant access and must stay out of logs. With the [ENV example](../../examples/configs/telegram-web.env), the process receives `TG_WEB_SECRET` separately from `RETR_LISTENERS`.
+
+The example assumes `TG_WEB_DOMAIN`, `SSH_HOST`, `SSH_USER`, `SSH_KEY` and `SSH_KNOWN_HOSTS` are set. Generate the secret once and keep it for subsequent starts. Changing it requires a new client link.
+
+```sh
+export TG_WEB_SECRET="dd$(openssl rand -hex 16)"
+retriever check -c examples/configs/telegram-web.yaml
+retriever run -c examples/configs/telegram-web.yaml
+```
+
+The experimental listener uses one secret. The default `carrier: https-lanes` gives each stream a separate queue, sequence and acknowledgements. A file transfer can retry while a message passes through a different stream. Session creation requires HTTP/2 for this mode. With HTTP/1.1 or an explicit `carrier: https`, the streams share one request sequence. The mode stays fixed for the session.
+
+The `limits` fields accept positive integers. Defaults appear in parentheses.
+
+- `maxSessions` (16) limits concurrent sessions per listener.
+- `maxPendingBootstraps` (128) limits outstanding tokens awaiting exchange. A token expires after two minutes. After exchange, a retry can only return the same live session.
+- `maxStreams` (32, up to 128) limits concurrent streams per session.
+- `maxOpensPerSecond` (32) limits stream openings per session in one second.
+
+At session capacity the server returns `503` with `Retry-After`. At stream capacity only the excess stream closes. Queues also share a session memory budget. For 16 × 32 channels opening at once, the [example](../../examples/configs/telegram-web.yaml) sets `pool.maxQueue: 512` on its SSH upstream. The SSH default remains 256. The [local test](../../tests/load.en.md#telegram-web) checks reconnections and a short message during a stalled transfer.
+
+The available `site.theme` values are `aggregates`, `timber`, `ceramics`, `native-plants` and `architectural-photo`. On Linux and macOS, `site.directory` can replace the built-in theme.
+
+Sessions expire after two minutes without requests. Addresses for DCs 1–5 and 203 are built in. If the IPv4 connection fails for DCs 1–5, Retriever tries IPv6 through the same route. An unknown DC closes only that stream. The client needs its built-in WebView. Telegram Desktop’s external browser fallback, WSS, Middle Proxy and UDP for calls are unsupported.
 
 ### HTTPS and VLESS
 

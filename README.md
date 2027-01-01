@@ -434,6 +434,7 @@ metrics:
 ```
 
 - Charts are at `http://127.0.0.1:9091/stats`, JSON at `/stats.json` on the same port, and metrics at `http://127.0.0.1:9090/metrics`. History stays in memory.
+- The experimental [Telegram WEB](docs/en/configuration.md#telegram-web) listener accepts HTTPS on a dedicated address and connects to Telegram data centers through the selected upstreams.
 - The [Telegram bot](docs/en/telegram.md) needs no inbound port. In a private chat, `/menu` opens diagnostics, statistics, and the wizard. Doctor checks routes before a trial run, with optional automatic rollback after five minutes. **YAML exports to Telegram include all secrets.**
 - A [Hub](docs/en/management.md) collects reports over HTTPS. Each Agent has a separate token and role. Monitoring is the default. Additional permissions enable Telegram commands. The web dashboard remains read-only. Agents keep serving traffic if the Hub is unreachable.
 

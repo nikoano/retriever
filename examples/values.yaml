@@ -79,7 +79,8 @@ upstreams:
 #       targetChannelsPerConnection: 8
 #       maxChannelsPerConnection: 128
 #       maxConcurrentHandshakes: 2
-#       maxQueue: 256
+#       # Для одновременного открытия 16 × 32 потоков Telegram WEB, по умолчанию 256.
+#       maxQueue: 512
 #       idleTimeout: 5m
 #       timeout: 15s
 
@@ -198,6 +199,21 @@ http:
 #       # Другие темы — aggregates, timber, native-plants, architectural-photo.
 #       # Вместо theme в Linux и macOS можно указать каталог с index.html.
 #       # directory: ${SITE_DIRECTORY}
+## Telegram WEB использует свой адрес. Снаружи нужен TCP 443 с передачей TLS на этот вход.
+#   - name: tg
+#     type: telegramWeb
+#     listen: 0.0.0.0:9444
+#     domain: ${TG_WEB_DOMAIN}
+#     secret: ${TG_WEB_SECRET}
+#     carrier: https-lanes
+#     limits:
+#       maxSessions: 16
+#       maxPendingBootstraps: 128
+#       maxStreams: 32
+#       maxOpensPerSecond: 32
+#     tls: {mode: auto}
+#     site: {theme: ceramics}
+#     via: [relay]
 #   - name: database
 #     type: tunnel
 #     listen: 127.0.0.1:15432

@@ -57,7 +57,17 @@ fn child(path: &[&str], name: &str) -> Value {
 			};
 			json!({"type":"array","items":items})
 		}
-		Kind::Integer if name == "port" => json!({"type":"integer","minimum":1,"maximum":65535}),
+		Kind::Integer if name == "maxStreams" => {
+			json!({"type":"integer","minimum":1,"maximum":crate::telegram_web::MAX_STREAMS})
+		}
+		Kind::Integer
+			if matches!(
+				name,
+				"port" | "maxSessions" | "maxPendingBootstraps" | "maxOpensPerSecond"
+			) =>
+		{
+			json!({"type":"integer","minimum":1,"maximum":65535})
+		}
 		Kind::Integer => json!({"type":"integer","minimum":0}),
 		Kind::Boolean => json!({"type":"boolean"}),
 		Kind::String => {
@@ -168,6 +178,10 @@ fn object(path: &[&str]) -> Value {
 		[.., "vless"] => required.extend(["listen", "uuid"]),
 		[.., "tunnels" | "reverse", "#"] | ["listeners", "tunnel"] => {
 			required.extend(["listen", "target"])
+		}
+		["listeners", "telegramWeb"] => {
+			required.extend(["listen", "domain", "tls", "secret", "site"]);
+			spec["properties"]["tls"]["properties"]["mode"]["not"] = json!({"const":"off"});
 		}
 		["listeners", "https"] => required.extend(["listen", "tls"]),
 		["socks" | "http" | "metrics" | "dashboard"]

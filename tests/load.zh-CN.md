@@ -91,3 +91,15 @@ python3 tests/transport.py --binary ./retriever-linux-amd64 --profile full --jso
 JSON 报告包含各程序的版本、运行模式、请求数、传输字节数和各进程的 RSS 峰值（KiB）。计时结果还包含耗时、每秒请求数、每秒 MiB 数、延迟中位数和 P95（毫秒）。字节数包含双向传输的请求体和响应体。报告输出到标准输出或 `--json` 指定的文件。负载生成器和本地 HTTPS 服务都会影响吞吐量。[测试方法与结果](../docs/zh-CN/load-test.md)仅适用于回环接口。
 
 测试 REALITY 时，脚本还会通过 Retriever 服务端向本地目标网站发送一个带有允许的 SNI 的 HTTPS 请求。客户端使用临时 CA 验证证书。使用其他 SNI 时，测试要求连接失败，并检查目标网站是否确实没有收到 TLS 握手请求。
+
+## Telegram WEB
+
+[本地测试](telegram_web_load.cjs)需要 Linux、Node.js 18+、OpenSSL、`ssh-keygen`、`ip` 和 `unshare`。脚本生成临时密钥，在仅启用回环接口的独立网络命名空间中运行 Retriever 和模拟数据中心，不会向 Telegram 网络发送流量。
+
+```sh
+cargo build --release --locked
+node --test tests/telegram_web.cjs
+node tests/telegram_web_load.cjs target/release/retriever
+```
+
+测试通过 HTTPS 加载桥接页面并模拟 WebView 接口。在 `https-lanes` 模式下，16 个会话各通过 SSH 同时打开 32 个流。接收端暂停读取 24 MiB 文件时，相邻流上的 1 KiB 消息应在 900 毫秒内收到回显。恢复后检查全部数据和通道关闭情况。`https` 模式下连续创建并删除 160 个会话。报告中的延迟仅适用于本地环境。

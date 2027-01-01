@@ -1,0 +1,236 @@
+<!doctype html>
+<meta charset="utf-8">
+<script nonce="__NONCE__">
+'use strict';
+(() => {
+	const fragment = location.hash;
+	history.replaceState(null, '', '/');
+	const nonce = fragment.slice('#android='.length);
+	const native = window.TelegramWebProxy;
+	const token = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
+	if (window !== window.top || location.protocol !== 'https:' || !native ||
+		!fragment.startsWith('#android=') || !token.test(nonce)) return;
+
+	const options = {
+		mode: 'same-origin', credentials: 'omit', cache: 'no-store',
+		redirect: 'error', referrerPolicy: 'no-referrer',
+	};
+	const batchLimit = 2 * 1024 * 1024;
+	// До 128 активных потоков и запас на те, для которых ещё не подтверждён CLOSE.
+	const laneLimit = 256;
+	const lanes = new Map();
+	const requests = new Set();
+	let queued = 0, items = 0, split = false, started = false, stopped = false;
+	let session;
+
+	function openLane(id) {
+		const lane = {id, pending: [], sequence: 1, sending: false, closing: false, closed: false};
+		lanes.set(id, lane);
+		return lane;
+	}
+
+	function discard(lane) {
+		for (const frame of lane.pending) queued -= frame.byteLength;
+		items -= lane.pending.length;
+		lane.pending.length = 0;
+	}
+
+	function status(state) {
+		native.postMessage(JSON.stringify({t: 'status', state}));
+	}
+
+	function stop(failed) {
+		if (stopped) return;
+		stopped = true;
+		for (const lane of lanes.values()) discard(lane);
+		lanes.clear();
+		for (const request of requests) request.abort();
+		if (session) {
+			fetch('/api/v1/session', {
+				...options, method: 'DELETE', keepalive: true,
+				headers: {Authorization: 'Bearer ' + session},
+			}).catch(() => {});
+		}
+		if (failed) status('failed');
+	}
+
+	// При потере ответа сервер повторно принимает тот же запрос с тем же номером.
+	async function post(path, body, extra, lane) {
+		const headers = {
+			Authorization: 'Bearer ' + (session || '__BOOTSTRAP__'),
+			'Content-Type': 'application/octet-stream',
+			...extra,
+		};
+		if (split && lane) headers['X-Lane-ID'] = String(lane.id);
+		const deadline = performance.now() + (session ? 90000 : 40000);
+		const timeout = {session: 8000, up: 20000, down: 35000}[path];
+		let failures = 0;
+		while (!stopped && !lane?.closed && performance.now() < deadline) {
+			const request = new AbortController();
+			if (path === 'up') lane.upload = request;
+			requests.add(request);
+			const timer = setTimeout(() => request.abort(), Math.min(timeout, deadline - performance.now()));
+			let wait;
+			try {
+				const response = await fetch('/api/v1/' + path, {
+					...options, headers, body, method: 'POST', signal: request.signal,
+				});
+				const data = await response.arrayBuffer();
+				if (stopped || lane?.closed) break;
+				if (response.status !== 503) {
+					return {code: response.status, headers: response.headers, data};
+				}
+				wait = Math.max(1, Number(response.headers.get('Retry-After')) || 1) * 1000;
+			} catch {
+				if (stopped || lane?.closed || ++failures > 4) break;
+				wait = 250 * 2 ** (failures - 1);
+			} finally {
+				clearTimeout(timer);
+				requests.delete(request);
+				if (path === 'up') lane.upload = null;
+			}
+			if (performance.now() + wait >= deadline) break;
+			if (!session) status('reconnecting');
+			await new Promise(resolve => setTimeout(resolve, wait));
+		}
+		throw new Error();
+	}
+
+	function frameEnd(view, offset) {
+		const length = view.getUint32(offset + 4);
+		const end = offset + 8 + length;
+		if (length > 1024 * 1024 || end > view.byteLength) throw new Error();
+		return end;
+	}
+
+	async function connect(hello) {
+		status('connecting');
+		const welcome = await post('session', hello);
+		const bearer = welcome.headers.get('X-Session-Token');
+		const mode = welcome.headers.get('X-Carrier-Mode');
+		split = mode === 'https-lanes';
+		if (welcome.code !== 200 || !token.test(bearer) ||
+			(!split && mode !== 'https') ||
+			welcome.headers.get('X-Down-Cursor') !== '0' ||
+			welcome.data.byteLength !== 8 ||
+			new DataView(welcome.data).getUint32(0) !== 0x11000000 ||
+			new DataView(welcome.data).getUint32(4) !== 0) throw new Error();
+		session = bearer;
+		const control = openLane(0);
+		native.postMessage(welcome.data);
+		status('connected');
+		await poll(control);
+	}
+
+	async function poll(lane) {
+		let cursor = 0;
+		while (!stopped) {
+			const {code, headers, data} = await post('down', null, {'X-Down-Cursor': String(cursor)}, lane);
+			const next = headers.get('X-Down-Cursor');
+			if (headers.has('X-Lane-Closed')) {
+				if (!lane.id || code !== 204 || next !== String(cursor) ||
+					headers.get('X-Lane-Closed') !== '1') throw new Error();
+				lanes.delete(lane.id);
+				lane.closed = true;
+				discard(lane);
+				// Последний /up мог ещё не получить подтверждение.
+				lane.upload?.abort();
+				return;
+			}
+			if (code === 204 && next === String(cursor)) continue;
+			if (code !== 200 || next !== String(cursor + 1) ||
+				!data.byteLength || data.byteLength > batchLimit) throw new Error();
+			const view = new DataView(data);
+			const frames = [];
+			for (let offset = 0; offset < data.byteLength;) {
+				if (frames.length === 4096) throw new Error();
+				const end = frameEnd(view, offset);
+				if (split && (view.getUint32(offset) & 0xffffff) !== lane.id) throw new Error();
+				frames.push(data.slice(offset, end));
+				offset = end;
+			}
+			for (const frame of frames) {
+				if (lane.closing || stopped) break;
+				if (lane.id && new DataView(frame).getUint8(0) === 3) {
+					lane.closing = true;
+					discard(lane);
+				}
+				native.postMessage(frame);
+			}
+			cursor++;
+		}
+	}
+
+	async function flush(lane) {
+		lane.sending = true;
+		const {pending} = lane;
+		while (pending.length && !stopped) {
+			let size = 0, count = 0;
+			while (count < pending.length && count < 4096 && size + pending[count].byteLength <= batchLimit) {
+				size += pending[count++].byteLength;
+			}
+			const body = new Uint8Array(size);
+			let offset = 0;
+			for (const frame of pending.splice(0, count)) {
+				body.set(new Uint8Array(frame), offset);
+				offset += frame.byteLength;
+			}
+			// В общий лимит входят и пакеты, для которых ещё нет подтверждения.
+			const sequence = String(lane.sequence);
+			try {
+				const {code, headers} = await post('up', body, {'X-Up-Seq': sequence}, lane);
+				if (code !== 204 || headers.get('X-Up-Ack') !== sequence) throw new Error();
+			} finally {
+				queued -= size;
+				items -= count;
+			}
+			if (lane.closed || stopped) return;
+			// Раньше ACK первого OPEN сервер ещё может не знать об этой линии.
+			if (lane.id && lane.sequence === 1) poll(lane).catch(() => stop(true));
+			lane.sequence++;
+		}
+		lane.sending = false;
+	}
+
+	native.onmessage = ({data}) => {
+		if (stopped) return;
+		try {
+			if (typeof data === 'string' && JSON.parse(data).t === 'close') return stop(false);
+			const view = new DataView(data);
+			if (frameEnd(view, 0) !== data.byteLength) return stop(true);
+			if (!started) {
+				if (data.byteLength !== 9 || view.getUint32(0) !== 0x10000000 || view.getUint8(8) !== 1) return stop(true);
+				started = true;
+				connect(data).catch(() => stop(true));
+				return;
+			}
+			if (!session) return stop(true);
+			const id = split ? view.getUint32(0) & 0xffffff : 0;
+			const type = view.getUint8(0);
+			let lane = lanes.get(id);
+			if (split && type === 1) {
+				if (!id || lane || data.byteLength !== 8 || lanes.size - 1 >= laneLimit) return stop(true);
+				lane = openLane(id);
+			} else if (id) {
+				// DATA, WINDOW и CLOSE могут опоздать после закрытия потока.
+				if (!lane || lane.closing) return;
+				if (type === 3) {
+					lane.closing = true;
+					discard(lane);
+				}
+			}
+			if (items >= 16384 || queued + data.byteLength > 32 * 1024 * 1024) return stop(true);
+			lane.pending.push(data);
+			items++;
+			queued += data.byteLength;
+			if (!lane.sending) flush(lane).catch(() => {
+				if (!lane.closed) stop(true);
+			});
+		} catch {
+			stop(true);
+		}
+	};
+	addEventListener('pagehide', () => stop(false));
+	native.postMessage(JSON.stringify({t: 'tproxy-android-init', v: 1, nonce}));
+})();
+</script>

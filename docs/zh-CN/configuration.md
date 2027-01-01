@@ -119,7 +119,7 @@ metrics:
 完整示例见[四台 SSH 服务器、故障切换和 Telegram](../../examples/configs/multi-ssh.yaml)及 [SOCKS5、HTTP、HTTPS 和 TCP 隧道](../../examples/configs/multi-mixed.yaml)。
 
 - `listeners` 中的每一项都要设置 `name`、`type` 和入口参数。代理和隧道需要设置 `listen`。入口名称在所有入口中必须唯一，出口名称在所有出口中也必须唯一。名称由 1–64 个字符组成，可用 `A–Z`、`a–z`、`0–9`、`-`、`_` 和 `.`。未命名的出口使用从 1 开始的序号作为名称，例如 `via: ['1']`。
-- 可设置多个 `socks5`、`http`、`mixed`、`https`、`vless` 和 `tunnel` 入口。`https` 需要 TLS。每个进程最多配置一个 `mirror` 和一个 `smartDns`。`ssh` 入口启动 SSH 服务端，不能指定 `via`。反向转发在相应 SSH 出口的 `reverse` 中设置。
+- 可设置多个 `socks5`、`http`、`mixed`、`https`、`telegramWeb`、`vless` 和 `tunnel` 入口。`https` 需要 TLS。每个进程最多配置一个 `mirror` 和一个 `smartDns`。`ssh` 入口启动 SSH 服务端，不能指定 `via`。反向转发在相应 SSH 出口的 `reverse` 中设置。
 - `via` 按尝试顺序列出允许使用的出口。`listeners` 中的入口如果可以选择多个出口，就必须设置此字段。只有一个出口时可省略。空列表、未知名称以及重复的 `via` 项都会导致配置错误。只有选定的路由包含 `direct` 出口时才能直连。
 - `listeners` 可与顶层 `socks`、`http`、`vless`、`mirror`、`smartDns`、`server` 和 `tunnels` 组合使用。不指定 `via` 时，需要出站连接的顶层配置段会按声明顺序使用整个出口列表。默认入口名称为配置段名称。隧道的默认名称依次为 `tunnel-1`、`tunnel-2` 等。
 
@@ -166,6 +166,37 @@ SOCKS5 支持 TCP CONNECT 和可选的 [UDP ASSOCIATE](udp.md)。需在各个入
 连接失败时，Retriever 会尝试当前路由的下一个出口。如果与 HTTP、HTTPS、SOCKS5 或 VLESS 代理本身的 TCP 连接失败，且路由中还有其他可选出口，Retriever 会在接下来的 5 秒内跳过这个代理。连接某个目标失败不会改变其他请求的出口顺序。SSH 连接池自行管理重连。
 
 新请求到达时，Retriever 会重试。仓库返回 401 或 404 等状态码不会触发出口切换。已建立的数据流继续使用原出口。下载中断后，客户端需要重新发起请求。
+
+### Telegram WEB
+
+`telegramWeb` 入口通过 HTTPS 和 WebView 接受支持 [WEB v1](https://github.com/telegramdesktop/tproxy-server/blob/master/PROTOCOL.md) 的 Telegram 客户端。Retriever 从每个流的 MTProxy 头中读取数据中心编号，通过 `via` 指定的出口连接对应的数据中心。[SSH 示例](../../examples/configs/telegram-web.yaml)的出口只需允许 TCP 转发的 OpenSSH，无需单独部署 MTProxy、机器人或 SmartDNS。
+
+`TG_WEB_DOMAIN` 是专用域名，不含协议和端口。公网 TCP 443 必须通往独立的 TLS 监听地址。SmartDNS 和其他入口不能共用相同的地址和端口。`tls.mode: auto` 使用 `domain` 申请证书，手动模式需要 `cert` 和 `key`。普通请求由 `site` 处理。网站与 WEB 同源，`site.directory` 中只能放置可信文件。
+
+`TG_WEB_SECRET` 由 `dd` 和 32 位十六进制数字组成。支持 WEB 的客户端使用 `tg://webproxy?server=<域名>&secret=<含 dd 的完整密钥>`。链接、密钥以及带 `bridge` 参数的页面 URL 均可授予访问权限，不应写入日志。使用 [ENV 示例](../../examples/configs/telegram-web.env)时，进程需要单独接收 `TG_WEB_SECRET`，在解析 `RETR_LISTENERS` 后再进行替换。
+
+示例假定已设置 `TG_WEB_DOMAIN`、`SSH_HOST`、`SSH_USER`、`SSH_KEY` 和 `SSH_KNOWN_HOSTS`。密钥只需生成一次，重启时沿用原值。更换密钥后，客户端需要新的链接。
+
+```sh
+export TG_WEB_SECRET="dd$(openssl rand -hex 16)"
+retriever check -c examples/configs/telegram-web.yaml
+retriever run -c examples/configs/telegram-web.yaml
+```
+
+此实验性入口使用一个密钥。默认的 `carrier: https-lanes` 为每个流单独维护队列、序号和确认状态。文件传输重试时，另一个流仍可发送消息。该模式要求创建会话时使用 HTTP/2。使用 HTTP/1.1 或显式配置 `carrier: https` 时，所有流共用一个请求序列。模式在会话期间保持不变。
+
+`limits` 的各字段均为正整数。括号内为默认值。
+
+- `maxSessions`（16）限制每个入口的并发会话数。
+- `maxPendingBootstraps`（128）限制已发放但尚未换取会话的令牌数量。令牌两分钟后过期。换取会话后，重试只能返回原来的有效会话。
+- `maxStreams`（32，上限 128）限制每个会话的并发流数。
+- `maxOpensPerSecond`（32）限制每个会话一秒内可打开的流数。
+
+会话数达到上限后，服务器返回带 `Retry-After` 的 `503` 响应。流数达到上限时只关闭多余的流。队列还有会话级内存限制。为了同时打开 16 × 32 个通道，[示例](../../examples/configs/telegram-web.yaml)在 SSH 出口上设置了 `pool.maxQueue: 512`。SSH 默认值仍为 256。[本地测试](../../tests/load.zh-CN.md#telegram-web)验证重连和文件传输暂停时的短消息传输。
+
+`site.theme` 可选择 `aggregates`、`timber`、`ceramics`、`native-plants` 或 `architectural-photo`。Linux 和 macOS 也可以使用 `site.directory` 指定网站目录。
+
+两分钟内没有请求的会话会过期。内置数据中心 1–5 和 203 的地址。连接数据中心 1–5 的 IPv4 地址失败后，Retriever 会通过同一路由尝试 IPv6。未知数据中心只会关闭对应的流。客户端需要内置 WebView。暂不支持 Telegram Desktop 的外部浏览器备用模式、WSS、Middle Proxy 和通话所需的 UDP 转发。
 
 ### HTTPS 和 VLESS
 

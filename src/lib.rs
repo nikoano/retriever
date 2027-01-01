@@ -18,6 +18,7 @@ mod runtime;
 mod smart_dns;
 mod ssh;
 mod telegram;
+mod telegram_web;
 pub mod tun;
 mod turn;
 mod vless;

@@ -65,6 +65,7 @@ pub enum Input {
 	Mixed(Listener),
 	Http(Listener),
 	Vless(Box<crate::vless::Server>),
+	TelegramWeb(Box<crate::telegram_web::Config>),
 	Tunnel(Tunnel),
 	TurnServer(Box<crate::turn::Server>),
 	TurnUdp(Box<crate::turn::Local>),
@@ -76,6 +77,7 @@ impl Input {
 		match self {
 			Self::Socks(l, _) | Self::Mixed(l) | Self::Http(l) => l.listen,
 			Self::Vless(v) => v.listen,
+			Self::TelegramWeb(w) => w.listen,
 			Self::Tunnel(t) => t.listen,
 			Self::TurnServer(t) => t.listen,
 			Self::TurnUdp(t) => t.listen,
@@ -89,6 +91,7 @@ impl Input {
 			Self::Http(l) if !matches!(l.tls, Tls::Off) => "https",
 			Self::Http(_) => "http",
 			Self::Vless(v) => v.label(),
+			Self::TelegramWeb(_) => "telegramWeb",
 			Self::Tunnel(_) => "tunnel",
 			Self::TurnServer(_) => "turnServer",
 			Self::TurnUdp(_) => "turnUdp",
@@ -99,6 +102,7 @@ impl Input {
 		match self {
 			Self::Http(l) => Some(&l.tls),
 			Self::Vless(v) => Some(&v.tls),
+			Self::TelegramWeb(w) => Some(&w.tls),
 			_ => None,
 		}
 	}
@@ -242,6 +246,7 @@ impl Config {
 			}
 			match &binding.kind {
 				Input::Http(l) => hash.file(l.site.as_ref().and_then(|s| s.directory.as_deref())),
+				Input::TelegramWeb(w) => hash.file(w.site.directory.as_deref()),
 				Input::Ssh(s) => {
 					hash.file(s.host_key.as_deref());
 					hash.file(s.authorized_keys.as_deref());
@@ -379,6 +384,11 @@ impl TryFrom<Raw> for Config {
 					Input::Http(l)
 				}
 				"vless" => Input::Vless(typed(&item).context("invalid VLESS settings")?),
+				"telegramWeb" => {
+					let mut cfg: Box<crate::telegram_web::Config> = typed(&item)?;
+					cfg.prepare()?;
+					Input::TelegramWeb(cfg)
+				}
 				"tunnel" => Input::Tunnel(typed(&item)?),
 				"turnServer" => Input::TurnServer(typed(&item)?),
 				"turnUdp" => Input::TurnUdp(typed(&item)?),

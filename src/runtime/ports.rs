@@ -46,6 +46,7 @@ impl Group {
 				self.jobs
 					.spawn(proxy::listener(addr, v.tls.clone(), App::Vless(*v), n))
 			}
+			Input::TelegramWeb(w) => self.jobs.spawn(crate::telegram_web::listen(*w, n)),
 			Input::Tunnel(t) => self.jobs.spawn(proxy::tunnel(t, n)),
 			Input::TurnServer(t) => self.jobs.spawn(t.run(n.shutdown.clone())),
 			Input::TurnUdp(t) => self.jobs.spawn(t.run(n.shutdown.clone())),

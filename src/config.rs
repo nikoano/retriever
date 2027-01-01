@@ -443,6 +443,9 @@ pub fn document(
 						if let Some(relay) = item.get_mut("turnRelay") {
 							expand(relay)?;
 						}
+						if item.get("type").and_then(Value::as_str) == Some("telegramWeb") {
+							expand_key_fields(item, &["secret"])?;
+						}
 						if item.get("type").and_then(Value::as_str) == Some("turnServer") {
 							expand_key_fields(item, &["privateKeyContent", "publicKey"])?;
 						}
@@ -593,6 +596,7 @@ impl Config {
 					}
 				}
 				Input::Vless(v) => v.validate()?,
+				Input::TelegramWeb(w) => w.site.validate()?,
 				Input::Ssh(s) => s.validate()?,
 				Input::TurnUdp(t) => t.validate()?,
 				Input::TurnServer(t) => t.validate()?,

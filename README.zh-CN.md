@@ -434,6 +434,7 @@ metrics:
 ```
 
 - 图表位于 `http://127.0.0.1:9091/stats`，JSON 位于同一端口的 `/stats.json`，指标位于 `http://127.0.0.1:9090/metrics`。历史记录保存在内存中。
+- 实验性的 [Telegram WEB](docs/zh-CN/configuration.md#telegram-web) 入口在独立地址上接受 HTTPS 请求，并通过指定出口连接 Telegram 数据中心。
 - [Telegram 机器人](docs/zh-CN/telegram.md)无需入站端口。在私聊中，`/menu` 打开诊断、统计和向导。临时应用配置前，Doctor 会检查路由，可选择五分钟后自动回滚。**导出到 Telegram 的 YAML 包含所有密钥和密码。**
 - [Hub](docs/zh-CN/management.md) 通过 HTTPS 接收多个实例的报告。每个 Agent 有独立的令牌和角色，默认只允许监控。额外权限可启用 Telegram 管理命令。网页面板始终只读。与 Hub 失联时，Agent 仍会处理流量。
 

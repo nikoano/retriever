@@ -218,6 +218,7 @@ pub enum App {
 	Mirror(Gateway),
 	Http(Option<Login>, Option<Site>),
 	Vless(crate::vless::Server),
+	TelegramWeb(Box<crate::telegram_web::Server>),
 	Socks(Option<Login>, bool),
 	Mixed { socks: Arc<App>, http: Arc<App> },
 	Tunnel(String, u16),
@@ -257,6 +258,13 @@ pub(crate) async fn listener_with_accept(
 				App::Metrics(..) | App::Dashboard(_) | App::Hub(_) => None,
 				App::Http(..) => Some(Service::Http),
 				App::Vless(_) => Some(Service::Vless),
+				App::TelegramWeb(_) => {
+					// Подтверждения и обновления окна не должны ждать следующей записи TLS.
+					if let Err(error) = io.set_nodelay(true) {
+						tracing::debug!("Telegram WEB TCP_NODELAY failed: {error}");
+					}
+					Some(Service::TelegramWeb)
+				}
 				App::Mirror(_) => Some(Service::Mirror),
 				App::Tunnel(..) => Some(Service::Tunnel),
 				App::Socks(..) => Some(Service::Socks),
@@ -384,6 +392,7 @@ async fn serve(
 		}
 		_ => {
 			let stop = net.shutdown.stop.clone();
+			let web = matches!(app.as_ref(), App::TelegramWeb(_));
 			let svc = service_fn(move |req: Request<Incoming>| {
 				let slot = slot.clone();
 				let app = app.clone();
@@ -401,6 +410,7 @@ async fn serve(
 								auth.as_ref(),
 							));
 						}
+						App::TelegramWeb(web) => (Service::TelegramWeb, web.serve(req, net).await),
 						App::Http(auth, site) => (
 							Service::Http,
 							forward(req, auth.as_ref(), site.as_ref(), net, slot).await,
@@ -415,6 +425,30 @@ async fn serve(
 					Ok::<_, Infallible>(r)
 				}
 			});
+			if web {
+				let mut server = hyper_util::server::conn::auto::Builder::new(
+					hyper_util::rt::TokioExecutor::new(),
+				);
+				server
+					.http1()
+					.timer(TokioTimer::new())
+					.header_read_timeout(CONNECT_TIMEOUT);
+				// Даже при одновременных долгих /down остаётся место для /up и управления.
+				server
+					.http2()
+					.timer(TokioTimer::new())
+					.max_header_list_size(16384)
+					.max_concurrent_streams((crate::telegram_web::MAX_STREAMS * 2 + 16) as u32);
+				let connection = server.serve_connection(TokioIo::new(io), svc);
+				tokio::pin!(connection);
+				return tokio::select! {
+					result=&mut connection=>result.map_err(anyhow::Error::from_boxed),
+					_=stop.cancelled()=>{
+						connection.as_mut().graceful_shutdown();
+						connection.await.map_err(anyhow::Error::from_boxed)
+					}
+				};
+			}
 			let connection = hyper::server::conn::http1::Builder::new()
 				.timer(TokioTimer::new())
 				.header_read_timeout(CONNECT_TIMEOUT)

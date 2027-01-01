@@ -24,7 +24,16 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-const SERVICES: [&str; 7] = ["socks", "http", "mirror", "tunnel", "ssh", "sni", "vless"];
+const SERVICES: [&str; 8] = [
+	"socks",
+	"http",
+	"mirror",
+	"tunnel",
+	"ssh",
+	"sni",
+	"vless",
+	"telegramWeb",
+];
 #[derive(Copy, Clone)]
 pub enum Service {
 	Socks,
@@ -34,6 +43,7 @@ pub enum Service {
 	Ssh,
 	Sni,
 	Vless,
+	TelegramWeb,
 }
 
 #[derive(Default)]
@@ -562,7 +572,7 @@ impl Report {
 			"http_responses_total",
 			COUNTER,
 			"HTTP responses by status class.",
-			[Service::Http, Service::Mirror]
+			[Service::Http, Service::Mirror, Service::TelegramWeb]
 				.into_iter()
 				.flat_map(|service| {
 					let i = service as usize;

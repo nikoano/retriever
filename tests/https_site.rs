@@ -432,3 +432,288 @@ upstreams: [{{type: direct}}]"
 	process.kill().await?;
 	Ok(())
 }
+
+#[tokio::test]
+async fn telegram_web_https_routes_once_and_replays_lost_responses() -> Result<()> {
+	// Вектор WEB v1 из telegramdesktop/tproxy-server, PROTOCOL.md.
+	const BRIDGE: &str = "/?bridge=IpJrt3e7sKtzPyoXy6w-Zj6GGEvsvclN66JzQEfPYLA";
+	const SESSION: &str = "/api/v1/session";
+	const HELLO: &[u8] = &[16, 0, 0, 0, 0, 0, 0, 1, 1];
+	let home = tempfile::tempdir()?;
+	let path = home.path();
+	let tls = certificate(path).await?;
+	let selected = TcpListener::bind("127.0.0.1:0").await?;
+	let unused = TcpListener::bind("127.0.0.1:0").await?;
+	let (mut process, addr) = start(path, "web.yaml", |addr| {
+		format!(
+			"
+listeners:
+  - name: tg
+    type: telegramWeb
+    listen: {addr}
+    domain: proxy.example.com
+    secret: dd000102030405060708090a0b0c0d0e0f
+    via: [chosen]
+    site: {{theme: ceramics}}
+    {TLS}
+upstreams:
+  - {{type: socks5, name: other, address: '{}'}}
+  - {{type: socks5, name: chosen, address: '{}'}}
+",
+			unused.local_addr().unwrap(),
+			selected.local_addr().unwrap()
+		)
+	})
+	.await?;
+	let send =
+		async |method: &str, path: &str, bearer: &str, extra: &[(&str, &str)], data: &[u8]| {
+			let io = tls
+				.connect(addr.ip().into(), TcpStream::connect(addr).await?)
+				.await?;
+			let (mut client, conn) =
+				hyper::client::conn::http1::handshake(TokioIo::new(io)).await?;
+			tokio::spawn(conn);
+			let mut req = Request::builder()
+				.method(method)
+				.uri(path)
+				.header(header::HOST, "proxy.example.com")
+				.header(header::CONTENT_TYPE, "application/octet-stream");
+			if !bearer.is_empty() {
+				req = req.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
+			}
+			for &(key, value) in extra {
+				req = req.header(key, value);
+			}
+			let res = client
+				.send_request(req.body(Body::from(data.to_vec()))?)
+				.await?;
+			let (parts, body) = res.into_parts();
+			let body = to_bytes(Body::new(body), 128 * 1024).await?;
+			Ok::<_, anyhow::Error>((parts, body))
+		};
+	timeout(LIMIT, async {
+		let (site, public) = send("GET", "/", "", &[], &[]).await?;
+		assert_eq!(site.status, 200);
+		assert_eq!(send("GET", "/?bridge=wrong", "", &[], &[]).await?.1, public);
+		assert_eq!(request(&tls, addr, "GET", BRIDGE).await?.0, 404);
+		let (page, html) = send("GET", BRIDGE, "", &[], &[]).await?;
+		assert_eq!(page.headers[header::CACHE_CONTROL], "no-store");
+		let text = std::str::from_utf8(&html)?;
+		assert!(!text.contains("dd00010203") && !text.contains("__NONCE__"));
+		let nonce = text
+			.split_once("nonce=\"")
+			.unwrap()
+			.1
+			.split('"')
+			.next()
+			.unwrap();
+		assert!(
+			page.headers[header::CONTENT_SECURITY_POLICY]
+				.to_str()?
+				.contains(&format!("'nonce-{nonce}'"))
+		);
+		let token = regex::Regex::new(r"'([A-Za-z0-9_-]{43})'")?
+			.captures(text)
+			.unwrap();
+		let bootstrap = &token[1];
+		for (headers, data) in [
+			(&[("cookie", "x=1")][..], HELLO),
+			(&[][..], &HELLO[..8]),
+			(&[][..], &[0; 65][..]),
+		] {
+			assert_eq!(
+				send("POST", SESSION, bootstrap, headers, data)
+					.await?
+					.0
+					.status,
+				404
+			);
+		}
+		let (create, welcome) = send("POST", SESSION, bootstrap, &[], HELLO).await?;
+		assert_eq!(create.status, 200);
+		assert_eq!(create.headers["x-carrier-mode"], "https");
+		assert_eq!(welcome.as_ref(), &[17, 0, 0, 0, 0, 0, 0, 0]);
+		let id = create.headers["x-session-token"].to_str()?;
+		assert_ne!(id, bootstrap);
+		assert_eq!(
+			send("POST", SESSION, bootstrap, &[], HELLO)
+				.await?
+				.0
+				.headers["x-session-token"],
+			id
+		);
+		let mut batch = vec![1, 0, 0, 1, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 72];
+		batch.extend(
+			base16ct::lower::decode_vec(concat!(
+				"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+				"202122232425262728292a2b2c2d2e2f30313233343536377fb7a7adbb0893db39abb80875040229"
+			))
+			.unwrap(),
+		);
+		let up =
+			async |seq: &str| send("POST", "/api/v1/up", id, &[("x-up-seq", seq)], &batch).await;
+		assert_eq!(up("2").await?.0.status, 404);
+		for _ in 0..2 {
+			let (ack, _) = up("1").await?;
+			assert_eq!(ack.status, 204);
+			assert_eq!(ack.headers["x-up-ack"], "1");
+		}
+		let mut remote = selected.accept().await?.0;
+		let mut hello = [0; 3];
+		remote.read_exact(&mut hello).await?;
+		assert_eq!(hello, [5, 1, 0]);
+		remote.write_all(&[5, 0]).await?;
+		let mut connect = [0; 10];
+		remote.read_exact(&mut connect).await?;
+		assert_eq!(connect, [5, 1, 0, 1, 149, 154, 167, 51, 1, 187]);
+		remote.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 80]).await?;
+		remote.read_exact(&mut [0; 72]).await?;
+		let down = async || send("POST", "/api/v1/down", id, &[("x-down-cursor", "0")], &[]).await;
+		let (reply, frames) = down().await?;
+		assert_eq!(reply.status, 200);
+		assert_eq!(reply.headers["x-down-cursor"], "1");
+		assert_eq!(&frames[..8], &[4, 0, 0, 1, 0, 0, 0, 4]);
+		assert_eq!(down().await?.1, frames);
+		assert_eq!(send("DELETE", SESSION, id, &[], &[]).await?.0.status, 204);
+		assert_eq!(remote.read(&mut [0; 1]).await?, 0);
+		assert_eq!(
+			send("POST", SESSION, bootstrap, &[], HELLO).await?.0.status,
+			404
+		);
+		assert!(
+			timeout(Duration::from_millis(30), unused.accept())
+				.await
+				.is_err()
+		);
+		Ok::<_, anyhow::Error>(())
+	})
+	.await??;
+	process.kill().await?;
+	Ok(())
+}
+
+#[tokio::test]
+async fn telegram_web_http2_negotiates_and_validates_lanes() -> Result<()> {
+	let home = tempfile::tempdir()?;
+	let path = home.path();
+	certificate(path).await?;
+	let mut roots = RootCertStore::empty();
+	roots.add(CertificateDer::from_pem_file(path.join("cert.pem"))?)?;
+	let mut tls = ClientConfig::builder_with_provider(Arc::new(
+		tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
+	))
+	.with_safe_default_protocol_versions()?
+	.with_root_certificates(roots)
+	.with_no_client_auth();
+	tls.alpn_protocols = vec![b"h2".to_vec()];
+	let (mut process, addr) = start(path, "web-h2.yaml", |addr| {
+		format!(
+			"
+listeners:
+  - name: tg
+    type: telegramWeb
+    listen: {addr}
+    domain: proxy.example.com
+    secret: dd000102030405060708090a0b0c0d0e0f
+    limits: {{maxStreams: 1, maxPendingBootstraps: 1}}
+    site: {{theme: ceramics}}
+    {TLS}
+upstreams: [{{type: direct}}]
+"
+		)
+	})
+	.await?;
+	timeout(LIMIT, async {
+		let io = TlsConnector::from(Arc::new(tls))
+			.connect(addr.ip().into(), TcpStream::connect(addr).await?)
+			.await?;
+		assert_eq!(io.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
+		let (client, conn) = hyper::client::conn::http2::handshake(
+			hyper_util::rt::TokioExecutor::new(),
+			TokioIo::new(io),
+		)
+		.await?;
+		tokio::spawn(conn);
+		let send = async |path: &str, bearer: &str, headers: &[(&str, &str)], data: &[u8]| {
+			let mut request = Request::builder()
+				.method(if bearer.is_empty() { "GET" } else { "POST" })
+				.uri(format!("https://proxy.example.com{path}"))
+				.header(header::CONTENT_TYPE, "application/octet-stream");
+			if !bearer.is_empty() {
+				request = request.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
+			}
+			for &(k, v) in headers {
+				request = request.header(k, v);
+			}
+			let (parts, body) = client
+				.clone()
+				.send_request(request.body(Body::from(data.to_vec()))?)
+				.await?
+				.into_parts();
+			let body = to_bytes(Body::new(body), 128 * 1024).await?;
+			Ok::<_, anyhow::Error>((parts, body))
+		};
+		let (public, html) = send("/ru/", "", &[], &[]).await?;
+		assert_eq!(public.status, 200);
+		assert!(!std::str::from_utf8(&html)?.contains("TelegramWebProxy"));
+		let bridge = "/?bridge=IpJrt3e7sKtzPyoXy6w-Zj6GGEvsvclN66JzQEfPYLA";
+		let (page, html) = send(bridge, "", &[], &[]).await?;
+		assert_eq!(page.status, 200);
+		assert_eq!(send(bridge, "", &[], &[]).await?.0.status, 503);
+		let token = regex::Regex::new(r"'([A-Za-z0-9_-]{43})'")?
+			.captures(std::str::from_utf8(&html)?)
+			.unwrap();
+		let (session, _) = send(
+			"/api/v1/session",
+			&token[1],
+			&[],
+			&[16, 0, 0, 0, 0, 0, 0, 1, 1],
+		)
+		.await?;
+		assert_eq!(session.headers["x-carrier-mode"], "https-lanes");
+		let id = session.headers["x-session-token"].to_str()?;
+		let open = [1, 0, 0, 1, 0, 0, 0, 0];
+		let up = async |lane: &str, data: &[u8]| {
+			send(
+				"/api/v1/up",
+				id,
+				&[("x-up-seq", "1"), ("x-lane-id", lane)],
+				data,
+			)
+			.await
+		};
+		assert_eq!(
+			send("/api/v1/up", id, &[("x-up-seq", "1")], &open)
+				.await?
+				.0
+				.status,
+			404
+		);
+		for invalid in ["01", "-1", "16777216"] {
+			assert_eq!(up(invalid, &open).await?.0.status, 404);
+		}
+		assert_eq!(up("1", &open).await?.0.status, 204);
+		let rejected = [1, 0, 0, 2, 0, 0, 0, 0];
+		assert_eq!(up("2", &rejected).await?.0.status, 204);
+		let down = async |cursor: &str| {
+			send(
+				"/api/v1/down",
+				id,
+				&[("x-down-cursor", cursor), ("x-lane-id", "2")],
+				&[],
+			)
+			.await
+		};
+		for _ in 0..2 {
+			let (head, close) = down("0").await?;
+			assert_eq!(head.headers["x-down-cursor"], "1");
+			assert_eq!(&close[..], &[3, 0, 0, 2, 0, 0, 0, 0]);
+		}
+		assert_eq!(down("1").await?.0.headers["x-lane-closed"], "1");
+		assert_eq!(up("2", &rejected).await?.0.status, 204);
+		Ok::<_, anyhow::Error>(())
+	})
+	.await??;
+	process.kill().await?;
+	Ok(())
+}

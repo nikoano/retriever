@@ -136,6 +136,7 @@ The wizard can build a configuration with buttons or import YAML. Temporary sett
 
 | Scenario | Configuration | Environment variables |
 |---|---|---|
+| [Telegram WEB over SSH with TLS and a built-in site on TCP 443](../../docs/en/configuration.md#telegram-web) | [telegram-web.yaml](telegram-web.yaml) · [.env](telegram-web.env) | `TG_WEB_DOMAIN`, `TG_WEB_SECRET`, `SSH_HOST`, `SSH_USER`, `SSH_KEY`, `SSH_KNOWN_HOSTS` |
 | Local SOCKS5 on 1080 and a Telegram bot with notifications via the configured `upstreams` | [telegram.yaml](telegram.yaml) · [.env](telegram.env) | `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_ID`, `INSTANCE_NAME`, `SERVER_IP` |
 | HTTPS Hub, local dashboard and one bot | [management-hub.yaml](management-hub.yaml) · [.env](management-hub.env) | `TLS_CERT`, `TLS_KEY`, `DESKTOP_TOKEN`, `BRANCH_TOKEN`, `DASHBOARD_PASSWORD`, `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_ID` |
 | Desktop catalog, external mirror and two LAN proxies | [management-catalog.yaml](management-catalog.yaml) · [.env](management-catalog.env) | `LAN_IP`, `TLS_CERT`, `TLS_KEY`, `MIRROR_URL`, `CATALOG_TOKEN`, `GUEST_TOKEN`, `PROXY_PASSWORD`, `UPSTREAM_ADDRESS`, `UPSTREAM_PASSWORD` |

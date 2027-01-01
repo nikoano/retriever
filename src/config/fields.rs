@@ -17,6 +17,7 @@ pub fn secret(path: &[&str]) -> bool {
 				| "privateKeyPassphrase"
 				| "hostKeyContent"
 				| "uuid"
+				| "secret"
 				| "token"
 		] | [.., "reality", "privateKey"]
 	)
@@ -75,6 +76,7 @@ pub fn fields(path: &[&str]) -> &'static str {
 			"socks5" | "mixed" => "name type listen via auth udp",
 			"http" | "https" => "name type listen via auth tls site",
 			"vless" => "name type listen via uuid tls flow reality",
+			"telegramWeb" => "name type listen via domain secret tls site carrier limits",
 			"tunnel" => "name type listen via target",
 			"turnServer" => "name type listen target protocol privateKeyContent publicKey",
 			"turnUdp" => "name type listen turnRelay",
@@ -102,6 +104,9 @@ pub fn fields(path: &[&str]) -> &'static str {
 		["upstreams", _, "httpsRelay"] => "address ip auth caFile",
 		[.., "socks"] => "listen auth udp via name",
 		[.., "http"] => "listen auth tls site via name",
+		[.., "telegramWeb", "limits"] => {
+			"maxSessions maxPendingBootstraps maxStreams maxOpensPerSecond"
+		}
 		[.., "site"] => "theme directory",
 		[.., "dashboard"] => "listen auth tls refreshInterval history",
 		[.., "socks", "auth"] | ["listeners", "socks5", "auth"] => "username password enabled",
@@ -205,8 +210,10 @@ pub fn choices(path: &[&str]) -> &'static [&'static str] {
 			"smartDns",
 			"turnServer",
 			"turnUdp",
+			"telegramWeb",
 		],
 		["upstreams", _, "type"] => &["direct", "ssh", "socks5", "http", "https", "vless"],
+		[.., "telegramWeb", "carrier"] => &["https", "https-lanes"],
 		[.., "site", "theme"] => &[
 			"aggregates",
 			"timber",
@@ -274,7 +281,11 @@ pub(crate) fn kind(path: &[&str]) -> Kind {
 			| "targetChannelsPerConnection"
 			| "maxChannelsPerConnection"
 			| "maxConcurrentHandshakes"
-			| "maxQueue",
+			| "maxQueue"
+			| "maxSessions"
+			| "maxPendingBootstraps"
+			| "maxStreams"
+			| "maxOpensPerSecond",
 		] => Kind::Integer,
 		_ => Kind::String,
 	}
