@@ -101,7 +101,7 @@ impl Template {
 		let name = self.fields[step];
 		let label = match name {
 			"TG_WEB_DOMAIN" => {
-				"Домен входа без схемы и порта. Публичный TCP 443 должен вести на этот вход. Секрет dd создаётся автоматически и попадает в экспорт YAML"
+				"Домен входа без схемы и порта. Публичный TCP 443 должен вести на этот вход. Шаблон создаёт ключ main с новым секретом dd. Дополнительные ключи задаются в YAML"
 			}
 			"tls" => {
 				"Сертификат HTTPS. auto — автоматический выпуск через ACME, manual — готовые файлы на сервере."
@@ -182,8 +182,11 @@ impl Template {
 		}
 		let i = self.answers.len();
 		let field = self.fields[i];
-		if field == "TG_WEB_DOMAIN" && crate::smart_dns::rules::normalize(text).is_none() {
-			return Err("Нужен домен без схемы, пути и порта.");
+		if field == "TG_WEB_DOMAIN" {
+			let domain = crate::smart_dns::rules::normalize(text)
+				.ok_or("Нужен домен без схемы, пути и порта.")?;
+			self.answers.push(domain);
+			return Ok(());
 		}
 		if field.starts_with("max") {
 			let value = text
@@ -218,7 +221,9 @@ impl Template {
 		let mut yaml: Value = noyalib::from_str(TEMPLATES[self.index].1).expect("embedded example");
 		if self.fields.first() == Some(&"TG_WEB_DOMAIN") {
 			let web = &mut yaml["listeners"][0];
-			web["secret"] = Value::String(crate::credentials::telegram_web_secret()?.to_string());
+			web["keys"] = noyalib::from_str("[{name: main, secret: null}]")?;
+			web["keys"][0]["secret"] =
+				Value::String(crate::credentials::telegram_web_secret()?.to_string());
 			for (&key, value) in self.fields.iter().zip(&self.answers) {
 				match key {
 					"carrier" => web["carrier"] = Value::String(value.clone()),

@@ -143,6 +143,45 @@ class Desktop:
 		self.click("Пробный запуск")
 		self.click("Подтвердить")
 
+	def telegram_web(self):
+		self.click("Telegram WEB")
+		self.fill("Домен", "proxy.example.org")
+		self.fill("Имя ключа", "laptop", replace=True)
+		self.fill("Адрес и порт", "127.0.0.1:28443", replace=True)
+		self.click("Свои файлы")
+		self.fill("Файл сертификата", str(Path.home() / "ca.pem"))
+		self.fill("Файл ключа TLS", str(Path.home() / "hub.key"))
+		self.click("Открыть в редакторе")
+		self.click("Сохранить")
+		self.wait("Профиль сохранён")
+		self.click("Профили")
+		self.click("Доступы Telegram WEB · tg")
+		self.wait("Ссылка и QR")
+		assert not any(label == "Отключить" for label, _ in self.controls())
+		self.click("Ссылка и QR")
+		self.wait("Подтвердить")
+		assert not any("tg://webproxy" in label for label, _ in self.controls())
+		self.click("Отмена")
+		self.click("Ссылка и QR")
+		self.click("Подтвердить")
+		self.click("Копировать ссылку")
+		self.wait("Ссылка скопирована. После переноса очистите буфер обмена и его историю.")
+		self.click("Назад")
+		self.click("Запустить")
+		self.wait("Профиль запущен")
+		self.click("Доступы Telegram WEB · tg")
+		self.click("Отключить")
+		self.click("Подтвердить")
+		self.click("Включить")
+		self.click("Подтвердить")
+		self.wait("Доступ Telegram WEB включён")
+		self.click("Назад")
+		self.click("Остановить всё")
+		self.wait("Остановлено")
+		self.click("Удалить")
+		self.click("Подтвердить")
+		self.wait("Профиль удалён")
+
 	def verify(self):
 		self.wait("Остановить всё")
 		self.click("Обзор")
@@ -231,6 +270,7 @@ def exercise(binary):
 		hub = start_catalog()
 		first = Desktop(binary, bus)
 		try:
+			first.telegram_web()
 			docker = Path.home() / ".docker" / "config.json"
 			docker.parent.mkdir()
 			original = '{"auths":{"company":{"auth":"secret-test"}},"proxies":{"default":{"httpProxy":"http://old"}}}'
@@ -385,7 +425,7 @@ def exercise(binary):
 			stop(second.app)
 		hub.shutdown()
 		hub.server_close()
-		print("Desktop OK · каталог Hub, шаблон k3s, Cargo, выборочная запись Docker, скрытие пароля, откат, профиль, SOCKS5, графики, остановка, сохранение, автозапуск, отказ и подтверждение обновления")
+		print("Desktop OK · доступы Telegram WEB, каталог Hub, шаблон k3s, Cargo, выборочная запись Docker, скрытие пароля, откат, профиль, SOCKS5, графики, остановка, сохранение, автозапуск, отказ и подтверждение обновления")
 	finally:
 		stop(daemon)
 

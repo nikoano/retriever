@@ -122,14 +122,16 @@ async fn setup_copies_only_the_selected_web_link_after_confirmation() -> Result<
     type: telegramWeb
     listen: 127.0.0.1:443
     domain: other.example.com
-    secret: ddffffffffffffffffffffffffffffffff
+    keys: [{name: Alice, secret: ddffffffffffffffffffffffffffffffff}]
     tls: {mode: auto}
     site: {theme: ceramics}
   - name: two
     type: telegramWeb
     listen: 127.0.0.2:443
     domain: proxy.example.com
-    secret: dd000102030405060708090a0b0c0d0e0f
+    keys:
+      - {name: Bob, secret: dd11111111111111111111111111111111}
+      - {name: Tablet, secret: dd000102030405060708090a0b0c0d0e0f}
     tls: {mode: auto}
     site: {theme: ceramics}
 upstreams: [{type: direct}]";
@@ -140,19 +142,117 @@ upstreams: [{type: direct}]";
 		dir.path(),
 		"setup",
 		&[
-			("QR-код", "\x1b[F\r"),
-			("выбор входа", "\r"),
-			("черновика", "n"),
-			("QR-код", "\r"),
+			("QR-коды", "\x1b[F\r"),
 			("выбор входа", "j\r"),
-			("черновика", "y"),
+			("черновика", "\r"),
+			("терминал.", "n"),
+			("черновика", "j\r"),
+			("терминал.", "y"),
 			("секрет доступа", "\t"),
 			("█", "c"),
-			(&clipboard, "\rq"),
+			(&clipboard, "\rqq"),
 		],
 	)
 	.await?;
 	assert_eq!(fs::read_to_string(path)?, config);
+	Ok(())
+}
+
+#[tokio::test]
+async fn setup_writes_one_named_key_and_masks_its_secret() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let path = dir.path().join("config.yaml");
+	session(
+		dir.path(),
+		"setup",
+		&[
+			("Локальный", "\x1b[Fk\r"),
+			(
+				"https-lanes",
+				"j\rproxy.example.com\rj\r\x15phone\r\x1b[F\r",
+			),
+			("Prometheus", "\rjjjj\r"),
+			("••••••", "\r\x1b[H\r"),
+			("YAML?", "y"),
+			("сохранена", "\r"),
+		],
+	)
+	.await?;
+	let config = fs::read_to_string(path)?;
+	let root: serde_json::Value = noyalib::from_str(&config)?;
+	let web = &root["listeners"][0];
+	assert_eq!(web["keys"].as_array().unwrap().len(), 1);
+	assert_eq!(web["keys"][0]["name"], "phone");
+	assert!(web.get("secret").is_none());
+	assert!(
+		web["keys"][0]["secret"]
+			.as_str()
+			.is_some_and(|s| s.starts_with("dd") && s.len() == 34)
+	);
+	Ok(())
+}
+
+#[tokio::test]
+async fn setup_only_disables_the_selected_key_for_the_running_process() -> Result<()> {
+	use retriever_core::engine;
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	let ([addr], _held) = common::reserve()?;
+	let cert = rcgen::generate_simple_self_signed(vec!["proxy.example.com".into()])?;
+	fs::write(root.join("cert.pem"), cert.cert.pem())?;
+	fs::write(root.join("key.pem"), cert.signing_key.serialize_pem())?;
+	let config = format!(
+		"listeners:
+  - name: tg
+    type: telegramWeb
+    listen: '{addr}'
+    domain: proxy.example.com
+    keys:
+      - {{name: Laptop, secret: dd000102030405060708090a0b0c0d0e0f}}
+      - {{name: Tablet, secret: dd11111111111111111111111111111111}}
+    tls: {{mode: manual, cert: cert.pem, key: key.pem}}
+    site: {{theme: ceramics}}
+upstreams: [{{type: direct}}]"
+	);
+	let file = root.join("config.yaml");
+	fs::write(&file, &config)?;
+	let start = async || {
+		common::start(
+			cli("run").current_dir(root).args(["-c", "config.yaml"]),
+			&[addr],
+		)
+		.await
+	};
+	let mut server = start().await?;
+	let web = engine::telegram_web_access(&engine::document(&config)?)?
+		.remove(0)
+		.local();
+	assert!(web.online());
+	let original = web.list()?.remove(1);
+	let toggle = async |keys: &str| {
+		session(
+			root,
+			"setup",
+			&[("QR-коды", &format!("\x1b[F\rj\r{keys}qq"))],
+		)
+		.await
+	};
+	toggle("j\rn").await?;
+	assert!(web.list()?[1].enabled);
+	toggle("j\ry").await?;
+	let keys = web.list()?;
+	assert!(keys[0].enabled && !keys[1].enabled);
+	assert!(web.link(&keys[1].id).is_err());
+	assert!(web.set_enabled(&original.id, true).is_err());
+	toggle("\ry").await?;
+	assert!(web.list()?[1].enabled);
+	toggle("j\ry").await?;
+	assert!(!web.list()?[1].enabled);
+	server.kill().await?;
+	assert_eq!(fs::read_to_string(&file)?, config);
+	let mut restarted = start().await?;
+	assert!(web.online() && web.list()?.iter().all(|key| key.enabled));
+	restarted.kill().await?;
 	Ok(())
 }
 

@@ -26,6 +26,7 @@ pub struct Entry {
 
 #[derive(Default)]
 pub struct Layout {
+	pub web_inputs: Vec<WebAccess>,
 	pub entries: Vec<Entry>,
 	pub exits: Vec<(String, &'static str)>,
 	pub http: Option<SocketAddr>,
@@ -56,6 +57,9 @@ fn layout(cfg: &Config) -> Result<Layout> {
 	};
 	for b in &cfg.listeners {
 		let addr = b.kind.listen();
+		if let Input::TelegramWeb(web) = &b.kind {
+			view.web_inputs.push(web.access(&b.route.name));
+		}
 		if let Input::Http(l) | Input::Mixed(l) = &b.kind
 			&& addr.ip().is_loopback()
 			&& matches!(l.tls, Tls::Off)
@@ -134,19 +138,10 @@ pub fn describe(value: &Value) -> Result<Layout> {
 	layout(&config::parse(value)?)
 }
 
-/// Ссылки содержат секрет. В обычную сводку Layout они не попадают.
-pub fn telegram_web_links(doc: &Value) -> Result<Vec<(String, zeroize::Zeroizing<String>)>> {
-	Ok(config::parse(doc)?
-		.listeners
-		.into_iter()
-		.filter_map(|binding| {
-			if let Input::TelegramWeb(web) = binding.kind {
-				Some((binding.route.name, web.link()))
-			} else {
-				None
-			}
-		})
-		.collect())
+pub use crate::telegram_web::access::{WebAccess, WebKey};
+
+pub fn telegram_web_access(doc: &Value) -> Result<Vec<WebAccess>> {
+	Ok(describe(doc)?.web_inputs)
 }
 
 pub fn active_listeners(doc: Value, disabled: &[String]) -> Result<Option<Value>> {

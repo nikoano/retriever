@@ -287,13 +287,8 @@ impl Wizard {
 			["upstreams", "ssh", "privateKeyPassphrase"] => p.text.push_str("\nПарольная фраза закрытого ключа клиента. Текст сохранится в чате Telegram и войдёт в экспорт YAML."),
 			[.., "turnRelay"] => p.text.push_str("\nУкажите address и auth для своего TURN или provider и meetingLink для приглашения. Для приглашения нужен встроенный адаптер площадки. В peer укажите IP и UDP-порт приёмника Retriever, в publicKey — его открытый ключ. Ссылка и закрытый ключ клиента останутся в чате Telegram."),
 			["listeners", "turnServer"] => p.text.push_str("\nУкажите IP и порт службы в target. Поместите закрытый ключ приёмника в privateKeyContent, а открытый ключ клиента в publicKey."),
-			["listeners", "telegramWeb"] => p.text.push_str("\nДля Telegram WEB нужны отдельный домен, публичный TCP 443 и TLS. Сайт виден всем. Выходы к ЦОДам Telegram задаются в via."),
-			["listeners", "telegramWeb", "secret"] => {
-				p.text.push_str("\nСекрет состоит из dd и 32 шестнадцатеричных цифр. Значение войдёт в экспорт YAML.");
-				if node.is_null() {
-					p = p.row([("Сгенерировать dd", "web-secret")]);
-				}
-			}
+			["listeners", "telegramWeb"] => p.text.push_str("\nДля Telegram WEB нужны отдельный домен, публичный TCP 443 и TLS. Сайт виден всем. Выходы к ЦОДам задаются в via. Именные доступы действующего входа находятся в настройках."),
+			["listeners", "telegramWeb", "keys", ..] => p.text.push_str("\nУ каждого ключа своё имя и секрет dd. Введённые секреты останутся в чате и войдут в экспорт YAML. Постоянные изменения вносятся в YAML."),
 			["upstreams", _, "httpsRelay"] => p.text.push_str("\nУкажите адрес доверенного HTTPS-прокси в виде имя:порт. Поле ip заменяет только DNS, сертификат проверяется по имени из address. Через CONNECT идут только TCP-соединения."),
 			[..,"via","#"] => p.text.push_str("\nВыберите выход или введите его имя."),
 			_=>(),
@@ -477,10 +472,6 @@ impl Wizard {
 					return self.complete();
 				}
 			}
-			"web-secret" => match crate::credentials::telegram_web_secret() {
-				Ok(secret) => return self.replace(Value::String(secret.to_string())),
-				Err(_) => return self.error("Не удалось создать секрет Telegram WEB."),
-			},
 			"field" => self.screen = Screen::Add,
 			"append" => return self.add("#"),
 			"text" => self.screen = Screen::Text,

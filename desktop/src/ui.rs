@@ -1,3 +1,4 @@
+mod access;
 mod clients;
 mod configuration;
 mod monitoring;
@@ -245,6 +246,7 @@ enum Pending {
 	Template(usize, bool),
 	Run(Command),
 	Share(usize),
+	WebLink(usize, String, String),
 	Import,
 	Export,
 	Discard,
@@ -296,6 +298,7 @@ pub struct Desktop {
 	editor: Entity<EditorState>,
 	name: Entity<InputState>,
 	transfer: Transfer,
+	web: Option<usize>,
 	wifi: Entity<InputState>,
 	wizard: Option<Wizard>,
 	preferences: Preferences,
@@ -338,6 +341,7 @@ impl Desktop {
 			wifi: input("SSID", &state.wifi, false, w, cx),
 			name: input("", "", false, w, cx),
 			transfer: Transfer::new(w, cx),
+			web: None,
 			preferences: Preferences::new(&state.options, w, cx),
 			state,
 			wizard: None,
@@ -380,6 +384,7 @@ impl Desktop {
 		let changed = next.revision != self.state.revision;
 		if switched || changed {
 			self.session_page = 0;
+			self.web = None;
 			self.question = None;
 			self.transfer.hide(cx);
 			if switched || next.reset != self.state.reset {
@@ -417,6 +422,7 @@ impl Desktop {
 			self.question = None;
 			self.transfer.hide(cx);
 			self.transfer = Transfer::new(w, cx);
+			self.web = None;
 			self.message.clear();
 			self.page = Page::Home;
 			w.focus(&self.focus, cx);
@@ -523,6 +529,7 @@ impl Desktop {
 		if self.page == Page::Profiles && page != Page::Profiles {
 			self.cancel_transfer(w, cx);
 		}
+		self.web = None;
 		if self.page == Page::Clients || page == Page::Clients {
 			self.clients.invalidate();
 		}
@@ -551,6 +558,7 @@ impl Desktop {
 			Pending::Template(index, save) => self.export_template(index, save, cx),
 			Pending::Run(action) => self.send(action),
 			Pending::Share(index) => self.show_share(index, w, cx),
+			Pending::WebLink(index, id, name) => self.web_link(index, &id, name, w, cx),
 			Pending::Export => self.export_yaml(),
 			Pending::Import => self.import_yaml(w, cx),
 			Pending::Discard => self.editor = Self::editor(&self.state.yaml, w, cx),

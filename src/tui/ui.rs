@@ -183,7 +183,17 @@ impl Ui {
 		items: &[impl AsRef<str>],
 		selected: usize,
 	) -> Result<Option<usize>> {
-		self.list(title, items, selected, None)
+		self.list(title, "", items, selected, None)
+	}
+
+	pub(super) fn detail_menu(
+		&mut self,
+		title: &str,
+		details: &str,
+		items: &[impl AsRef<str>],
+		selected: usize,
+	) -> Result<Option<usize>> {
+		self.list(title, details, items, selected, None)
 	}
 
 	pub(super) fn select(
@@ -196,12 +206,13 @@ impl Ui {
 			items.len() == checked.len(),
 			"Размер списка не совпадает с числом отметок"
 		);
-		Ok(self.list(title, items, 0, Some(checked))?.is_some())
+		Ok(self.list(title, "", items, 0, Some(checked))?.is_some())
 	}
 
 	fn list(
 		&mut self,
 		title: &str,
+		details: &str,
 		items: &[impl AsRef<str>],
 		selected: usize,
 		mut checked: Option<&mut [bool]>,
@@ -227,7 +238,17 @@ impl Ui {
 					at + 1,
 					items.len()
 				);
-				let rect = page(frame, title, &help);
+				let mut rect = page(frame, title, &help);
+				if !details.is_empty() && rect.height > 3 {
+					let text = Paragraph::new(details).wrap(Wrap { trim: false });
+					let lines = text
+						.line_count(rect.width)
+						.min(usize::from(rect.height - 2));
+					let [info, _, list] =
+						Layout::vertical([Length(lines as u16), Length(1), Min(1)]).areas(rect);
+					frame.render_widget(text, info);
+					rect = list;
+				}
 				step = usize::from(rect.height.saturating_sub(1).max(1));
 				let rows = items.iter().enumerate().map(|(i, item)| {
 					let prefix = match &checked {

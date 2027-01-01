@@ -1,5 +1,6 @@
 // Telegram WEB v1, HTTPS и HTTPS с независимыми потоками. Сессия объединяет несколько TCP-потоков.
 // https://github.com/telegramdesktop/tproxy-server/blob/master/PROTOCOL.md
+pub(crate) mod access;
 mod dc;
 mod session;
 mod streams;
@@ -20,7 +21,7 @@ use serde::Deserialize;
 use session::Session;
 use std::{
 	collections::HashMap,
-	net::SocketAddr,
+	net::{IpAddr, SocketAddr},
 	sync::{Arc, Mutex},
 	time::Duration,
 };
@@ -92,8 +93,7 @@ pub struct Config {
 	carrier: Carrier,
 	#[serde(default)]
 	limits: Limits,
-	#[serde(deserialize_with = "dd_secret")]
-	secret: [u8; 16],
+	keys: Vec<access::KeyConfig>,
 }
 
 fn decode_secret(value: &str) -> Option<[u8; 16]> {
@@ -113,7 +113,7 @@ pub fn valid_telegram_web_secret(value: &str) -> bool {
 fn dd_secret<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u8; 16], D::Error> {
 	let value = String::deserialize(d)?;
 	decode_secret(&value).ok_or_else(|| {
-		serde::de::Error::custom("telegramWeb.secret requires dd followed by 32 hex digits")
+		serde::de::Error::custom("telegramWeb.keys[].secret requires dd followed by 32 hex digits")
 	})
 }
 
@@ -124,15 +124,19 @@ pub(crate) fn format_secret(secret: &[u8; 16]) -> Zeroizing<String> {
 }
 
 impl Config {
-	pub(crate) fn link(&self) -> Zeroizing<String> {
-		Zeroizing::new(format!(
-			"tg://webproxy?server={}&secret={}",
-			self.domain,
-			format_secret(&self.secret).as_str()
-		))
+	pub(crate) fn access(&self, name: &str) -> access::WebAccess {
+		access::WebAccess {
+			name: name.to_owned(),
+			domain: self.domain.clone(),
+			listen: self.listen,
+			keys: self.keys.clone(),
+			#[cfg(target_os = "linux")]
+			local: false,
+		}
 	}
 
 	pub(crate) fn prepare(&mut self) -> Result<()> {
+		access::validate(&self.keys)?;
 		let limits = self.limits;
 		ensure!(
 			limits.max_sessions > 0
@@ -165,48 +169,60 @@ fn capability(domain: &str, secret: &[u8; 16]) -> String {
 	URL_SAFE_NO_PAD.encode(tag.as_ref())
 }
 
+struct ActiveSession {
+	last: Instant,
+	index: usize,
+	peer: IpAddr,
+	session: Arc<Session>,
+}
+
 #[derive(Default)]
-struct Registry {
-	pending: HashMap<String, Instant>,
+pub(crate) struct Registry {
+	keys: Vec<access::Credential>,
+	pending: HashMap<String, (Instant, usize)>,
 	// Повтор HELLO может получить только прежний идентификатор. Завершённые
 	// обмены вытесняются первыми и никогда не возвращаются в pending.
 	exchanged: HashMap<String, (Instant, String)>,
-	sessions: HashMap<String, (Instant, Arc<Session>)>,
+	sessions: HashMap<String, ActiveSession>,
 }
 
 impl Registry {
 	fn expire(&mut self) {
-		self.pending.retain(|_, t| t.elapsed() < BOOTSTRAP_TTL);
+		self.pending.retain(|_, (t, _)| t.elapsed() < BOOTSTRAP_TTL);
 		self.exchanged
 			.retain(|_, (t, _)| t.elapsed() < BOOTSTRAP_TTL);
-		self.sessions.retain(|_, (last, session)| {
-			if last.elapsed() >= IDLE {
-				session.close();
-				return false;
-			}
-			true
-		});
+		self.sessions
+			.retain(|_, ActiveSession { last, session, .. }| {
+				if last.elapsed() >= IDLE {
+					session.close();
+					return false;
+				}
+				true
+			});
 	}
 
 	fn remove(&mut self, token: &str) {
-		if let Some((_, session)) = self.sessions.remove(token) {
+		if let Some(ActiveSession { session, .. }) = self.sessions.remove(token) {
 			session.close();
 		}
 	}
 }
 
 pub struct Server {
+	fingerprint: [u8; 32],
 	domain: String,
-	secret: [u8; 16],
-	bridge: String,
 	site: Site,
 	carrier: Carrier,
 	limits: Limits,
 	state: Arc<Mutex<Registry>>,
 }
 
-pub(crate) async fn listen(cfg: Config, net: Arc<Network>) -> Result<()> {
-	let state = Arc::new(Mutex::new(Registry::default()));
+pub(crate) async fn listen(
+	cfg: Config,
+	net: Arc<Network>,
+	access: access::WebAccess,
+	state: Arc<Mutex<Registry>>,
+) -> Result<()> {
 	let registry = state.clone();
 	let stop = net.shutdown.stop.clone();
 	net.shutdown.spawn(async move {
@@ -214,7 +230,7 @@ pub(crate) async fn listen(cfg: Config, net: Arc<Network>) -> Result<()> {
 			tokio::select! {
 				_ = stop.cancelled() => {
 					let mut state = registry.lock().unwrap();
-					for (_, (_, session)) in state.sessions.drain() {
+					for (_, ActiveSession{session,..}) in state.sessions.drain() {
 						session.close();
 					}
 					state.pending.clear();
@@ -226,8 +242,7 @@ pub(crate) async fn listen(cfg: Config, net: Arc<Network>) -> Result<()> {
 		}
 	});
 	let server = Server {
-		bridge: capability(&cfg.domain, &cfg.secret),
-		secret: cfg.secret,
+		fingerprint: access.fingerprint(),
 		domain: cfg.domain,
 		site: cfg.site,
 		carrier: cfg.carrier,
@@ -281,7 +296,11 @@ async fn read(body: Body, limit: usize) -> Option<Bytes> {
 }
 
 impl Server {
-	fn page(&self) -> Result<Reply> {
+	pub(crate) fn register(&self, net: &Network) {
+		access::WebAccess::register(self.fingerprint, &self.state, net);
+	}
+
+	fn page(&self, index: usize) -> Result<Reply> {
 		let bootstrap = token()?;
 		let nonce = token()?;
 		{
@@ -290,7 +309,12 @@ impl Server {
 			if registry.pending.len() >= usize::from(self.limits.max_pending_bootstraps) {
 				return Ok(retry());
 			}
-			registry.pending.insert(bootstrap.clone(), Instant::now());
+			if !registry.keys[index].enabled() {
+				return Ok(missing());
+			}
+			registry
+				.pending
+				.insert(bootstrap.clone(), (Instant::now(), index));
 		}
 		let html = include_str!("bridge.html")
 			.replace("__BOOTSTRAP__", &bootstrap)
@@ -310,17 +334,23 @@ impl Server {
 			.body(Body::from(html))?)
 	}
 
-	fn create(&self, bearer: &str, net: Arc<Network>, version: Version) -> Result<Reply> {
+	fn create(
+		&self,
+		bearer: &str,
+		net: Arc<Network>,
+		version: Version,
+		peer: IpAddr,
+	) -> Result<Reply> {
 		let mut state = self.state.lock().unwrap();
 		state.expire();
 		let limit = usize::from(self.limits.max_sessions);
 		let (id, mode) = if let Some((_, id)) = state.exchanged.get(bearer) {
-			let Some((_, session)) = state.sessions.get(id) else {
+			let Some(ActiveSession { session, .. }) = state.sessions.get(id) else {
 				return Ok(missing());
 			};
 			(id.clone(), session.mode)
 		} else {
-			let Some(&issued) = state.pending.get(bearer) else {
+			let Some(&(issued, index)) = state.pending.get(bearer) else {
 				return Ok(missing());
 			};
 			if state.sessions.len() >= limit {
@@ -341,8 +371,27 @@ impl Server {
 				Carrier::Https
 			};
 			let id = token()?;
-			let session = Arc::new(Session::new(net, self.secret, mode, self.limits));
-			state.sessions.insert(id.clone(), (Instant::now(), session));
+			let key = &state.keys[index];
+			if !key.enabled() {
+				return Ok(missing());
+			}
+			key.traffic().touch();
+			let session = Arc::new(Session::new(
+				net,
+				*key.secret,
+				mode,
+				self.limits,
+				key.traffic().clone(),
+			));
+			state.sessions.insert(
+				id.clone(),
+				ActiveSession {
+					last: Instant::now(),
+					index,
+					peer,
+					session,
+				},
+			);
 			state.pending.remove(bearer);
 			state
 				.exchanged
@@ -361,6 +410,7 @@ impl Server {
 		&self,
 		req: Request<hyper::body::Incoming>,
 		net: Arc<Network>,
+		peer: IpAddr,
 	) -> Result<Reply> {
 		let (parts, body) = req.into_parts();
 		let headers = &parts.headers;
@@ -383,16 +433,25 @@ impl Server {
 			return Ok(missing());
 		}
 		let path = parts.uri.path();
-		if let Some(query) = parts.uri.query()
-			&& query.split('&').any(|entry| {
-				entry
-					.strip_prefix("bridge=")
-					.is_some_and(|key| matches_secret(&self.bridge, key))
-			}) {
-			if parts.method != Method::GET || path != "/" || query.contains('&') {
-				return Ok(missing());
+		if let Some(query) = parts.uri.query() {
+			let index = {
+				let state = self.state.lock().unwrap();
+				query
+					.split('&')
+					.filter_map(|v| v.strip_prefix("bridge="))
+					.find_map(|value| {
+						state
+							.keys
+							.iter()
+							.position(|k| k.enabled() && matches_secret(&k.bridge, value))
+					})
+			};
+			if let Some(index) = index {
+				if parts.method != Method::GET || path != "/" || query.contains('&') {
+					return Ok(missing());
+				}
+				return self.page(index);
 			}
-			return self.page();
 		}
 		let bearer = one(headers, "authorization").and_then(|v| v.strip_prefix("Bearer "));
 		let Some(bearer) = bearer.filter(|id| {
@@ -415,11 +474,17 @@ impl Server {
 			if read(body, 64).await.as_deref() != Some(HELLO) {
 				return Ok(missing());
 			}
-			return self.create(bearer, net, parts.version);
+			return self.create(bearer, net, parts.version, peer);
 		}
 		let session = {
 			let mut registry = self.state.lock().unwrap();
-			let Some((last, session)) = registry.sessions.get_mut(bearer) else {
+			let Some(ActiveSession {
+				last,
+				session,
+				index,
+				..
+			}) = registry.sessions.get_mut(bearer)
+			else {
 				return Ok(missing());
 			};
 			if last.elapsed() >= IDLE {
@@ -427,7 +492,9 @@ impl Server {
 				return Ok(missing());
 			}
 			*last = Instant::now();
-			session.clone()
+			let (index, session) = (*index, session.clone());
+			registry.keys[index].traffic().touch();
+			session
 		};
 		let lane = match session.mode {
 			Carrier::Lanes if matches!(path, "/api/v1/up" | "/api/v1/down") => {
@@ -484,7 +551,7 @@ mod tests {
   type: telegramWeb
   listen: 127.0.0.1:443
   domain: Proxy.Example.com
-  secret: dd000102030405060708090a0b0c0d0e0f
+  keys: [{name: phone, secret: dd000102030405060708090a0b0c0d0e0f}]
   tls: {mode: auto}
   site: {theme: ceramics}
 upstreams: [{type: direct}]";
@@ -493,6 +560,20 @@ upstreams: [{type: direct}]";
 		assert!(
 			matches!(&cfg.certificates()[0].1,Tls::Auto{domain,..} if domain=="proxy.example.com")
 		);
+		let original = "keys: [{name: phone, secret: dd000102030405060708090a0b0c0d0e0f}]";
+		for bad in [
+			"secret: dd000102030405060708090a0b0c0d0e0f",
+			"keys: []",
+			"keys: [{name: phone}]",
+			"keys: [{name: ' ', secret: dd000102030405060708090a0b0c0d0e0f}]",
+			"keys: [{name: phone, secret: dd000102030405060708090a0b0c0d0e0f}, {name: phone, secret: dd11111111111111111111111111111111}]",
+			"keys: [{name: phone, secret: dd000102030405060708090a0b0c0d0e0f}, {name: laptop, secret: dd000102030405060708090A0B0C0D0E0F}]",
+		] {
+			let err = parse(&yaml.replace(original, bad))
+				.err()
+				.context("unexpectedly valid keys")?;
+			assert!(!format!("{err:#}").contains("dd00010203"));
+		}
 		let hash = cfg.listeners[0].route.hash;
 		assert_ne!(
 			hash,
@@ -532,10 +613,16 @@ upstreams: [{type: direct}]";
 
 	#[tokio::test(start_paused = true)]
 	async fn expiry_capacity_and_retry() -> Result<()> {
+		let web: Config = noyalib::from_str(
+			"listen: 127.0.0.1:443
+domain: proxy.example.com
+tls: {mode: auto}
+site: {theme: ceramics}
+keys: [{name: test, secret: dd000102030405060708090a0b0c0d0e0f}]",
+		)?;
 		let server = Server {
+			fingerprint: [0; 32],
 			domain: "proxy.example.com".into(),
-			secret: [1; 16],
-			bridge: String::new(),
 			site: noyalib::from_str("theme: ceramics")?,
 			carrier: Carrier::Lanes,
 			limits: Limits {
@@ -543,11 +630,11 @@ upstreams: [{type: direct}]";
 				max_pending_bootstraps: 1,
 				..Default::default()
 			},
-			state: Default::default(),
+			state: access::Memory::default().open(&web.access("tg"))?,
 		};
 		let net = Network::new(vec![], false, false, false, &Default::default())?;
 		let get = || -> Result<String> {
-			assert_eq!(server.page()?.status(), 200);
+			assert_eq!(server.page(0)?.status(), 200);
 			Ok(server
 				.state
 				.lock()
@@ -558,15 +645,16 @@ upstreams: [{type: direct}]";
 				.unwrap()
 				.clone())
 		};
-		let start = |key: &str| server.create(key, net.clone(), Version::HTTP_2);
+		let peer = "127.0.0.1".parse()?;
+		let start = |key: &str| server.create(key, net.clone(), Version::HTTP_2, peer);
 		let first = get()?;
-		assert_eq!(server.page()?.status(), 503);
+		assert_eq!(server.page(0)?.status(), 503);
 		let created = start(&first)?;
 		assert_eq!(created.headers()["x-carrier-mode"], "https-lanes");
 		let id = created.headers()["x-session-token"].to_str()?;
 		let pending = get()?;
 		assert_eq!(start(&pending)?.status(), 503);
-		let replay = server.create(&first, net.clone(), Version::HTTP_11)?;
+		let replay = server.create(&first, net.clone(), Version::HTTP_11, peer)?;
 		assert_eq!(replay.headers()["x-session-token"], id);
 		assert_eq!(replay.headers()["x-carrier-mode"], "https-lanes");
 		server.state.lock().unwrap().remove(id);

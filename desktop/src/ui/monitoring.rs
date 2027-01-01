@@ -5,7 +5,7 @@ use retriever_core::engine::{Sample, SshView};
 
 const BLUE: u32 = 0x4888da;
 
-fn bytes(count: u64) -> String {
+pub(super) fn bytes(count: u64) -> String {
 	let mut n = count as f64;
 	for unit in ["B", "KiB", "MiB", "GiB", "TiB"] {
 		if n < 1024.0 || unit == "TiB" {

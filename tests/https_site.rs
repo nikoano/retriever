@@ -452,7 +452,7 @@ listeners:
     type: telegramWeb
     listen: {addr}
     domain: proxy.example.com
-    secret: dd000102030405060708090a0b0c0d0e0f
+    keys: [{{name: phone, secret: dd000102030405060708090a0b0c0d0e0f}}, {{name: laptop, secret: dd11111111111111111111111111111111}}]
     via: [chosen]
     site: {{theme: ceramics}}
     {TLS}
@@ -574,12 +574,79 @@ upstreams:
 		assert_eq!(reply.headers["x-down-cursor"], "1");
 		assert_eq!(&frames[..8], &[4, 0, 0, 1, 0, 0, 0, 4]);
 		assert_eq!(down().await?.1, frames);
-		assert_eq!(send("DELETE", SESSION, id, &[], &[]).await?.0.status, 204);
-		assert_eq!(remote.read(&mut [0; 1]).await?, 0);
-		assert_eq!(
-			send("POST", SESSION, bootstrap, &[], HELLO).await?.0.status,
-			404
-		);
+		#[cfg(target_os = "linux")]
+		{
+			use retriever_core::engine;
+			let yaml = fs::read_to_string(path.join("web.yaml"))?;
+			let web = engine::telegram_web_access(&engine::document(&yaml)?)?
+				.remove(0)
+				.local();
+			assert!(web.online());
+			let get_token = async |url: &str| {
+				let (_, html) = send("GET", url, "", &[], &[]).await?;
+				let token = regex::Regex::new(r"'([A-Za-z0-9_-]{43})'")?
+					.captures(std::str::from_utf8(&html)?)
+					.unwrap();
+				Ok::<_, anyhow::Error>(token[1].to_owned())
+			};
+			let second = "/?bridge=NO4gF4n_ArIO4N3QNoY_wxYkTIqSkevwd3g-A_DHV58";
+			let other = get_token(second).await?;
+			let other_session = send("POST", SESSION, &other, &[], HELLO).await?.0;
+			let other_id = other_session.headers["x-session-token"].to_str()?;
+			let pending = get_token(BRIDGE).await?;
+			let rows = web.list()?;
+			assert_eq!(rows.len(), 2);
+			assert_eq!((rows[0].sessions, rows[0].ips, rows[0].upload), (1, 1, 72));
+			assert_eq!((rows[1].sessions, rows[1].upload), (1, 0));
+			assert!(rows[0].last_used.is_some());
+			assert!(!format!("{rows:?}").contains("dd000102"));
+			assert!(
+				web.link(&rows[1].id)?
+					.ends_with("dd11111111111111111111111111111111")
+			);
+			// Утечка ключа phone. Логические сеансы, повторы HELLO, ожидающий токен
+			// и уже открытое TCP-соединение закрываются до ответа управляющему процессу.
+			let blocked = web.set_enabled(&rows[0].id, false)?;
+			assert!(!blocked.enabled);
+			assert_eq!((blocked.sessions, blocked.ips), (0, 0));
+			assert!(web.link(&blocked.id).is_err());
+			assert!(web.set_enabled(&rows[0].id, true).is_err());
+			assert_eq!(send("GET", BRIDGE, "", &[], &[]).await?.1, public);
+			assert_ne!(up("1").await?.0.status, 204);
+			assert_eq!(remote.read(&mut [0; 1]).await?, 0);
+			let restored = web.set_enabled(&blocked.id, true)?;
+			assert!(restored.enabled);
+			for old in [bootstrap, pending.as_str()] {
+				assert_ne!(send("POST", SESSION, old, &[], HELLO).await?.0.status, 200);
+			}
+			assert_eq!(
+				send("POST", SESSION, &other, &[], HELLO).await?.0.headers["x-session-token"],
+				other_id
+			);
+			assert_eq!(
+				send("DELETE", SESSION, other_id, &[], &[]).await?.0.status,
+				204
+			);
+			assert_eq!(
+				send("POST", SESSION, &other, &[], HELLO).await?.0.status,
+				404
+			);
+			assert!(get_token(BRIDGE).await.is_ok());
+			web.set_enabled(&restored.id, false)?;
+			assert_eq!(fs::read_to_string(path.join("web.yaml"))?, yaml);
+			process.kill().await?;
+			process = common::start(&mut cli(path, "run", "web.yaml"), &[addr]).await?;
+			let fresh = web.list()?;
+			assert!(fresh[0].enabled && fresh[0].last_used.is_none());
+			assert_eq!(fresh[0].upload, 0);
+			assert!(web.set_enabled(&restored.id, false).is_err());
+			assert!(get_token(BRIDGE).await.is_ok());
+		}
+		#[cfg(not(target_os = "linux"))]
+		{
+			assert_eq!(send("DELETE", SESSION, id, &[], &[]).await?.0.status, 204);
+			assert_eq!(remote.read(&mut [0; 1]).await?, 0);
+		}
 		assert!(
 			timeout(Duration::from_millis(30), unused.accept())
 				.await
@@ -614,7 +681,7 @@ listeners:
     type: telegramWeb
     listen: {addr}
     domain: proxy.example.com
-    secret: dd000102030405060708090a0b0c0d0e0f
+    keys: [{{name: phone, secret: dd000102030405060708090a0b0c0d0e0f}}, {{name: laptop, secret: dd11111111111111111111111111111111}}]
     limits: {{maxStreams: 1, maxPendingBootstraps: 1}}
     site: {{theme: ceramics}}
     {TLS}

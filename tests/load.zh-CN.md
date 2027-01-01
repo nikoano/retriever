@@ -102,4 +102,4 @@ node --test tests/telegram_web.cjs
 node tests/telegram_web_load.cjs target/release/retriever
 ```
 
-测试通过 HTTPS 加载桥接页面并模拟 WebView 接口。在 `https-lanes` 模式下，16 个会话各通过 SSH 同时打开 32 个流。接收端暂停读取 24 MiB 文件时，相邻流上的 1 KiB 消息应在 900 毫秒内收到回显。恢复后检查全部数据和通道关闭情况。`https` 模式下连续创建并删除 160 个会话。报告中的延迟仅适用于本地环境。
+测试通过 HTTPS 加载桥接页面并模拟 WebView 接口。会话轮流使用同一入口的十个不同密钥。在 `https-lanes` 模式下，16 个会话各通过 SSH 同时打开 32 个流。接收端暂停读取 24 MiB 文件时，相邻流上的 1 KiB 消息应在 900 毫秒内收到回显。恢复后检查全部数据和通道关闭情况。`https` 模式下连续创建并删除 160 个会话。报告中的延迟仅适用于本地环境。

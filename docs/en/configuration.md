@@ -171,23 +171,28 @@ Retriever retries on a new request. Repository responses such as 401 and 404 do 
 
 The `telegramWeb` listener accepts Telegram clients that support [WEB v1](https://github.com/telegramdesktop/tproxy-server/blob/master/PROTOCOL.md) over HTTPS with a WebView. For each stream Retriever reads the data center ID from the MTProxy header and connects to that DC through `via`. The [SSH example](../../examples/configs/telegram-web.yaml) requires only OpenSSH with TCP forwarding at the exit. It works independently of a separate MTProxy, the bot and SmartDNS.
 
-In Desktop and the `retriever setup` terminal wizard, **Telegram WEB** configures a public website, TLS, transport and limits. It supports a direct connection, a new SSH upstream or existing profile upstreams. The queue on a new SSH upstream allows 512 requests. Existing pool settings are preserved. A blank secret generates a new `dd` secret when the wizard builds YAML. Reusing an old link requires the original secret.
+In Desktop and the `retriever setup` terminal wizard, **Telegram WEB** configures a public website, TLS, transport and limits. It supports a direct connection, a new SSH upstream or existing profile upstreams. The queue on a new SSH upstream allows 512 requests. Existing pool settings are preserved. The first key defaults to the name `main`. Leaving its secret blank generates a new value.
 
-In the terminal, **Telegram WEB · ссылка и QR-код** displays the selected listener’s credentials from the current draft after confirmation. The draft may not be running yet. Tab toggles full-screen QR, C requests a clipboard copy via OSC 52 if supported by the terminal, and Enter or Esc hides the credentials. The [bot](telegram.md#telegram-web) also provides a template and links.
+In the terminal, **Telegram WEB · доступы и QR-коды** lists keys from the draft. A running local listener matching its name, domain, address and keys also supports statistics and temporary access changes. On Linux this uses an abstract Unix socket in the same network namespace, restricted to the process owner and root. Offline drafts still provide links and QR codes. Tab toggles full-screen QR, C requests a clipboard copy via OSC 52, and Enter or Esc hides the credentials. The [bot](telegram.md#telegram-web) also provides a template and links.
 
 `TG_WEB_DOMAIN` is a dedicated hostname without a scheme or port. Public TCP port 443 must reach a dedicated TLS listener. SmartDNS and other listeners cannot share its address and port. With `tls.mode: auto` the certificate uses `domain`. Manual TLS requires `cert` and `key`. The `site` handler serves regular visitors. The website shares the WEB origin, so `site.directory` must contain only trusted files.
 
-`TG_WEB_SECRET` consists of `dd` and 32 hexadecimal digits. A WEB-capable client accepts `tg://webproxy?server=<domain>&secret=<full secret including dd>`. The link, secret and page URL containing the `bridge` parameter grant access and must stay out of logs. With the [ENV example](../../examples/configs/telegram-web.env), the process receives `TG_WEB_SECRET` separately from `RETR_LISTENERS`.
+Each listener requires a nonempty `keys` list. Every key has a unique `name` of 1–48 characters and a unique `secret` consisting of `dd` and 32 hexadecimal digits. A listener-level `secret` is rejected. Moving the old value into a key entry preserves its link. Names are administrator labels. Anyone with the link `tg://webproxy?server=<domain>&secret=<full secret including dd>` can use the proxy. The link, secret and page URL containing the `bridge` parameter must stay out of logs.
 
-The example assumes `TG_WEB_DOMAIN`, `SSH_HOST`, `SSH_USER`, `SSH_KEY` and `SSH_KNOWN_HOSTS` are set. Generate the secret once and keep it for subsequent starts. Changing it requires a new client link.
+With the [ENV example](../../examples/configs/telegram-web.env), the process receives the secret variables separately from `RETR_LISTENERS`. The example assumes `TG_WEB_DOMAIN`, `SSH_HOST`, `SSH_USER`, `SSH_KEY` and `SSH_KNOWN_HOSTS` are set. Secrets are generated once and stored securely. Ten links require ten entries with distinct names and secrets. Keeping the domain and secret values preserves the links when recreating the server.
 
 ```sh
-export TG_WEB_SECRET="dd$(openssl rand -hex 16)"
+export TG_WEB_SECRET_1="dd$(openssl rand -hex 16)"
+export TG_WEB_SECRET_2="dd$(openssl rand -hex 16)"
 retriever check -c examples/configs/telegram-web.yaml
 retriever run -c examples/configs/telegram-web.yaml
 ```
 
-The experimental listener uses one secret. The default `carrier: https-lanes` gives each stream a separate queue, sequence and acknowledgements. A file transfer can retry while a message passes through a different stream. Session creation requires HTTP/2 for this mode. With HTTP/1.1 or an explicit `carrier: https`, the streams share one request sequence. The mode stays fixed for the session.
+Adding, renaming or rotating keys requires a YAML change and restart. Desktop, the terminal and the bot can disable and re-enable a running key. Disabling a key immediately closes its sessions and streams and invalidates its tokens. Other keys stay connected. **Blocks exist only in memory.** For permanent revocation the administrator removes the entry from the configuration and restarts Retriever. When removing the last key, remove the listener or supply a replacement key.
+
+Per-key statistics include WEB sessions, unique IPs at the start of active sessions, stream bytes in both directions and last use. Retransmissions do not double count traffic. Statistics reset when the process restarts.
+
+The default `carrier: https-lanes` gives each stream a separate queue, sequence and acknowledgements. A file transfer can retry while a message passes through a different stream. Session creation requires HTTP/2 for this mode. With HTTP/1.1 or an explicit `carrier: https`, the streams share one request sequence. The mode stays fixed for the session.
 
 The `limits` fields accept positive integers. Defaults appear in parentheses.
 

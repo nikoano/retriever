@@ -9,21 +9,13 @@ struct Choice {
 }
 
 fn share_choices(yaml: &str) -> anyhow::Result<Vec<Choice>> {
-	let mut choices = Vec::new();
-	// Отдаём только входы из сохранённой конфигурации. Не подставляем окружение в экспорт.
-	if let Ok(doc) = noyalib::from_str(yaml)
-		&& let Ok(web) = retriever_core::engine::telegram_web_links(&doc)
-	{
-		choices.extend(web.into_iter().map(|(name, link)| Choice {
-			label: format!("Telegram WEB · {name}"),
-			link,
-		}));
-	}
-	choices.extend(profile::exports(yaml)?.into_iter().map(|c| Choice {
-		label: c.label,
-		link: Zeroizing::new(c.link),
-	}));
-	Ok(choices)
+	Ok(profile::exports(yaml)?
+		.into_iter()
+		.map(|c| Choice {
+			label: c.label,
+			link: Zeroizing::new(c.link),
+		})
+		.collect())
 }
 
 enum Loaded {
@@ -173,29 +165,32 @@ impl Desktop {
 
 	fn choose_connection(&self, cx: &Context<Self>) -> Div {
 		let p = self.colors;
-		let mut panel = p.panel().child(row()
-			.child(title(self.t("Подключения профиля", "Profile connections", "配置中的连接")))
-			.child(space())
-			.child(button(cx, "cancel-share", self.t("Отмена", "Cancel", "取消"), "", |this, _, cx| this.transfer.hide(cx))))
-			.child(p.note(self.t(
-				"Ссылки Telegram WEB открываются в Telegram. Ссылки выходов предназначены для импорта в Retriever.",
-				"Open Telegram WEB links in Telegram. Import upstream links in Retriever.",
-				"Telegram WEB 链接在 Telegram 中打开。出口链接可导入 Retriever。",
-			)));
+		let mut panel = p.panel().child(
+			row()
+				.child(title(self.t(
+					"Подключения профиля",
+					"Profile connections",
+					"配置中的连接",
+				)))
+				.child(space())
+				.child(button(
+					cx,
+					"cancel-share",
+					self.t("Отмена", "Cancel", "取消"),
+					"",
+					|this, _, cx| this.transfer.hide(cx),
+				)),
+		);
 		for (index, item) in self.transfer.choices.iter().enumerate() {
 			panel = panel.child(p.line()
 				.child(div().flex_1().child(item.label.clone()))
 				.child(button(cx, ("share", index), self.t("Ссылка и QR", "Link and QR", "链接和二维码"), "arrow-up", move |this, _, _| {
 					let Some(item) = this.transfer.choices.get(index) else { return };
-					let warning = if item.link.starts_with("tg://webproxy?") {
-                        this.t("Ссылка и QR-код содержат секрет прокси Telegram WEB. Любой, кто их получит, сможет подключиться.",
-                        "The link and QR code contain the Telegram WEB proxy secret. Anyone who receives them can connect.",
-                        "链接和二维码包含 Telegram WEB 代理密钥，任何获得密钥的人都可以连接。")
-                    } else {this.t(
+					let warning = this.t(
 						"Ссылка и QR-код могут содержать пароль, UUID, закрытый ключ SSH или TURN и ссылку на встречу в открытом виде. Любой, кто их получит, сможет использовать подключение.",
 						"The link and QR code may contain a plaintext password, UUID, SSH or TURN private key and meeting link. Anyone who obtains them can use the connection.",
 						"链接和二维码可能包含明文密码、UUID、SSH 或 TURN 私钥和会议链接。任何获取这些信息的人都可以使用此连接。",
-					)};
+					);
 					this.ask(this.t("Показать данные доступа?", "Show credentials?", "显示访问凭据？"),
 						format!("{}\n\n{warning}", item.label), Pending::Share(index));
 				}).small().disabled(self.state.busy)));
@@ -208,12 +203,22 @@ impl Desktop {
 			.into_iter()
 			.nth(index)
 		{
-			let image = qr::png(&item.link)
-				.ok()
-				.map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
-			self.transfer.shown = Some((item, image));
-			w.focus(&self.focus, cx);
+			self.show_link(item.label, item.link, w, cx);
 		}
+	}
+
+	pub(super) fn show_link(
+		&mut self,
+		label: String,
+		link: Zeroizing<String>,
+		w: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		let image = qr::png(&link)
+			.ok()
+			.map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
+		self.transfer.shown = Some((Choice { label, link }, image));
+		w.focus(&self.focus, cx);
 	}
 
 	pub(super) fn shared_connection(&self, cx: &Context<Self>) -> Option<Div> {
@@ -502,32 +507,25 @@ mod tests {
 	use super::subscription_origin;
 
 	#[test]
-	fn telegram_web_share_only_exposes_the_selected_inbound() -> anyhow::Result<()> {
-		let secret = "dd000102030405060708090a0b0c0d0e0f";
-		let yaml=format!("listeners:
+	fn ordinary_share_only_shows_upstreams() -> anyhow::Result<()> {
+		let yaml = "listeners:
 - name: web
   type: telegramWeb
   listen: 127.0.0.1:8443
-  domain: PROXY.example.org
-  secret: {secret}
-  site: {{theme: ceramics}}
-  tls: {{mode: auto}}
-upstreams: [{{type: socks5, address: 'service.example.org:1080', auth: {{username: sample, password: upstream-password}}}}]");
-		let choices = super::share_choices(&yaml)?;
-		assert_eq!(choices.len(), 2);
+  domain: proxy.example.org
+  keys: [{name: phone, secret: dd000102030405060708090a0b0c0d0e0f}]
+  site: {theme: ceramics}
+  tls: {mode: auto}
+upstreams: [{type: socks5, address: 'service.example.org:1080', auth: {username: sample, password: upstream-password}}]";
+		let choices = super::share_choices(yaml)?;
+		assert_eq!(choices.len(), 1);
 		let item = &choices[0];
-		assert_eq!(item.label, "Telegram WEB · web");
-		assert!(
-			item.link.as_str() == format!("tg://webproxy?server=proxy.example.org&secret={secret}")
-		);
-		assert!(!choices[1].link.contains(secret));
+		assert!(item.label.contains("service.example.org"));
+		assert!(!item.link.contains("dd000102030405060708090a0b0c0d0e0f"));
 		let dir = tempfile::tempdir()?;
 		let png = dir.path().join("link.png");
 		std::fs::write(&png, super::qr::png(&item.link)?)?;
 		assert!(crate::subscription::read_qr(&png)? == *item.link);
-		let unavailable = super::share_choices(&yaml.replace(secret, "${TG_WEB_SECRET}"))?;
-		assert_eq!(unavailable.len(), 1);
-		assert_eq!(unavailable[0].label, choices[1].label);
 		Ok(())
 	}
 

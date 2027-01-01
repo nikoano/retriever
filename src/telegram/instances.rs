@@ -41,7 +41,7 @@ impl Page {
 		start: usize,
 		n: usize,
 		step: usize,
-		key: impl Fn(usize) -> String,
+		mut key: impl FnMut(usize) -> String,
 	) -> Self {
 		let mut nav = Vec::new();
 		if start > 0 {

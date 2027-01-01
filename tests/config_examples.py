@@ -22,7 +22,7 @@ TURN_SERVER = ["TURN_SERVER_PRIVATE_KEY", "TURN_CLIENT_PUBLIC_KEY"]
 TURN_CLIENT = ["TURN_PEER", "TURN_CLIENT_PRIVATE_KEY", "TURN_SERVER_PUBLIC_KEY"]
 TURN_AUTH = [*TURN_CLIENT, "TURN_ADDRESS", "TURN_USERNAME", "TURN_PASSWORD"]
 PASSTHROUGH = {
-	"telegram-web": ["TG_WEB_SECRET"],
+	"telegram-web": ["TG_WEB_SECRET_1", "TG_WEB_SECRET_2"],
 	"multi-mixed": ["PROXY_PASSWORD"],
 	"ssh-https-relay": ["HTTPS_RELAY_PASSWORD"],
 	"ssh-server-host-key": ["SSH_CLIENT_KEY", "SSH_SERVER_HOST_KEY"],
@@ -73,7 +73,7 @@ def fixtures(root, binary):
 		"SMART_DNS_DOMAIN": "dns.example.org", "SMART_DNS_IP": "192.0.2.123",
 		"SMART_DNS_CERT": str(root / "tls.crt"), "SMART_DNS_KEY": str(root / "tls.key"),
 		"MIRROR_URL": "https://mirror.example.org", "MIRROR_DOMAIN": "mirror.example.org",
-		"TG_WEB_DOMAIN": "tg.example.org", "TG_WEB_SECRET": "dd" + secrets.token_hex(16),
+		"TG_WEB_DOMAIN": "tg.example.org", "TG_WEB_SECRET_1": "dd" + secrets.token_hex(16), "TG_WEB_SECRET_2": "dd" + secrets.token_hex(16),
 		"PROXY_DOMAIN": "proxy.example.org", "UPSTREAM_ADDRESS": "upstream.example.org:443",
 		"SITE_DIRECTORY": str(EXAMPLES.parent / "site"), "VLESS_DOMAIN": "vless.example.org",
 		"REALITY_SERVER_NAME": "site.example.org", "REALITY_TARGET": "127.0.0.1:9443",
@@ -132,7 +132,7 @@ def decode(values):
 			upstream["turnRelay"] = expand(upstream["turnRelay"], values)
 	for listener in config.get("listeners", []):
 		if listener["type"] == "telegramWeb":
-			listener["secret"] = expand(listener["secret"], values)
+			listener["keys"] = expand(listener["keys"], values)
 		if listener["type"] == "turnServer":
 			for field in ("privateKeyContent", "publicKey"):
 				listener[field] = expand(listener[field], values)
@@ -178,7 +178,7 @@ def schema_for(binary, root):
 	Draft202012Validator.check_schema(schema)
 	validator = Draft202012Validator(schema)
 	web = yaml.safe_load((EXAMPLES / "telegram-web.yaml").read_text())["listeners"][0]
-	for invalid in ({"carrier": "http"}, {"limits": {"maxStreams": 129}}, {"limits": {"maxSessions": 0}},
+	for invalid in ({"keys": []}, {"secret": "dd" + "0" * 32}, {"keys": [{"name": "a", "secret": "invalid"}]}, {"carrier": "http"}, {"limits": {"maxStreams": 129}}, {"limits": {"maxSessions": 0}},
 			{"limits": {"maxOpensPerSecond": -1}}, {"limits": {"maxPendingBootstraps": 65536}}):
 		if validator.is_valid({"listeners": [{**web, **invalid}]}):
 			raise RuntimeError(f"Схема приняла неверные настройки Telegram WEB {invalid}")
@@ -231,7 +231,7 @@ def accepts(binary, root, env, *args):
 	result = subprocess.run([binary, "check", *args], cwd=root, env=env, capture_output=True,
 		text=True, timeout=20)
 	output = result.stdout + result.stderr
-	for name in ("TG_WEB_SECRET", "TURN_CLIENT_PRIVATE_KEY", "TURN_SERVER_PRIVATE_KEY", "TURN_PASSWORD", "TURN_MEETING_LINK"):
+	for name in ("TG_WEB_SECRET_1", "TG_WEB_SECRET_2", "TURN_CLIENT_PRIVATE_KEY", "TURN_SERVER_PRIVATE_KEY", "TURN_PASSWORD", "TURN_MEETING_LINK"):
 		if env.get(name) and env[name] in output:
 			raise ValueError(f"В вывод check попало значение {name}")
 	if any(marker in output for marker in ("fixture-meeting", "12345678901234", "mock-turn")):

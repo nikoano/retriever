@@ -426,6 +426,19 @@ pub fn fields(id: &str, lang: &str) -> Vec<Field> {
 					"0.0.0.0:443",
 				),
 				f(
+					"keyName",
+					["Имя ключа", "Key name", "密钥名称"],
+					"main",
+					text(
+						lang,
+						[
+							"Дополнительные ключи задаются в YAML",
+							"Add other keys in YAML",
+							"在 YAML 中添加其他密钥",
+						],
+					),
+				),
+				f(
 					"secret",
 					["Секрет", "Secret", "密钥"],
 					"",
@@ -809,6 +822,7 @@ fn telegram_web(root: &mut Value, names: &[String], v: &Values, name: &str) -> R
 	let req = |key| required(v, key);
 	let domain = spec::normalize_domain(get("domain"))
 		.context("Укажите домен Telegram WEB без схемы, пути и порта")?;
+	let key_name = req("keyName")?;
 	ensure!(
 		get("secret").is_empty() || spec::valid_telegram_web_secret(get("secret")),
 		"Секрет должен начинаться с dd, за которым следуют 32 шестнадцатеричные цифры"
@@ -877,7 +891,8 @@ fn telegram_web(root: &mut Value, names: &[String], v: &Values, name: &str) -> R
 			item["limits"][key] = json!(n);
 		}
 	}
-	item["secret"] = if get("secret").is_empty() {
+	item["keys"] = json!([{"name":key_name}]);
+	item["keys"][0]["secret"] = if get("secret").is_empty() {
 		json!(retriever_core::credentials::telegram_web_secret()?.as_str())
 	} else {
 		json!(get("secret"))
@@ -1175,7 +1190,7 @@ mod tests {
 	}
 
 	#[test]
-	fn web_defaults_generate_private_links_for_independent_listeners() -> Result<()> {
+	fn web_defaults_generate_one_named_key_per_listener() -> Result<()> {
 		for lang in ["ru", "en", "zh-CN"] {
 			assert_eq!(
 				presets(lang)
@@ -1190,6 +1205,11 @@ mod tests {
 					.iter()
 					.any(|f| f.id == "secret" && f.secret && f.default.is_empty())
 			);
+			assert!(
+				fields
+					.iter()
+					.any(|f| f.id == "keyName" && !f.secret && f.default == "main")
+			);
 			let names = fields
 				.iter()
 				.map(|f| f.id)
@@ -1201,7 +1221,10 @@ mod tests {
 		let first = draft("telegramWeb", &[("domain", "Proxy.Example.com.")], "")?;
 		let root: Value = noyalib::from_str(&first)?;
 		let web = &root["listeners"][0];
-		let secret = web["secret"].as_str().unwrap();
+		assert!(web.get("secret").is_none());
+		assert_eq!(web["keys"].as_array().unwrap().len(), 1);
+		assert_eq!(web["keys"][0]["name"], "main");
+		let secret = web["keys"][0]["secret"].as_str().unwrap();
 		assert_eq!(secret.len(), 34);
 		assert!(secret.starts_with("dd") && secret.bytes().all(|b| b.is_ascii_hexdigit()));
 		assert_eq!(web["tls"], json!({"mode":"auto"}));
@@ -1219,19 +1242,17 @@ mod tests {
 			],
 			&first,
 		)?;
-		let links = engine::telegram_web_links(&engine::document(&next)?)?;
-		assert_eq!(links.len(), 2);
-		assert_eq!(links[0].0, "tg");
+		let access = engine::telegram_web_access(&engine::document(&next)?)?;
+		assert_eq!(access.len(), 2);
+		assert_eq!(access[0].name, "tg");
+		let key = access[0].list()?.remove(0);
+		assert_eq!(key.name, "main");
 		assert!(
-			links[0].1.as_str()
+			access[0].link(&key.id)?.as_str()
 				== format!("tg://webproxy?server=proxy.example.com&secret={secret}")
 		);
-		assert!(
-			links[1]
-				.1
-				.starts_with("tg://webproxy?server=other.example.org&secret=dd")
-		);
-		assert!(!links[1].1.ends_with(secret));
+		let other = access[1].list()?.remove(0);
+		assert!(!access[1].link(&other.id)?.ends_with(secret));
 		Ok(())
 	}
 
@@ -1243,6 +1264,7 @@ mod tests {
 			"telegramWeb",
 			&[
 				("domain", "proxy.example.org"),
+				("keyName", "phone"),
 				("secret", secret),
 				("route", "existing"),
 				("via", "outside"),
@@ -1272,7 +1294,8 @@ mod tests {
 			json!({"maxStreams":51,"maxSessions":99,"maxPendingBootstraps":300,"maxOpensPerSecond":47})
 		);
 		assert_eq!(root["upstreams"].as_array().unwrap().len(), 1);
-		assert!(web["secret"] == secret);
+		assert_eq!(web["keys"][0]["name"], "phone");
+		assert!(web["keys"][0]["secret"] == secret);
 		let ssh = draft(
 			"telegramWeb",
 			&[
@@ -1308,6 +1331,7 @@ mod tests {
 			("maxOpensPerSecond", "0"),
 			("maxSessions", "-1"),
 			("secret", "user-secret"),
+			("keyName", ""),
 		] {
 			let mut input = base.to_vec();
 			input.push(pair);
@@ -1335,6 +1359,7 @@ mod tests {
 			"domain",
 			"theme",
 			"route",
+			"keyName",
 			"secret",
 			"carrier",
 			"limitsMode",

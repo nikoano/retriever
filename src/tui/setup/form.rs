@@ -245,24 +245,23 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn web_secret_is_generated_once_and_hidden_in_preview() -> Result<()> {
+	fn web_draft_hides_the_generated_key_in_preview() -> Result<()> {
 		let mut values: Values = fields("telegramWeb")
 			.into_iter()
 			.map(|f| (f.id.into(), f.default))
 			.collect();
 		values.insert("domain".into(), "proxy.example.com".into());
+		values.insert("keyName".into(), "phone".into());
 		let yaml = build("telegramWeb", &values, "")?;
-		let doc = engine::document(&yaml)?;
-		let links = engine::telegram_web_links(&doc)?;
-		assert_eq!(links.len(), 1);
-		let secret = links[0]
-			.1
-			.strip_prefix("tg://webproxy?server=proxy.example.com&secret=")
-			.unwrap();
-		assert_eq!(secret.len(), 34);
+		let doc = document(&yaml)?;
+		let key = &doc["listeners"][0]["keys"][0];
+		let secret = key["secret"].as_str().unwrap();
+		assert_eq!(key["name"], "phone");
 		assert!(secret.starts_with("dd"));
-		assert!(yaml.contains(secret));
-		assert!(!super::super::preview(&yaml)?.contains(secret));
+		assert_eq!(secret.len(), 34);
+		let preview = super::super::preview(&yaml)?;
+		assert!(preview.contains("phone"));
+		assert!(!preview.contains(secret));
 		Ok(())
 	}
 

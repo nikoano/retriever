@@ -55,13 +55,6 @@ fn stale_qr() -> Page {
 		.back("draft-open")
 }
 
-fn web_unavailable() -> Page {
-	Page::new(
-		"Вход Telegram WEB недоступен или конфигурация изменилась. Откройте настройки заново.",
-	)
-	.back("config")
-}
-
 fn choose_exit(dialog: &mut Dialog, cmd: &str) -> Result<Page> {
 	const STEP: usize = 4;
 	let Some((revision, items)) = exits(dialog) else {
@@ -166,7 +159,7 @@ impl Bot {
 			.and_then(|v| v.info.as_ref())
 			.is_some_and(|info| !info.web_inputs.is_empty())
 		{
-			page = page.row([("Telegram WEB · ссылка и QR", "config-web")]);
+			page = page.row([("Telegram WEB · доступы", "config-web")]);
 		}
 		if dialog.wizard.is_some() {
 			page = page.row([
@@ -215,7 +208,6 @@ impl Bot {
 				)
 			}
 			"config-keys" => dialog.confirm(Action::Generate)?,
-			_ if cmd.starts_with("config-web") => self.choose_web(dialog, cmd)?,
 			_ if cmd.starts_with("config-undo-") => {
 				let id = cmd["config-undo-".len()..].parse()?;
 				if control.trial().is_some_and(|t| t.id == id) {
@@ -338,88 +330,6 @@ impl Bot {
 			.await
 	}
 
-	fn choose_web(&self, dialog: &mut Dialog, cmd: &str) -> Result<Page> {
-		let Some(view) = self.control.as_ref().and_then(|control| control.current()) else {
-			return Ok(web_unavailable());
-		};
-		let Some(info) = view
-			.info
-			.as_ref()
-			.filter(|info| !info.web_inputs.is_empty())
-		else {
-			return Ok(web_unavailable());
-		};
-		let prefix = format!("config-web-{:x}-", view.generation);
-		let names = &info.web_inputs;
-		let start = if cmd == "config-web" {
-			0
-		} else if let Some(key) = cmd.strip_prefix(&prefix) {
-			if let Ok(index) = key.parse::<usize>()
-				&& let Some(name) = names.get(index)
-			{
-				return dialog.confirm(Action::WebLink {
-					generation: view.generation,
-					name: name.clone(),
-				});
-			}
-			let Some(start) = key
-				.strip_prefix('p')
-				.and_then(|k| k.parse().ok())
-				.filter(|&i| i < names.len())
-			else {
-				return Ok(web_unavailable());
-			};
-			start
-		} else {
-			return Ok(web_unavailable());
-		};
-		const STEP: usize = 8;
-		let mut page = Page::new(
-			"Выберите действующий вход Telegram WEB. Ссылка и QR-код содержат секрет прокси.",
-		);
-		for (i, name) in names.iter().enumerate().skip(start).take(STEP) {
-			page.rows.push(vec![(name.clone(), format!("{prefix}{i}"))]);
-		}
-		if names.len() > STEP {
-			page = page.paged(start, names.len(), STEP, |i| format!("{prefix}p{i}"));
-		}
-		Ok(page.back("config"))
-	}
-
-	pub(super) async fn send_web_link(&self, chat: i64, generation: u64, name: &str) -> Page {
-		let Some(view) = self
-			.control
-			.as_ref()
-			.and_then(|control| control.current())
-			.filter(|v| v.generation == generation)
-		else {
-			return web_unavailable();
-		};
-		let Some((_, link)) = crate::engine::telegram_web_links(&view.document)
-			.ok()
-			.and_then(|links| links.into_iter().find(|(id, _)| id == name))
-		else {
-			return web_unavailable();
-		};
-		let Ok(png) = crate::qr::png(&link).map(Zeroizing::new) else {
-			return Page::new("Не удалось создать QR-код Telegram WEB.").back("config-web");
-		};
-		let caption = format!(
-			"{}\nTelegram WEB · {name}\nСсылка и QR-код дают доступ к прокси. Не передавайте их посторонним.",
-			self.header()
-		);
-		if self
-			.api
-			.upload(chat, "telegram-web.png", &caption, &png, Some(&link))
-			.await
-			.is_ok()
-		{
-			Page::new("QR-код отправлен. Ссылка для копирования находится в подписи к файлу.")
-		} else {
-			Page::new("Не удалось отправить ссылку и QR-код Telegram WEB.")
-		}
-		.back("config-web")
-	}
 	pub(super) async fn send_qr(
 		&self,
 		dialog: &Dialog,

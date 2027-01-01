@@ -242,6 +242,9 @@ impl Desktop {
 	}
 
 	pub(super) fn profiles(&self, cx: &Context<Self>) -> Div {
+		if let Some(index) = self.web {
+			return self.web_access(index, cx);
+		}
 		let p = self.colors;
 		let mut list = p.panel().child(title(self.t(
 			"Сохранённые профили",
@@ -322,6 +325,9 @@ impl Desktop {
 				);
 			}
 			list = list.child(line);
+			if current && !self.state.web_inputs.is_empty() {
+				list = list.child(self.access_buttons(cx));
+			}
 		}
 		if let Some(host) = &self.state.subscription {
 			list = list.child(self.subscription(host, cx));
@@ -617,10 +623,10 @@ impl Desktop {
 		};
 		if form.id == "telegramWeb" {
 			card=card.gap(px(10.)).child(p.note(self.t(
-                "Публичный домен и порт 443. Оставьте секрет пустым для генерации. После сохранения ссылка и QR будут в «Профили → Поделиться».",
-                "Use a public domain on port 443. Leave the secret blank to generate one. After saving, open Profiles → Share for the link and QR code.",
-                "使用公网域名和 443 端口。密钥留空即可自动生成。保存后在「配置文件 → 分享」获取链接和二维码。",
-            )));
+				"Для генерации ключа оставьте секрет пустым. Дополнительные ключи задаются в YAML. После сохранения ссылки и QR доступны в «Профили → Доступы Telegram WEB».",
+				"Leave the secret blank to generate a key. Add more keys in YAML. After saving, open Profiles → Telegram WEB access for links and QR codes.",
+				"密钥留空即可自动生成。在 YAML 中添加更多密钥。保存后在「配置文件 → Telegram WEB 访问管理」查看链接和二维码。",
+			)));
 		}
 		if form.id == "telegram" {
 			card = card.child(p.note(self.t(

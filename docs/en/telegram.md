@@ -128,9 +128,11 @@ Every listener that needs an upstream must have at least one working option in i
 
 ### Telegram WEB
 
-Under **Настройки → Создать → Шаблоны → Telegram WEB**, the wizard asks for the domain, TLS, site, transport, upstream and limits. The [template](configuration.md#telegram-web) uses a dedicated TCP 443 listener and generates a new `dd` secret. SSH needs paths to the private key and `known_hosts` on the server. Other upstreams can be selected in the draft using `via`. When adding `secret` manually, **Сгенерировать dd** generates a secret.
+Under **Настройки → Создать → Шаблоны → Telegram WEB**, the wizard asks for the domain, TLS, site, transport, upstream and limits. The [template](configuration.md#telegram-web) uses a dedicated listener on TCP 443 with a key named `main` and an automatically generated `dd` secret. SSH requires server paths to the private key and `known_hosts`. Other upstreams can be selected in the draft using `via`. Additional keys belong in the server configuration under `keys`. Secrets entered manually remain in chat history.
 
-**Настройки → Telegram WEB · ссылка и QR** lists active listeners. Selecting one and confirming within 90 seconds sends the administrator a PNG in the private chat. The `tg://webproxy` link and secret remain in its caption. Links of up to 256 characters also have a [copy button](https://core.telegram.org/bots/api#copytextbutton). The running configuration supplies the credentials until the draft is applied.
+Under **Настройки → Telegram WEB · доступы**, administrators select a running listener and a named key. The details show sessions, unique IP count, traffic in both directions and last use. Disabling a key after confirmation closes its sessions until it is re-enabled or Retriever restarts. YAML remains unchanged. Permanent revocation requires removing the key from the server configuration.
+
+For enabled keys, **Ссылка и QR-код** requests confirmation within 90 seconds and sends a PNG in the administrator’s private chat. The `tg://webproxy` link with its secret remains in the caption. Links up to 256 characters also have a [copy button](https://core.telegram.org/bots/api#copytextbutton). Until a draft is applied the bot uses the current configuration.
 
 ### Sharing a connection by QR code
 

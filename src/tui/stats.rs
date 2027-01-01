@@ -153,7 +153,7 @@ async fn fetch(request: reqwest::RequestBuilder, agent: Option<String>) -> Resul
 	Report::decode(&data, agent.as_deref()).map(Some)
 }
 
-fn bytes(n: u64) -> String {
+pub(super) fn bytes(n: u64) -> String {
 	let mut value = n as f64;
 	for unit in ["Б", "КиБ", "МиБ", "ГиБ", "ТиБ", "ПиБ"] {
 		if value < 1024.0 {

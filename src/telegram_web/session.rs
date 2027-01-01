@@ -54,7 +54,13 @@ pub(super) struct Session {
 }
 
 impl Session {
-	pub(super) fn new(net: Arc<Network>, secret: [u8; 16], mode: Carrier, limits: Limits) -> Self {
+	pub(super) fn new(
+		net: Arc<Network>,
+		secret: [u8; 16],
+		mode: Carrier,
+		limits: Limits,
+		traffic: Arc<super::access::Traffic>,
+	) -> Self {
 		Self {
 			mode,
 			streams: Streams::new(
@@ -62,6 +68,7 @@ impl Session {
 				secret,
 				limits.max_streams.into(),
 				limits.max_opens_per_second.into(),
+				traffic,
 			),
 			control: Arc::default(),
 			lanes: Mutex::default(),
@@ -249,6 +256,7 @@ mod tests {
 			[1; 16],
 			Carrier::Https,
 			Limits::default(),
+			Default::default(),
 		))
 	}
 
@@ -308,6 +316,7 @@ mod tests {
 				max_streams: 1,
 				..Default::default()
 			},
+			Default::default(),
 		);
 		let open = |id| Body::from(vec![1, 0, 0, id, 0, 0, 0, 0]);
 		assert_eq!(s.down(Some(3), 0).await?.status(), 404);
@@ -360,6 +369,7 @@ mod tests {
 			[1; 16],
 			Carrier::Lanes,
 			Limits::default(),
+			Default::default(),
 		);
 		let packet = |kind: u8, id: u32| {
 			Body::from(

@@ -128,9 +128,11 @@ CLI 命令 `check` 只检查配置格式，不会连接 Telegram。执行 `run` 
 
 ### Telegram WEB
 
-在 **Настройки → Создать → Шаблоны → Telegram WEB** 中，向导依次询问域名、TLS、网站、传输方式、出口和限制。[模板](configuration.md#telegram-web)使用独立的 TCP 443 入口并自动生成 `dd` 密钥。SSH 需要服务器上的私钥和 `known_hosts` 路径。草稿中可通过 `via` 选择其他出口。手动添加 `secret` 时，**Сгенерировать dd** 可生成密钥。
+在 **Настройки → Создать → Шаблоны → Telegram WEB** 中，向导依次询问域名、TLS、网站、传输方式、出口和限制。[模板](configuration.md#telegram-web)使用独立的 TCP 443 入口并自动生成名为 `main` 的 `dd` 密钥。SSH 需要服务器上的私钥和 `known_hosts` 路径。草稿中可通过 `via` 选择其他出口。其他密钥在服务器配置的 `keys` 中添加。手动输入的密钥会留在聊天记录中。
 
-**Настройки → Telegram WEB · ссылка и QR** 列出正在运行的入口。选择入口并在 90 秒内确认后，管理员会在私聊中收到 PNG。含密钥的 `tg://webproxy` 链接保留在文件说明中。长度不超过 256 个字符的链接还有[复制按钮](https://core.telegram.org/bots/api#copytextbutton)。草稿生效前，机器人使用当前运行配置中的访问凭据。
+在 **Настройки → Telegram WEB · доступы** 中，管理员可以选择运行中的入口和命名密钥，查看会话、不同 IP 数量、双向流量和上次使用时间。确认禁用后，该密钥的会话立即关闭，直至重新启用或重启 Retriever。YAML 保持不变。永久撤销需要从服务器配置中移除该密钥。
+
+对于已启用的密钥，点击 **Ссылка и QR-код** 并在 90 秒内确认后，管理员会在私聊中收到 PNG。含密钥的 `tg://webproxy` 链接保留在文件说明中。长度不超过 256 个字符的链接还有[复制按钮](https://core.telegram.org/bots/api#copytextbutton)。草稿生效前，机器人使用当前运行配置中的访问凭据。
 
 ### 通过二维码分享连接
 

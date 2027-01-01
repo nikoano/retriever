@@ -81,7 +81,7 @@ pub fn fields(path: &[&str]) -> &'static str {
 			"socks5" | "mixed" => "name type listen via auth udp",
 			"http" | "https" => "name type listen via auth tls site",
 			"vless" => "name type listen via uuid tls flow reality",
-			"telegramWeb" => "name type listen via domain secret tls site carrier limits",
+			"telegramWeb" => "name type listen via domain keys tls site carrier limits",
 			"tunnel" => "name type listen via target",
 			"turnServer" => "name type listen target protocol privateKeyContent publicKey",
 			"turnUdp" => "name type listen turnRelay",
@@ -109,6 +109,7 @@ pub fn fields(path: &[&str]) -> &'static str {
 		["upstreams", _, "httpsRelay"] => "address ip auth caFile",
 		[.., "socks"] => "listen auth udp via name",
 		[.., "http"] => "listen auth tls site via name",
+		[.., "telegramWeb", "keys", "#"] => "name secret",
 		[.., "telegramWeb", "limits"] => {
 			"maxSessions maxPendingBootstraps maxStreams maxOpensPerSecond"
 		}
@@ -270,9 +271,9 @@ pub(crate) fn kind(path: &[&str]) -> Kind {
 	match path {
 		[
 			..,
-			"listeners" | "via" | "tunnels" | "upstreams" | "reverse" | "admins" | "servers"
-			| "additional" | "exclude" | "allow" | "deny" | "profiles" | "domains" | "files"
-			| "sources" | "cidrs" | "countries" | "allowedIps",
+			"listeners" | "keys" | "via" | "tunnels" | "upstreams" | "reverse" | "admins"
+			| "servers" | "additional" | "exclude" | "allow" | "deny" | "profiles" | "domains"
+			| "files" | "sources" | "cidrs" | "countries" | "allowedIps",
 		] => Kind::List,
 		[
 			..,

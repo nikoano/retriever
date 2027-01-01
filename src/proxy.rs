@@ -236,18 +236,22 @@ pub(crate) async fn listener_with_accept(
 	let socket = TcpListener::bind(addr)
 		.await
 		.with_context(|| format!("bind {addr}"))?;
+	// Неудачный bind второго экземпляра не должен подменять управление первым.
+	if let App::TelegramWeb(web) = &app {
+		web.register(&net);
+	}
 	let app = Arc::new(app);
 	let permits = Arc::new(tokio::sync::Semaphore::new(4096));
 	tracing::info!("listening on {addr}");
 	net.shutdown.ready().await;
 	loop {
-		let (io, slot) = tokio::select! {
+		let (io, peer, slot) = tokio::select! {
 			biased;
 			_ = net.shutdown.stop.cancelled() => return Ok(()),
 			result = async {
 				let slot = permits.clone().acquire_owned().await?;
-				let (io, _) = net::accept_tcp(&socket).await?;
-				Ok::<_, anyhow::Error>((io, slot))
+				let (io, peer) = net::accept_tcp(&socket).await?;
+				Ok::<_, anyhow::Error>((io, peer.ip().to_canonical(), slot))
 			} => result?,
 		};
 		let mut app = app.clone();
@@ -310,7 +314,9 @@ pub(crate) async fn listener_with_accept(
 							Some(connection) => Box::new(connection.measure(io)),
 							None => io,
 						};
-						serve(stream, app, net, slot, endpoints).await.is_err()
+						serve(stream, app, net, slot, endpoints, Some(peer))
+							.await
+							.is_err()
 					}
 					Ok(Ok(None)) => false,
 					_ => true,
@@ -343,7 +349,7 @@ pub(crate) async fn shared_mirror(
 			Some(connection) => Box::new(connection.measure(io)),
 			None => io,
 		};
-		serve(stream, app, net, slot, None).await
+		serve(stream, app, net, slot, None, None).await
 	}
 	.await;
 	if result.is_err() && metrics.enabled {
@@ -358,6 +364,7 @@ async fn serve(
 	net: Arc<Network>,
 	slot: Arc<tokio::sync::OwnedSemaphorePermit>,
 	endpoints: Option<udp::Endpoints>,
+	peer: Option<std::net::IpAddr>,
 ) -> Result<()> {
 	match app.as_ref() {
 		App::Vless(cfg) => return crate::vless::serve(io, cfg, net).await,
@@ -410,7 +417,11 @@ async fn serve(
 								auth.as_ref(),
 							));
 						}
-						App::TelegramWeb(web) => (Service::TelegramWeb, web.serve(req, net).await),
+						App::TelegramWeb(web) => (
+							Service::TelegramWeb,
+							web.serve(req, net, peer.expect("WEB uses a dedicated TCP listener"))
+								.await,
+						),
 						App::Http(auth, site) => (
 							Service::Http,
 							forward(req, auth.as_ref(), site.as_ref(), net, slot).await,

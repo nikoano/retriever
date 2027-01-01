@@ -71,6 +71,7 @@ pub struct State {
 	pub startup: Startup,
 	pub temporary: bool,
 	pub listeners: Vec<Listener>,
+	pub web_inputs: Arc<[engine::WebAccess]>,
 	pub stats: Arc<engine::Snapshot>,
 	pub certificates: Vec<engine::Certificate>,
 	pub history: Arc<engine::History>,
@@ -109,6 +110,7 @@ pub enum Action {
 	Doctor,
 	Reconnect(usize),
 	Address(usize),
+	WebEnabled(usize, String, bool),
 	Wifi(String),
 	Options(Options),
 	Check(String),
@@ -185,6 +187,10 @@ impl Controller {
 }
 
 impl State {
+	pub fn web_online(&self, input: &engine::WebAccess) -> bool {
+		self.running && !self.temporary && !self.disabled.contains(&input.name) && input.online()
+	}
+
 	pub fn wifi_changed(&self, previous: &Self) -> bool {
 		self.reset != previous.reset
 			|| self.profile != previous.profile
@@ -210,11 +216,21 @@ impl State {
 		self.options = settings.options.clone();
 		self.clients = Arc::new(settings.clients.clone());
 		self.revision += 1;
-		self.layout(
-			engine::document(&self.yaml)
-				.and_then(|v| engine::describe(&v))
-				.unwrap_or_default(),
-		);
+		let layout = engine::document(&self.yaml)
+			.and_then(|v| engine::describe(&v))
+			.unwrap_or_default();
+		// Пробный запуск меняет список служб, но не сохранённые ключи. Для
+		// выдачи ссылок читаем исходный YAML без подстановки переменных среды.
+		self.web_inputs = if layout.web_inputs.is_empty() {
+			Arc::default()
+		} else {
+			noyalib::from_str(&self.yaml)
+				.ok()
+				.and_then(|v| engine::telegram_web_access(&v).ok())
+				.unwrap_or_default()
+				.into()
+		};
+		self.layout(layout);
 	}
 	fn layout(&mut self, layout: engine::Layout) {
 		self.mirror = layout.mirror;
@@ -707,6 +723,7 @@ impl Worker {
 				| Action::ClearCache
 				| Action::Reconnect(_)
 				| Action::Address(_)
+				| Action::WebEnabled(..)
 				| Action::Doctor
 				| Action::Unsubscribe(_)
 				| Action::RefreshSubscription(_)
@@ -751,6 +768,25 @@ impl Worker {
 		let running = self.engine.is_some();
 		let active_index = next.active;
 		let message = match action {
+			Action::WebEnabled(index, id, enabled) => {
+				let input = self
+					.state
+					.web_inputs
+					.get(index)
+					.context("Вход Telegram WEB изменился")?;
+				ensure!(
+					self.state.web_online(input),
+					"Сначала запустите сохранённый профиль Telegram WEB"
+				);
+				input.set_enabled(&id, enabled).map_err(|_| {
+					anyhow::anyhow!("Доступ Telegram WEB изменился. Проверьте список ключей")
+				})?;
+				if enabled {
+					"Доступ Telegram WEB включён"
+				} else {
+					"Доступ Telegram WEB отключён до перезапуска Retriever"
+				}
+			}
 			Action::Catalog(snapshot) => {
 				let saved = snapshot.is_some();
 				next.clients.hub = snapshot;
@@ -1173,6 +1209,7 @@ mod tests {
 		};
 		w.publish();
 		for action in [
+			Action::WebEnabled(0, "stale".into(), false),
 			Action::Delete,
 			Action::Save(yaml.replace("socks:", "http:")),
 			Action::Wifi("other".into()),
@@ -1195,6 +1232,90 @@ mod tests {
 		);
 		w.dispatch(w.state.revision, Action::Delete).await?;
 		assert_eq!(w.store.load().await?.profiles.len(), 1);
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn named_web_access_requires_an_active_saved_listener() -> Result<()> {
+		let _guard = crate::TEST_FORK.read().await;
+		let dir = tempfile::tempdir()?;
+		let mut w = test_worker(dir.path());
+		let address = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let cert = rcgen::generate_simple_self_signed(vec!["desktop.example.org".into()])?;
+		let pem = |file: &str, kind: &str, bytes: &[u8]| -> Result<std::path::PathBuf> {
+			use base64::{Engine as _, engine::general_purpose::STANDARD};
+			let path = dir.path().join(file);
+			std::fs::write(
+				&path,
+				format!(
+					"-----BEGIN {kind}-----\n{}\n-----END {kind}-----\n",
+					STANDARD.encode(bytes)
+				),
+			)?;
+			Ok(path)
+		};
+		let secret = "dd000102030405060708090a0b0c0d0e0f";
+		let yaml = serde_json::json!({
+			"listeners":[{"name":"tg","type":"telegramWeb","domain":"desktop.example.org",
+				"listen":address, "site":{"theme":"ceramics"},
+				"keys":[{"name":"laptop","secret":secret},{"name":"phone","secret":"dd101112131415161718191a1b1c1d1e1f"}],
+				"tls":{"mode":"manual","cert":pem("test.pem","CERTIFICATE",cert.cert.der())?,
+					"key":pem("test.key","PRIVATE KEY",&cert.signing_key.serialize_der())?}}],
+			"upstreams":[{"type":"direct"}],
+		}).to_string();
+		w.perform(Action::Save(yaml.clone())).await?;
+		assert_eq!(w.state.web_inputs.len(), 1);
+		let input = &w.state.web_inputs[0];
+		let offline = input.list()?;
+		assert_eq!(offline.len(), 2);
+		let key = offline.iter().find(|k| k.name == "laptop").unwrap();
+		let link = input.link(&key.id)?;
+		assert!(
+			link.as_str() == format!("tg://webproxy?server=desktop.example.org&secret={secret}")
+		);
+		let png = dir.path().join("access.png");
+		std::fs::write(&png, retriever_core::qr::png(&link)?)?;
+		assert!(crate::subscription::read_qr(&png)? == *link);
+		assert!(
+			w.perform(Action::WebEnabled(0, key.id.clone(), false))
+				.await
+				.is_err()
+		);
+		w.perform(Action::Start).await?;
+		let input = w.state.web_inputs[0].clone();
+		assert!(w.state.web_online(&input));
+		let laptop = || -> Result<engine::WebKey> {
+			input
+				.list()?
+				.into_iter()
+				.find(|key| key.name == "laptop")
+				.context("missing laptop")
+		};
+		let current = laptop()?;
+		w.perform(Action::WebEnabled(0, current.id.clone(), false))
+			.await?;
+		let disabled = laptop()?;
+		assert!(!disabled.enabled && input.link(&disabled.id).is_err());
+		assert!(
+			input
+				.list()?
+				.iter()
+				.any(|key| key.name == "phone" && key.enabled)
+		);
+		assert!(
+			w.perform(Action::WebEnabled(0, current.id, true))
+				.await
+				.is_err()
+		);
+		w.perform(Action::WebEnabled(0, disabled.id, true)).await?;
+		assert!(laptop()?.enabled);
+		w.perform(Action::WebEnabled(0, laptop()?.id, false))
+			.await?;
+		w.perform(Action::Stop).await?;
+		assert!(w.state.yaml == yaml && w.store.load().await?.profile().yaml == yaml);
+		w.perform(Action::Start).await?;
+		assert!(w.state.web_inputs[0].list()?.iter().all(|key| key.enabled));
+		w.perform(Action::Stop).await?;
 		Ok(())
 	}
 

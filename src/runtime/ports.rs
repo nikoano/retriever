@@ -32,7 +32,12 @@ impl Group {
 		group.shutdown.begin();
 		group
 	}
-	fn spawn(&mut self, net: &Network, b: Binding) {
+	fn spawn(
+		&mut self,
+		net: &Network,
+		b: Binding,
+		web: &mut crate::telegram_web::access::Memory,
+	) -> Result<()> {
 		let addr = b.kind.listen();
 		let n = net.routed(&b.route, b.kind.label(), addr, self.shutdown.clone());
 		match b.kind {
@@ -46,7 +51,12 @@ impl Group {
 				self.jobs
 					.spawn(proxy::listener(addr, v.tls.clone(), App::Vless(*v), n))
 			}
-			Input::TelegramWeb(w) => self.jobs.spawn(crate::telegram_web::listen(*w, n)),
+			Input::TelegramWeb(w) => {
+				let access = w.access(&b.route.name);
+				let state = web.open(&access)?;
+				self.jobs
+					.spawn(crate::telegram_web::listen(*w, n, access, state))
+			}
 			Input::Tunnel(t) => self.jobs.spawn(proxy::tunnel(t, n)),
 			Input::TurnServer(t) => self.jobs.spawn(t.run(n.shutdown.clone())),
 			Input::TurnUdp(t) => self.jobs.spawn(t.run(n.shutdown.clone())),
@@ -54,6 +64,7 @@ impl Group {
 				.jobs
 				.spawn(ssh::serve(*s, n.shutdown.clone(), n.metrics.clone())),
 		};
+		Ok(())
 	}
 	async fn ready(&mut self) -> Result<()> {
 		let n = self.jobs.len();
@@ -87,6 +98,7 @@ type Groups = BTreeMap<String, Group>;
 #[derive(Default)]
 pub(super) struct Worker {
 	groups: Groups,
+	web: crate::telegram_web::access::Memory,
 	generation: u64,
 	net: Option<Arc<Network>>,
 	stopped_metrics: Option<Arc<crate::metrics::Metrics>>,
@@ -333,7 +345,7 @@ impl Worker {
 		}
 		for binding in cfg.listeners {
 			if let Some(g) = stage.get_mut(&binding.route.name) {
-				g.spawn(net, binding);
+				g.spawn(net, binding, &mut self.web)?;
 			}
 		}
 		let mut shared_mirror = None;

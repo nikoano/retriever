@@ -15,9 +15,7 @@ const {runInNewContext} = require('node:vm');
 
 const domain = 'telegram.example.test';
 const dc = '149.154.167.51';
-const secret = randomBytes(16);
-const dd = Buffer.concat([Buffer.of(0xdd), secret]);
-const bridge = createHmac('sha256', dd).update('tdesktop-web-proxy-bridge-v1\n' + domain).digest('base64url');
+const keys = Array.from({length: 10}, (_, i) => ({name: 'client-' + i, secret: 'dd' + randomBytes(16).toString('hex')}));
 const ports = {https: 8443, 'https-lanes': 8444};
 const sockets = new Set();
 const windowSize = 4 << 20;
@@ -48,7 +46,7 @@ function configure(cwd) {
 		'-keyout', 'key.pem', '-out', 'cert.pem'], {cwd, stdio: 'pipe'});
 	const listeners = Object.entries(ports).map(([carrier, port]) => ({
 		type: 'telegramWeb', name: carrier, carrier, listen: '127.0.0.1:' + port, domain,
-		secret: dd.toString('hex'), via: ['relay'], site: {theme: 'ceramics'},
+		keys, via: ['relay'], site: {theme: 'ceramics'},
 		tls: {mode: 'manual', cert: 'cert.pem', key: 'key.pem'},
 	}));
 	writeFileSync(join(cwd, 'config.json'), JSON.stringify({
@@ -60,10 +58,10 @@ function configure(cwd) {
 	return readFileSync(join(cwd, 'cert.pem'));
 }
 
-function cipher(header, reverse, proxy) {
+function cipher(header, reverse, secret) {
 	const bytes = reverse ? Buffer.from(header).reverse() : header;
 	let key = bytes.subarray(8, 40);
-	if (proxy) key = createHash('sha256').update(key).update(secret).digest();
+	if (secret) key = createHash('sha256').update(key).update(secret).digest();
 	return createCipheriv('aes-256-ctr', key, bytes.subarray(40, 56));
 }
 
@@ -79,8 +77,8 @@ function echo(socket) {
 			pending = Buffer.concat([pending, data]);
 			if (pending.length < 64) return;
 			const header = pending.subarray(0, 64);
-			rx = cipher(header, false, false);
-			tx = cipher(header, true, false);
+			rx = cipher(header, false);
+			tx = cipher(header, true);
 			const clear = rx.update(header);
 			if (clear.readUInt32LE(56) !== 0xdddddddd || clear.readInt16LE(60) !== 2) {
 				failure = new Error('Неверный транспорт или номер ЦОДа');
@@ -142,7 +140,10 @@ function frame(type, id, data = Buffer.alloc(0)) {
 }
 
 // Запускается именно сценарий, полученный с HTTPS-входа. Подменена только граница с WebView.
-async function webview(h2, carrier) {
+async function webview(h2, carrier, index = 0) {
+	const dd = Buffer.from(keys[index % keys.length].secret, 'hex');
+	const secret = dd.subarray(1);
+	const bridge = createHmac('sha256', dd).update('tdesktop-web-proxy-bridge-v1\n' + domain).digest('base64url');
 	const page = await request(h2, '/?bridge=' + bridge);
 	assert.equal(page.status, 200);
 	const html = Buffer.from(await page.arrayBuffer()).toString();
@@ -205,9 +206,9 @@ async function webview(h2, carrier) {
 			const header = randomBytes(64);
 			header.writeUInt32LE(0xdddddddd, 56);
 			header.writeInt16LE(2, 60);
-			const tx = cipher(header, false, true);
+			const tx = cipher(header, false, secret);
 			const stream = streams[id] = {
-				rx: cipher(header, true, true), data: randomBytes(size), sent: 0, read: 0,
+				rx: cipher(header, true, secret), data: randomBytes(size), sent: 0, read: 0,
 				credit: windowSize - 64, progress: performance.now(),
 				write(n) {
 					assert(this.credit >= n && this.sent + n <= size);
@@ -233,7 +234,7 @@ async function webview(h2, carrier) {
 }
 
 async function burst(connections) {
-	const clients = await Promise.all(connections.map(h2 => webview(h2, 'https-lanes')));
+	const clients = await Promise.all(connections.map((h2, i) => webview(h2, 'https-lanes', i)));
 	const start = performance.now();
 	const all = clients.flatMap(c => Array.from({length: 32}, (_, i) => c.open(i + 1, 1024)));
 	await until(() => all.every(s => s.read === 1024), 'Не все 512 потоков получили ответ');
@@ -243,12 +244,12 @@ async function burst(connections) {
 	await Promise.all(clients.map(c => c.close()));
 	await until(() => !sockets.size, 'Остались соединения с ЦОДом');
 	await metrics(0, 512);
-	return {streams: 512, burst_ms: Math.round(elapsed)};
+	return {keys: keys.length, streams: 512, burst_ms: Math.round(elapsed)};
 }
 
 async function reconnect(h2) {
 	for (let i = 0; i < 160; i++) {
-		const client = await webview(h2, 'https');
+		const client = await webview(h2, 'https', i);
 		await client.close();
 	}
 	return {cycles: 160};

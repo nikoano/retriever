@@ -163,32 +163,43 @@ fn web_template_checks_options_and_keeps_secrets_out_of_buttons() -> Result<()> 
 	for (key, n) in crate::config::fields::telegram_web_limits() {
 		assert_eq!(web["limits"][key].as_u64(), Some(u64::from(n + 1)));
 	}
-	let secret = web["secret"].as_str().unwrap();
-	assert!(secret.starts_with("dd") && secret.len() == 34);
+	assert!(web.get("secret").is_none());
+	assert_eq!(web["keys"].as_sequence().unwrap().len(), 1);
+	assert_eq!(web["keys"][0]["name"].as_str(), Some("main"));
+	let secret = web["keys"][0]["secret"].as_str().unwrap();
+	assert!(secret.len() == 34 && secret.starts_with("dd"));
 	assert!(!w.page().text.contains(secret));
 	let _cfg: crate::config::Config = noyalib::from_value(w.value())?;
 	Ok(())
 }
 
 #[test]
-fn web_editor_generates_a_new_dd_secret_without_disclosing_it() {
+fn web_editor_keeps_secrets_inside_keys() {
 	let mut w = wizard("listeners: [{type: telegramWeb, name: tg}]");
-	click(&mut w, &["listeners", "1 · tg", "＋ Поле", "secret"]);
-	let generate = action(&w, "Сгенерировать dd");
-	let page = w.button(&generate);
-	let value = w.value()["listeners"][0]["secret"]
-		.as_str()
-		.unwrap()
-		.to_owned();
-	assert!(value.starts_with("dd") && value.len() == 34);
-	assert!(!page.text.contains(&value));
-	assert!(!has_button(&w, "Сгенерировать dd"));
-	w.button(&generate);
-	assert_eq!(
-		w.value()["listeners"][0]["secret"].as_str(),
-		Some(value.as_str())
+	click(&mut w, &["listeners", "1 · tg", "＋ Поле"]);
+	assert!(!has_button(&w, "secret"));
+	assert!(has_button(&w, "keys"));
+	click(
+		&mut w,
+		&["keys", "＋ Элемент", "＋ Поле", "secret", "Ввести значение"],
 	);
-	click(&mut w, &["Назад", "＋ Поле", "tls", "＋ Поле", "mode"]);
+	check_page(&w.input("SECRET"));
+	assert_eq!(
+		w.value()["listeners"][0]["keys"][0]["secret"].as_str(),
+		Some("SECRET")
+	);
+	click(
+		&mut w,
+		&[
+			"Назад",
+			"Назад",
+			"Назад",
+			"＋ Поле",
+			"tls",
+			"＋ Поле",
+			"mode",
+		],
+	);
 	assert!(!has_button(&w, "off"));
 	assert!(has_button(&w, "auto") && has_button(&w, "manual"));
 }

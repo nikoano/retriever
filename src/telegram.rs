@@ -7,6 +7,7 @@ mod report;
 pub(crate) use report::expiration;
 #[cfg(test)]
 mod tests;
+mod web;
 mod wizard;
 
 use crate::{
@@ -224,7 +225,7 @@ impl Info {
 				}
 				config::Input::TelegramWeb(_) => {
 					web_inputs.push(b.route.name.clone());
-					" · HTTPS · секрет dd"
+					" · HTTPS · именные доступы"
 				}
 				_ => "",
 			};
@@ -405,10 +406,7 @@ enum Action {
 		index: usize,
 		label: String,
 	},
-	WebLink {
-		generation: u64,
-		name: String,
-	},
+	Web(web::Request),
 }
 
 struct Confirmation {
@@ -421,6 +419,7 @@ struct Confirmation {
 struct Dialog {
 	input_message: Option<i64>,
 	remote: Option<remote::Interaction>,
+	web: Option<web::Menu>,
 	probe: Option<preflight::Job>,
 	pending: Option<Confirmation>,
 	last_host: Option<(i64, String)>,
@@ -445,9 +444,7 @@ impl Dialog {
 			Action::Share { label, .. } => format!(
 				"Отправить QR-код выхода «{label}» из черновика? Код даёт доступ к подключению и может содержать пароль, UUID, закрытый ключ SSH или TURN и ссылку на встречу. В копии стартовой конфигурации переменные уже раскрыты. Файл останется в Telegram."
 			),
-			Action::WebLink { name, .. } => format!(
-				"Отправить ссылку и QR-код действующего входа Telegram WEB «{name}» в этот чат? Они содержат секрет, дают доступ к прокси и останутся в Telegram."
-			),
+			Action::Web(request) => request.confirm(),
 			Action::Purge => "Удалить все завершённые объекты кеша зеркала?".to_owned(),
 			Action::Reconnect { name, .. } => format!(
 				"Переподключить SSH-выход «{name}»? Текущие соединения могут прерваться."
@@ -456,7 +453,7 @@ impl Dialog {
 		let parent = match &action {
 			Action::Remote { target, .. } => target.refresh(),
 			Action::Share { .. } => "draft-qr".into(),
-			Action::WebLink { .. } => "config-web".into(),
+			Action::Web(request) => request.back(),
 			Action::Export(editor::Source::Draft) => "draft-open".into(),
 			Action::Purge => "mirror".into(),
 			Action::Reconnect { .. } => "upstreams".into(),
@@ -482,7 +479,7 @@ impl Bot {
 	async fn execute(
 		self: &Arc<Self>,
 		action: Action,
-		dialog: &Dialog,
+		dialog: &mut Dialog,
 		panel: Panel,
 	) -> Result<()> {
 		let id = panel.chat;
@@ -502,8 +499,8 @@ impl Bot {
 				let page = self.send_qr(dialog, id, revision, index).await;
 				return self.reply(panel, page).await;
 			}
-			Action::WebLink { generation, name } => {
-				let page = self.send_web_link(id, generation, &name).await;
+			Action::Web(request) => {
+				let page = request.submit(self, dialog, id).await?;
 				return self.reply(panel, page).await;
 			}
 			Action::Generate => {
@@ -661,6 +658,7 @@ impl Bot {
 				dialog.importing = false;
 				dialog.editing = false;
 				dialog.remote = None;
+				dialog.web = None;
 				if let Some(wizard) = &mut dialog.wizard {
 					wizard.cancel_input();
 				}
@@ -812,6 +810,7 @@ impl Bot {
 					.reply(panel, current.remote_domain(target, at, text))
 					.await;
 			}
+			dialog.web = None;
 			let text = text.trim();
 			if matches!(text, "/start" | "/menu") {
 				dialog.probe = None;
@@ -835,6 +834,7 @@ impl Bot {
 			message: Some(message_id),
 		};
 		let remote = dialog.remote.take();
+		let web = dialog.web.take();
 		dialog.input_message = None;
 		dialog.importing = false;
 		dialog.editing = false;
@@ -843,6 +843,12 @@ impl Bot {
 			&& let Some(wizard) = &mut dialog.wizard
 		{
 			wizard.cancel_input();
+		}
+		if cmd.starts_with("config-web") || cmd.starts_with("web-") {
+			dialog.pending = None;
+			dialog.probe = None;
+			let page = current.web_page(dialog, web, cmd).await?;
+			return current.reply(panel, page).await;
 		}
 		if cmd.starts_with("agent-") || cmd.starts_with("r-") {
 			dialog.pending = None;

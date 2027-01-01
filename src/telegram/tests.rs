@@ -867,7 +867,7 @@ async fn exports_are_complete_confirmed_and_private() -> Result<()> {
 }
 
 #[tokio::test]
-async fn web_template_and_confirmed_live_link_are_private() -> Result<()> {
+async fn web_access_lifecycle_is_private_and_bound_to_the_current_key() -> Result<()> {
 	let _guard = PORT_REBIND.read().await;
 	let (mut bot, mock) = setup()?;
 	let dir = tempfile::tempdir()?;
@@ -888,14 +888,16 @@ listeners:
     type: telegramWeb
     domain: web.invalid
     listen: '{address}'
-    secret: '{secret}'
+    keys:
+      - {{name: Анна, secret: '{secret}'}}
+      - {{name: Рабочий ноутбук, secret: dd101112131415161718191a1b1c1d1e1f}}
     site: {{theme: ceramics}}
     tls: {{mode: manual, cert: '{}', key: '{}'}}
 upstreams: [{{type: direct}}]",
 		cert.display(),
 		key.display()
 	))?;
-	let (control, server) = crate::runtime::Supervisor::new(base, None).await?;
+	let (control, server) = crate::runtime::Supervisor::new(base.clone(), None).await?;
 	let view = control.current().unwrap();
 	assert!(
 		view.info
@@ -924,14 +926,28 @@ upstreams: [{{type: direct}}]",
 		bot.update(&choose(label), &mut dialogs).await?;
 	}
 	let draft = editor::draft(&dialogs[&17]).unwrap();
-	let generated = draft["listeners"][0]["secret"].as_str().unwrap().to_owned();
+	let web = &draft["listeners"][0];
+	assert!(web.get("secret").is_none());
+	assert_eq!(web["keys"].as_sequence().unwrap().len(), 1);
+	assert_eq!(web["keys"][0]["name"].as_str(), Some("main"));
+	let generated = web["keys"][0]["secret"].as_str().unwrap().to_owned();
 	assert_ne!(generated, secret);
 	crate::config::parse(draft)?;
 	bot.update(&press(&bot, 17, "config"), &mut dialogs).await?;
-	bot.update(&choose("Telegram WEB · ссылка и QR"), &mut dialogs)
+	bot.update(&choose("Telegram WEB · доступы"), &mut dialogs)
 		.await?;
 	let select = choose("tg");
 	bot.update(&select, &mut dialogs).await?;
+	let list = last_text(&mock);
+	assert!(
+		list.contains("Анна")
+			&& list.contains("Рабочий ноутбук")
+			&& list.contains("IP")
+			&& list.contains("до перезапуска")
+	);
+	let anna = choose("Анна");
+	bot.update(&anna, &mut dialogs).await?;
+	bot.update(&choose("Ссылка и QR-код"), &mut dialogs).await?;
 	assert!(last_text(&mock).contains("содержат секрет"));
 	let confirm = last_button(&mock);
 	bot.update(&callback(18, &confirm), &mut dialogs).await?;
@@ -948,8 +964,57 @@ upstreams: [{{type: direct}}]",
 	bot.update(&callback(17, &confirm), &mut dialogs).await?;
 	bot.update(&callback(17, &confirm), &mut dialogs).await?;
 	assert!(last_text(&mock).contains("истёк"));
-	let stale = bot.send_web_link(17, view.generation + 1, "tg").await;
-	assert!(stale.text.contains("недоступен"));
+	// Старая кнопка одноразовая, даже если доступ ещё не изменился.
+	bot.update(&anna, &mut dialogs).await?;
+	assert!(last_text(&mock).contains("устарел"));
+	bot.update(&select, &mut dialogs).await?;
+	// Второй администратор отключил ключ, пока первый подтверждал отправку.
+	bot.update(&choose("Рабочий ноутбук"), &mut dialogs).await?;
+	bot.update(&choose("Ссылка и QR-код"), &mut dialogs).await?;
+	let pending = last_button(&mock);
+	bot.update(&press(&bot, 18, "config-web"), &mut dialogs)
+		.await?;
+	for label in ["tg", "Рабочий ноутбук", "Отключить"] {
+		bot.update(&callback(18, &instance_button(&mock, label)), &mut dialogs)
+			.await?;
+	}
+	let question = last_text(&mock);
+	assert!(question.contains("до перезапуска") && question.contains("YAML"));
+	bot.update(&callback(18, &last_button(&mock)), &mut dialogs)
+		.await?;
+	assert!(last_text(&mock).contains("отключён"));
+	assert!(
+		!mock
+			.0
+			.lock()
+			.unwrap()
+			.last()
+			.unwrap()
+			.1
+			.to_string()
+			.contains("Ссылка и QR-код")
+	);
+	bot.update(&callback(17, &pending), &mut dialogs).await?;
+	assert!(last_text(&mock).contains("устарел"));
+	bot.update(&select, &mut dialogs).await?;
+	assert!(last_text(&mock).contains("⚪ Рабочий ноутбук"));
+	for label in ["Рабочий ноутбук", "Включить", "Подтвердить"] {
+		bot.update(&choose(label), &mut dialogs).await?;
+	}
+	assert!(last_text(&mock).contains("включён"));
+	assert_eq!(
+		bot.control
+			.as_ref()
+			.unwrap()
+			.current()
+			.unwrap()
+			.document
+			.as_ref(),
+		&base
+	);
+	let wrong = press(&bot, 17, &format!("config-web-{:x}-0", view.generation + 1));
+	bot.update(&wrong, &mut dialogs).await?;
+	assert!(last_text(&mock).contains("устарел"));
 	server.run(std::future::ready(false)).await?;
 	let calls = mock.0.lock().unwrap();
 	let docs = calls
@@ -965,7 +1030,7 @@ upstreams: [{{type: direct}}]",
 	assert_eq!(file["content"], json!(crate::qr::png(&link)?));
 	for (method, data) in calls.iter() {
 		let text = data.to_string();
-		assert!(!text.contains(&generated));
+		assert!(!text.contains(&generated) && !text.contains("dd101112131415161718191a1b1c1d1e1f"));
 		if *method != "sendDocument" {
 			assert!(!text.contains(secret) && !text.contains("tg://webproxy"));
 		}

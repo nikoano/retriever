@@ -171,23 +171,28 @@ SOCKS5 支持 TCP CONNECT 和可选的 [UDP ASSOCIATE](udp.md)。需在各个入
 
 `telegramWeb` 入口通过 HTTPS 和 WebView 接受支持 [WEB v1](https://github.com/telegramdesktop/tproxy-server/blob/master/PROTOCOL.md) 的 Telegram 客户端。Retriever 从每个流的 MTProxy 头中读取数据中心编号，通过 `via` 指定的出口连接对应的数据中心。[SSH 示例](../../examples/configs/telegram-web.yaml)的出口只需允许 TCP 转发的 OpenSSH，无需单独部署 MTProxy、机器人或 SmartDNS。
 
-在 Desktop 或终端向导 `retriever setup` 中，**Telegram WEB** 可设置公开网站、TLS、传输方式和限制。出口可选择直连、新建 SSH 或已有出口。新建 SSH 出口的队列允许 512 个请求，使用已有出口时保留原来的连接池设置。密钥留空时，向导会在生成 YAML 时创建新的 `dd` 密钥。要继续使用旧链接，需要保留原密钥。
+在 Desktop 或终端向导 `retriever setup` 中，**Telegram WEB** 可设置公开网站、TLS、传输方式和限制。出口可选择直连、新建 SSH 或已有出口。新建 SSH 出口的队列允许 512 个请求，使用已有出口时保留原来的连接池设置。第一个密钥默认命名为 `main`，密钥值留空时自动生成。
 
-在终端选择 **Telegram WEB · ссылка и QR-код** 并确认后，会显示当前草稿中所选入口的访问凭据。草稿可能尚未在服务器上运行。Tab 切换全屏二维码，C 通过 OSC 52 请求复制到剪贴板（需要终端支持），Enter 或 Esc 隐藏凭据。[机器人](telegram.md#telegram-web)也提供模板和连接链接。
+终端中的 **Telegram WEB · доступы и QR-коды** 列出草稿内的密钥。本地运行中的入口与草稿的名称、域名、监听地址和密钥列表相同时，也可以查看统计信息和临时禁用密钥。Linux 使用同一网络命名空间中的抽象 Unix 套接字，仅进程所有者和 root 可操作。离线时可查看 YAML 中的链接和二维码。Tab 切换全屏二维码，C 通过 OSC 52 请求复制到剪贴板，Enter 或 Esc 隐藏凭据。[机器人](telegram.md#telegram-web)也提供模板和连接链接。
 
 `TG_WEB_DOMAIN` 是专用域名，不含协议和端口。公网 TCP 443 必须通往独立的 TLS 监听地址。SmartDNS 和其他入口不能共用相同的地址和端口。`tls.mode: auto` 使用 `domain` 申请证书，手动模式需要 `cert` 和 `key`。普通请求由 `site` 处理。网站与 WEB 同源，`site.directory` 中只能放置可信文件。
 
-`TG_WEB_SECRET` 由 `dd` 和 32 位十六进制数字组成。支持 WEB 的客户端使用 `tg://webproxy?server=<域名>&secret=<含 dd 的完整密钥>`。链接、密钥以及带 `bridge` 参数的页面 URL 均可授予访问权限，不应写入日志。使用 [ENV 示例](../../examples/configs/telegram-web.env)时，进程需要单独接收 `TG_WEB_SECRET`，在解析 `RETR_LISTENERS` 后再进行替换。
+每个入口必须提供非空的 `keys` 列表。每项的 `name` 为 1 至 48 个字符，`secret` 以 `dd` 开头，后接 32 位十六进制数字。名称与密钥值都必须唯一。入口级别的旧字段 `secret` 已不再接受。将原值移入列表即可保留旧链接。名称仅供管理员识别。持有链接 `tg://webproxy?server=<域名>&secret=<含 dd 的完整密钥>` 的人均可使用代理。链接、密钥以及带 `bridge` 参数的页面 URL 不应写入日志。
 
-示例假定已设置 `TG_WEB_DOMAIN`、`SSH_HOST`、`SSH_USER`、`SSH_KEY` 和 `SSH_KNOWN_HOSTS`。密钥只需生成一次，重启时沿用原值。更换密钥后，客户端需要新的链接。
+使用 [ENV 示例](../../examples/configs/telegram-web.env)时，密钥变量单独传给进程，与 `RETR_LISTENERS` 分开。示例假定已设置 `TG_WEB_DOMAIN`、`SSH_HOST`、`SSH_USER`、`SSH_KEY` 和 `SSH_KNOWN_HOSTS`。密钥只需生成一次并安全保存。十个链接需要十个名称与密钥各异的条目。重建服务器时，保持域名和密钥值不变即可继续使用原链接。
 
 ```sh
-export TG_WEB_SECRET="dd$(openssl rand -hex 16)"
+export TG_WEB_SECRET_1="dd$(openssl rand -hex 16)"
+export TG_WEB_SECRET_2="dd$(openssl rand -hex 16)"
 retriever check -c examples/configs/telegram-web.yaml
 retriever run -c examples/configs/telegram-web.yaml
 ```
 
-此实验性入口使用一个密钥。默认的 `carrier: https-lanes` 为每个流单独维护队列、序号和确认状态。文件传输重试时，另一个流仍可发送消息。该模式要求创建会话时使用 HTTP/2。使用 HTTP/1.1 或显式配置 `carrier: https` 时，所有流共用一个请求序列。模式在会话期间保持不变。
+新增、改名或更换密钥需要修改 YAML 并重启。Desktop、终端和机器人可临时禁用或重新启用运行中的密钥。禁用会立即关闭该密钥的会话和流，并使相关令牌失效。其他密钥的连接不受影响。**禁用状态仅保存在内存中。** 如需永久撤销，管理员须从配置中移除该项并重启 Retriever。移除最后一个密钥时，需要删除入口或换用新密钥。
+
+每个密钥的统计信息包括 WEB 会话数、活动会话建立时的不同来源 IP 数量、双向流量字节数和上次使用时间。请求重试不会重复计入流量。进程重启后统计清零。
+
+默认的 `carrier: https-lanes` 为每个流单独维护队列、序号和确认状态。文件传输重试时，另一个流仍可发送消息。该模式要求创建会话时使用 HTTP/2。使用 HTTP/1.1 或显式配置 `carrier: https` 时，所有流共用一个请求序列。模式在会话期间保持不变。
 
 `limits` 的各字段均为正整数。括号内为默认值。
 

@@ -443,8 +443,10 @@ pub fn document(
 						if let Some(relay) = item.get_mut("turnRelay") {
 							expand(relay)?;
 						}
-						if item.get("type").and_then(Value::as_str) == Some("telegramWeb") {
-							expand_key_fields(item, &["secret"])?;
+						if item.get("type").and_then(Value::as_str) == Some("telegramWeb")
+							&& let Some(keys) = item.get_mut("keys")
+						{
+							expand(keys)?;
 						}
 						if item.get("type").and_then(Value::as_str) == Some("turnServer") {
 							expand_key_fields(item, &["privateKeyContent", "publicKey"])?;

@@ -227,7 +227,9 @@ impl Worker {
 			temporary: false,
 			yaml: None,
 		});
-		self.transition(target, Some(next)).await
+		// В отладочной сборке вложенные переходы профиля и контроллера
+		// вместе не помещаются в стандартный стек потока при проверке ключей WEB.
+		Box::pin(self.transition(target, Some(next))).await
 	}
 
 	pub(super) async fn synchronize(&mut self) -> Result<()> {

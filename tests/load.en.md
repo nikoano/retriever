@@ -102,4 +102,4 @@ node --test tests/telegram_web.cjs
 node tests/telegram_web_load.cjs target/release/retriever
 ```
 
-The test loads the bridge over HTTPS and emulates its WebView boundary. In `https-lanes` mode 16 sessions simultaneously open 32 streams each over SSH. While the receiver pauses a 24 MiB transfer, a 1 KiB echo on the adjacent stream must arrive in less than 900 ms. After resuming, the test verifies all bytes and checks that channels close. In `https` mode it creates and deletes 160 sessions in succession. Reported latencies apply to the local environment.
+The test loads the bridge over HTTPS and emulates its WebView boundary. Sessions cycle through ten different keys on one listener. In `https-lanes` mode 16 sessions simultaneously open 32 streams each over SSH. While the receiver pauses a 24 MiB transfer, a 1 KiB echo on the adjacent stream must arrive in less than 900 ms. After resuming, the test verifies all bytes and checks that channels close. In `https` mode it creates and deletes 160 sessions in succession. Reported latencies apply to the local environment.

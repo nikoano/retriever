@@ -136,7 +136,7 @@ environment:
 
 | 场景 | 配置 | 环境变量 |
 |---|---|---|
-| [Telegram WEB 通过 SSH 出站，TCP 443 提供 TLS 和内置网站](../../docs/zh-CN/configuration.md#telegram-web) | [telegram-web.yaml](telegram-web.yaml) · [.env](telegram-web.env) | `TG_WEB_DOMAIN`, `TG_WEB_SECRET`, `SSH_HOST`, `SSH_USER`, `SSH_KEY`, `SSH_KNOWN_HOSTS` |
+| [Telegram WEB 通过 SSH 出站，TCP 443 提供 TLS 和内置网站](../../docs/zh-CN/configuration.md#telegram-web) | [telegram-web.yaml](telegram-web.yaml) · [.env](telegram-web.env) | `TG_WEB_DOMAIN`, `TG_WEB_SECRET_1`, `TG_WEB_SECRET_2`, `SSH_HOST`, `SSH_USER`, `SSH_KEY`, `SSH_KNOWN_HOSTS` |
 | 本地 SOCKS5 使用 1080 端口，Telegram 机器人通过指定的 `upstreams` 发送通知 | [telegram.yaml](telegram.yaml) · [.env](telegram.env) | `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_ID`, `INSTANCE_NAME`, `SERVER_IP` |
 | HTTPS Hub、本地面板和一个机器人 | [management-hub.yaml](management-hub.yaml) · [.env](management-hub.env) | `TLS_CERT`, `TLS_KEY`, `DESKTOP_TOKEN`, `BRANCH_TOKEN`, `DASHBOARD_PASSWORD`, `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_ID` |
 | 桌面端目录、外部镜像和两个局域网代理 | [management-catalog.yaml](management-catalog.yaml) · [.env](management-catalog.env) | `LAN_IP`, `TLS_CERT`, `TLS_KEY`, `MIRROR_URL`, `CATALOG_TOKEN`, `GUEST_TOKEN`, `PROXY_PASSWORD`, `UPSTREAM_ADDRESS`, `UPSTREAM_PASSWORD` |

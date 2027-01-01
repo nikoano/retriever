@@ -93,6 +93,7 @@ struct State {
 
 #[derive(Default)]
 struct Shared {
+	traffic: Arc<super::access::Traffic>,
 	state: Mutex<State>,
 	ready: Arc<Notify>,
 }
@@ -378,9 +379,13 @@ impl Streams {
 		secret: [u8; 16],
 		max_streams: usize,
 		max_opens_per_second: usize,
+		traffic: Arc<super::access::Traffic>,
 	) -> Self {
 		Self {
-			shared: Arc::default(),
+			shared: Arc::new(Shared {
+				traffic,
+				..Default::default()
+			}),
 			net,
 			secret: Zeroizing::new(secret),
 			max_streams,
@@ -553,6 +558,7 @@ impl AsyncRead for Socket {
 		};
 		let len = (front.len() - s.up.offset).min(buf.remaining());
 		buf.put_slice(&front[s.up.offset..s.up.offset + len]);
+		shared.traffic.sent(len);
 		s.consumed += len;
 		s.up.offset += len;
 		if s.up.offset == front.len() {
@@ -597,6 +603,7 @@ impl AsyncWrite for Socket {
 		}
 		s.send -= len;
 		s.down.push(&data[..len]);
+		shared.traffic.received(len);
 		s.ready.notify_one();
 		Poll::Ready(Ok(len))
 	}
@@ -618,7 +625,13 @@ mod tests {
 
 	fn streams() -> Result<Streams> {
 		let mut cfg = crate::config::parse(&noyalib::from_str(crate::SAMPLE)?)?;
-		Ok(Streams::new(crate::prepare(&mut cfg)?, [0; 16], 32, 32))
+		Ok(Streams::new(
+			crate::prepare(&mut cfg)?,
+			[0; 16],
+			32,
+			32,
+			Default::default(),
+		))
 	}
 
 	fn packet(kind: u8, id: u32, data: &[u8]) -> Vec<u8> {

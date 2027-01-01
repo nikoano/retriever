@@ -51,7 +51,7 @@ fn child(path: &[&str], name: &str) -> Value {
 					json!({"oneOf":branches})
 				}
 				[.., "admins"] => json!({"type":["integer","string"]}),
-				[.., "tunnels" | "reverse" | "clients"]
+				[.., "tunnels" | "reverse" | "clients" | "keys"]
 				| ["management", "hub", "services" | "readers"] => child(path, "#"),
 				_ => json!({"type":"string"}),
 			};
@@ -79,6 +79,12 @@ fn child(path: &[&str], name: &str) -> Value {
 			}
 		}
 	};
+	if let [.., "telegramWeb", "keys"] = path {
+		spec["minItems"] = json!(1);
+	}
+	if let [.., "telegramWeb", "keys", "#", "secret"] = path {
+		spec["pattern"] = json!(r"^(dd[0-9a-fA-F]{32}|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})$");
+	}
 	if secret(path) {
 		spec["writeOnly"] = json!(true);
 	}
@@ -179,8 +185,9 @@ fn object(path: &[&str]) -> Value {
 		[.., "tunnels" | "reverse", "#"] | ["listeners", "tunnel"] => {
 			required.extend(["listen", "target"])
 		}
+		[.., "telegramWeb", "keys", "#"] => required.extend(["name", "secret"]),
 		["listeners", "telegramWeb"] => {
-			required.extend(["listen", "domain", "tls", "secret", "site"]);
+			required.extend(["listen", "domain", "tls", "keys", "site"]);
 		}
 		["listeners", "https"] => required.extend(["listen", "tls"]),
 		["socks" | "http" | "metrics" | "dashboard"]
@@ -238,7 +245,12 @@ mod tests {
 			.iter()
 			.find(|i| i["properties"]["type"]["const"] == "telegramWeb")
 			.unwrap();
-		assert_eq!(web["properties"]["secret"]["writeOnly"], true);
+		assert!(web["properties"].get("secret").is_none());
+		assert_eq!(
+			web["properties"]["keys"]["items"]["properties"]["secret"]["writeOnly"],
+			true
+		);
+		assert_eq!(web["properties"]["keys"]["minItems"], 1);
 		assert_eq!(
 			web["properties"]["tls"]["properties"]["mode"]["anyOf"][0]["enum"],
 			json!(["auto", "manual"])

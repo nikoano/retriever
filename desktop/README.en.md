@@ -107,7 +107,9 @@ Open **Dev tools → Templates**, select a target and click **Generate**. Deskto
 
 **Setup → Telegram WEB** configures the domain, listen address, TLS, site, transport and limits. The route can be direct, a new SSH connection or an existing upstream. When extending a profile with several upstreams, enter their names in order, separated by commas. Leaving the secret blank generates a new `dd` secret when the wizard creates the YAML. The editor and YAML exports show this secret.
 
-After saving, **Profiles → Share** lists the **Telegram WEB** listeners by name. **Link and QR** asks for confirmation before offering to copy the `tg://webproxy` link or save the PNG. The link opens in Telegram and grants access to the proxy. The saved profile may differ from the running configuration. Desktop does not expand environment variables for sharing, so the profile must contain the domain and secret. See [domain and port requirements](../docs/en/configuration.md#telegram-web).
+Under **Profiles → Telegram WEB access**, select a saved profile’s listener. The first key defaults to `main`. Additional keys go in the YAML `keys` list. After confirmation, **Link and QR** offers to copy the `tg://webproxy` link or save a PNG. The link opens in Telegram and grants proxy access. Desktop does not expand environment variables for sharing, so the profile needs the domain and secret values.
+
+For a running local profile, each key shows sessions, unique IP count, traffic and last use. Disabling a key closes its connections until it is re-enabled or Retriever restarts. Permanent revocation requires removing the entry from YAML. [Key format and listener requirements](../docs/en/configuration.md#telegram-web).
 
 ## Transfer connections
 
