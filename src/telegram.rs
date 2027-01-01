@@ -1,14 +1,14 @@
 mod api;
 mod editor;
 mod instances;
-mod preflight;
-mod remote;
-mod report;
+pub(crate) mod preflight;
+pub(crate) mod remote;
+pub(crate) mod report;
 pub(crate) use report::expiration;
 #[cfg(test)]
 mod tests;
 mod web;
-mod wizard;
+pub(crate) mod wizard;
 
 use crate::{
 	cache::Cache,
@@ -75,8 +75,10 @@ fn admin_ids<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<i6
 		.collect()
 }
 
+pub(crate) const DEFAULT_ROLLBACK: Duration = Duration::from_secs(300);
+
 impl Config {
-	fn doctor_url(&self) -> Result<url::Url> {
+	pub(crate) fn doctor_url(&self) -> Result<url::Url> {
 		let url = url::Url::parse(
 			self.doctor_url
 				.as_deref()
@@ -89,8 +91,8 @@ impl Config {
 		);
 		Ok(url)
 	}
-	fn rollback_timeout(&self) -> Duration {
-		self.rollback_timeout.unwrap_or(Duration::from_secs(300))
+	pub(crate) fn rollback_timeout(&self) -> Duration {
+		self.rollback_timeout.unwrap_or(DEFAULT_ROLLBACK)
 	}
 	pub fn validate(&self) -> Result<()> {
 		ensure!(
@@ -132,14 +134,14 @@ impl Config {
 pub struct Info {
 	pub(crate) direct: Option<Arc<Network>>,
 	label: String,
-	summary: String,
-	notice: String,
-	mirror: Option<String>,
+	pub(crate) summary: String,
+	pub(crate) notice: String,
+	pub(crate) mirror: Option<String>,
 	certs: Vec<(String, config::Tls)>,
 	smart_domain: Option<String>,
 	smart_address: Option<IpAddr>,
 	smart_ipv6: Option<std::net::Ipv6Addr>,
-	web_inputs: Vec<String>,
+	pub(crate) web_inputs: Vec<String>,
 }
 
 impl Info {
@@ -176,16 +178,14 @@ impl Info {
 		Ok(info)
 	}
 	pub(crate) fn describe(settings: &config::Config) -> Result<Self> {
-		let cfg = settings
-			.telegram
-			.as_ref()
-			.context("missing telegram settings")?;
+		let cfg = settings.telegram.as_ref();
 		let ip = cfg
-			.server_ip
+			.and_then(|c| c.server_ip)
 			.or_else(|| settings.smart_dns.as_ref().and_then(|s| s.public_ip));
 		let label = format!(
 			"🐕 {} · {}",
-			cfg.instance_name.as_deref().unwrap_or("Retriever"),
+			cfg.and_then(|c| c.instance_name.as_deref())
+				.unwrap_or("Retriever"),
 			ip.map_or_else(|| "IP не задан".into(), |v| v.to_string())
 		);
 		let certs = settings.certificates();
@@ -293,21 +293,23 @@ impl Info {
 				}
 			)
 		});
-		listeners.push(format!(
-			"Telegram · {} · уведомления {}",
-			if let Some(via) = &cfg.via {
-				via.join(" → ")
-			} else if cfg.transport == Transport::Direct {
-				"direct".into()
-			} else {
-				"upstreams".into()
-			},
-			if cfg.notifications {
-				"вкл."
-			} else {
-				"выкл."
-			}
-		));
+		if let Some(cfg) = cfg {
+			listeners.push(format!(
+				"Telegram · {} · уведомления {}",
+				if let Some(via) = &cfg.via {
+					via.join(" → ")
+				} else if cfg.transport == Transport::Direct {
+					"direct".into()
+				} else {
+					"upstreams".into()
+				},
+				if cfg.notifications {
+					"вкл."
+				} else {
+					"выкл."
+				}
+			));
+		}
 		Ok(Self {
 			direct: None,
 			label,
@@ -349,8 +351,8 @@ struct Panel {
 
 const MESSAGE_CHARS: usize = 2000;
 
-struct Page {
-	text: String,
+pub(crate) struct Page {
+	pub(crate) text: String,
 	rows: Vec<Vec<(String, String)>>,
 }
 
@@ -941,8 +943,8 @@ pub async fn run(
 		probe: Arc::new(preflight::Https),
 		doctor_url: cfg.doctor_url()?,
 		rollback_timeout: cfg.rollback_timeout(),
+		refreshing: control.refreshing.clone(),
 		control: Some(control),
-		refreshing: Arc::default(),
 		api: Arc::new(Client::new(Zeroizing::new(cfg.token), net.clone())?),
 		admins: cfg.admins,
 		info,

@@ -1,13 +1,99 @@
 use super::{Ui, document};
 use crate::wizard::{self, Field};
 use anyhow::{Context, Result, ensure};
-use retriever_core::engine;
-use serde_json::json;
+use retriever_core::{
+	engine,
+	local::{Editor, EntryMode},
+};
+use serde_json::{Value, json};
 use std::{collections::BTreeMap, net::SocketAddr};
 
 type Values = BTreeMap<String, String>;
 
+fn bot_values(root: &Value, fields: &[Field]) -> Values {
+	let bot = &root["telegram"];
+	fields
+		.iter()
+		.map(|f| {
+			let value = match &bot[f.id] {
+				Value::Null
+					if f.id == "transport"
+						&& bot.is_null()
+						&& root["upstreams"].as_array().is_none_or(Vec::is_empty) =>
+				{
+					"direct".to_owned()
+				}
+				Value::Null => f.default.clone(),
+				Value::Array(values) => values
+					.iter()
+					.map(|v| {
+						v.as_str()
+							.map(str::to_owned)
+							.unwrap_or_else(|| v.to_string())
+					})
+					.collect::<Vec<_>>()
+					.join(", "),
+				Value::String(v) => v.clone(),
+				v => v.to_string(),
+			};
+			(f.id.into(), value)
+		})
+		.collect()
+}
+
+fn bot(values: &Values, existing: &str) -> Result<String> {
+	let mut root = document(existing)?;
+	let original = bot_values(&root, &fields("telegram"));
+	let adding = root.get("telegram").is_none();
+	if adding {
+		root["telegram"] = json!({});
+	}
+	let bot = root["telegram"]
+		.as_object_mut()
+		.context("Проверьте раздел telegram")?;
+	for (key, value) in values {
+		if key == "via" && values["transport"] == "direct" {
+			bot.remove("via");
+			continue;
+		}
+		if !adding && original.get(key) == Some(value) {
+			continue;
+		}
+		let text = value.trim();
+		if text.is_empty() {
+			bot.remove(key);
+			continue;
+		}
+		let value = match key.as_str() {
+			"admins" | "via" => Value::Array(
+				text.split(',')
+					.map(|s| {
+						let s = s.trim();
+						if key == "admins"
+							&& let Ok(id) = s.parse::<i64>()
+						{
+							return json!(id);
+						}
+						json!(s)
+					})
+					.collect(),
+			),
+			"notifications" => json!(text.parse::<bool>()?),
+			_ => json!(text),
+		};
+		bot.insert(key.clone(), value);
+	}
+	let yaml = noyalib::to_string(&root)?;
+	engine::validate(&engine::document(&yaml)?).map_err(|_| {
+ anyhow::anyhow!("Проверьте токен, ID администраторов, транспорт, выходы, IP, HTTPS-адрес, таймер и файлы конфигурации.")
+ })?;
+	Ok(yaml)
+}
+
 fn build(id: &str, values: &Values, existing: &str) -> Result<String> {
+	if id == "telegram" {
+		return bot(values, existing);
+	}
 	if !matches!(id, "dashboard" | "metrics") {
 		return wizard::build(id, values, existing);
 	}
@@ -34,6 +120,57 @@ fn build(id: &str, values: &Values, existing: &str) -> Result<String> {
 }
 
 fn fields(id: &str) -> Vec<Field> {
+	if id == "telegram" {
+		let mut fields = wizard::fields(id, "ru");
+		for field in &mut fields {
+			match field.id {
+				"instance" => field.id = "instanceName",
+				"via" => field.placeholder = "Имена через запятую, пусто — все выходы",
+				_ => (),
+			}
+		}
+		for (id, label, default, placeholder, choices) in [
+			(
+				"transport",
+				"Транспорт",
+				"upstreams",
+				"",
+				retriever_core::fields::choices(&["telegram", "transport"]),
+			),
+			(
+				"notifications",
+				"Уведомления",
+				"false",
+				"",
+				&["false", "true"][..],
+			),
+			("serverIp", "IP сервера", "", "Необязательно", &[][..]),
+			(
+				"doctorUrl",
+				"Адрес Doctor",
+				"",
+				retriever_core::DEFAULT_URL,
+				&[][..],
+			),
+			("rollbackTimeout", "Таймер возврата", "", "5m", &[][..]),
+		] {
+			fields.push(Field {
+				id,
+				label,
+				default: default.into(),
+				placeholder,
+				choices,
+				secret: false,
+			});
+		}
+		fields.sort_by_key(|field| match field.id {
+			"token" | "admins" | "instanceName" => 0,
+			"transport" => 1,
+			"via" => 2,
+			_ => 3,
+		});
+		return fields;
+	}
 	let addr = match id {
 		"dashboard" => "127.0.0.1:9091",
 		"metrics" => "127.0.0.1:9090",
@@ -114,6 +251,9 @@ fn configure(ui: &mut Ui, id: &str, title: &str, existing: &str) -> Result<Optio
 		.iter()
 		.map(|f| (f.id.into(), f.default.clone()))
 		.collect();
+	if id == "telegram" {
+		values = bot_values(&document(existing)?, &fields);
+	}
 	if id == "telegramWeb" && !existing.trim().is_empty() {
 		values.insert("route".into(), "existing".into());
 	}
@@ -121,6 +261,7 @@ fn configure(ui: &mut Ui, id: &str, title: &str, existing: &str) -> Result<Optio
 	loop {
 		let visible: Vec<_> = fields
 			.iter()
+			.filter(|f| !(id == "telegram" && f.id == "via" && values["transport"] == "direct"))
 			.filter(|f| wizard::visible(f.id, |k| values.get(k).cloned().unwrap_or_default()))
 			.collect();
 		let mut items: Vec<_> = visible
@@ -208,15 +349,8 @@ pub(super) fn extras(ui: &mut Ui, yaml: &str) -> Result<Option<String>> {
 		),
 	]
 	.into_iter()
-	.filter(|(id, _)| root.get(*id).is_none())
+	.filter(|(id, _)| *id == "telegram" || root.get(*id).is_none())
 	.collect();
-	if available.is_empty() {
-		ui.show(
-			"Дополнения",
-			"Все разделы уже настроены. Параметры можно изменить в YAML.",
-		)?;
-		return Ok(Some(yaml.to_owned()));
-	}
 	let labels: Vec<_> = available.iter().map(|(_, label)| *label).collect();
 	let mut selected = vec![false; available.len()];
 	while ui.select("Дополнительные возможности", &labels, &mut selected)?
@@ -238,6 +372,55 @@ pub(super) fn extras(ui: &mut Ui, yaml: &str) -> Result<Option<String>> {
 		}
 	}
 	Ok(None)
+}
+
+pub(super) fn editor(ui: &mut Ui, yaml: &str) -> Result<Option<String>> {
+	let mut editor = Editor::open(yaml)?;
+	loop {
+		let mut items = editor.choices();
+		let count = items.len();
+		if editor.root() {
+			items.push("Перенести изменения в черновик");
+		}
+		let mode = editor.mode();
+		if let Some(mode) = &mode {
+			items.insert(
+				0,
+				match mode {
+					EntryMode::Text(_) => "Ввести текст",
+					EntryMode::Yaml => "Ввести YAML в $EDITOR",
+				},
+			);
+		}
+		let Some(i) = ui.detail_menu("Редактор полей", editor.title(), &items, 0)?
+		else {
+			if !editor.back() {
+				return Ok(None);
+			}
+			continue;
+		};
+		if i == 0
+			&& let Some(mode) = mode
+		{
+			let value = match mode {
+				EntryMode::Text(secret) => ui.input(editor.title(), "", secret)?,
+				EntryMode::Yaml => Some(ui.edit("")?),
+			};
+			if let Some(text) = value {
+				editor.input(&text);
+			}
+			continue;
+		}
+		let index = i - usize::from(mode.is_some());
+		if index == count {
+			let note = "Комментарии и форматирование YAML не сохранятся. Файл останется без изменений до отдельного сохранения.";
+			if ui.confirm("Пересобрать черновик?", note)? {
+				return Ok(Some(editor.yaml()?));
+			}
+		} else {
+			editor.select(index);
+		}
+	}
 }
 
 #[cfg(test)]
@@ -285,6 +468,48 @@ mod tests {
 		}
 		let layout = engine::describe(&engine::document(&config)?)?;
 		assert_eq!(layout.entries.len(), 3);
+		Ok(())
+	}
+
+	#[test]
+	fn telegram_form_round_trip_all_settings_and_keep_environment() -> Result<()> {
+		let yaml = "socks: {listen: '127.0.0.1:1080'}\nupstreams: [{name: out,type: direct}]";
+		let fields = fields("telegram");
+		let mut values = bot_values(&document(yaml)?, &fields);
+		for (key, value) in [
+			("token", "123:fixture"),
+			("admins", "17, 18"),
+			("instanceName", "Office"),
+			("serverIp", "192.0.2.1"),
+			("via", "out"),
+			("notifications", "true"),
+			("doctorUrl", "https://example.org/"),
+			("rollbackTimeout", "90s"),
+		] {
+			values.insert(key.into(), value.into());
+		}
+		let yaml = bot(&values, yaml)?;
+		let doc = document(&yaml)?;
+		assert_eq!(doc["telegram"]["admins"], json!([17, 18]));
+		assert_eq!(doc["telegram"]["via"], json!(["out"]));
+		assert_eq!(bot_values(&doc, &fields), values);
+		values.insert("transport".into(), "direct".into());
+		let modified = bot(&values, &yaml)?;
+		assert!(document(&modified)?["telegram"].get("via").is_none());
+		for (key, value) in [
+			("doctorUrl", "http://example.org"),
+			("rollbackTimeout", "0s"),
+			("admins", "-3"),
+			("serverIp", "bad"),
+		] {
+			let mut invalid = values.clone();
+			invalid.insert(key.into(), value.into());
+			assert!(bot(&invalid, &yaml).is_err());
+		}
+		let yaml = modified.replace("Office", "${HOME}");
+		let mut values = bot_values(&document(&yaml)?, &fields);
+		values.insert("notifications".into(), "false".into());
+		assert!(bot(&values, &yaml)?.contains("${HOME}"));
 		Ok(())
 	}
 }

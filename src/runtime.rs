@@ -12,6 +12,9 @@ use anyhow::{Context, Result, bail};
 use noyalib::Value;
 use ports::Worker;
 use std::{
+	fmt,
+	io::ErrorKind,
+	net::SocketAddr,
 	sync::{Arc, Weak},
 	time::{Duration, Instant},
 };
@@ -43,6 +46,10 @@ pub fn disable_forwards(cfg: &mut Config) {
 
 // Только управление живёт дольше тестируемых служб. Его SSH-пул не публикует порты.
 pub async fn run(document: Value) -> Result<()> {
+	run_with(document, None).await
+}
+
+pub(crate) async fn run_with(document: Value, local: Option<&std::path::Path>) -> Result<()> {
 	let mut cfg = config::parse(&document)?;
 	#[cfg(target_os = "linux")]
 	let reverse = reverse_health::address(&cfg)?;
@@ -62,7 +69,7 @@ pub async fn run(document: Value) -> Result<()> {
 		let _ = signal().await;
 		true
 	};
-	if cfg.telegram.is_none() && !cfg.management.controlled() {
+	if local.is_none() && cfg.telegram.is_none() && !cfg.management.controlled() {
 		let net = crate::prepare_for(&mut cfg, true)?;
 		drop(document);
 		let mut worker = Worker::default();
@@ -76,6 +83,9 @@ pub async fn run(document: Value) -> Result<()> {
 			result=worker.failure()=>result,
 		};
 	}
+	// Клиент может подключиться сразу после первого сообщения о готовности порта.
+	#[cfg(target_os = "linux")]
+	let socket = local.and_then(crate::local::bind);
 	let bot = if cfg.telegram.is_some() {
 		Some(Management::prepare(&mut cfg)?)
 	} else {
@@ -89,6 +99,8 @@ pub async fn run(document: Value) -> Result<()> {
 	if let Some(bot) = bot {
 		server.attach(bot);
 	}
+	#[cfg(target_os = "linux")]
+	let _listener = socket.and_then(|socket| crate::local::listen(socket, server.control.clone()));
 	server.run(shutdown).await
 }
 
@@ -174,17 +186,108 @@ pub struct View {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome {
+pub(crate) struct Bind(pub &'static str, pub SocketAddr);
+
+impl fmt::Display for Bind {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		if self.0 == "TCP" {
+			write!(f, "bind {}", self.1)
+		} else {
+			write!(f, "bind {} {}", self.0, self.1)
+		}
+	}
+}
+
+// В цепочке ошибок могут быть пути к ключам, URL с токенами и значения YAML.
+// Через канал управления передаём только категорию и адрес локального входа.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Failure {
+	Bind(Bind, ErrorKind),
+	MissingFile,
+	Permission,
+	Tls,
+	Timeout,
+	Config,
+	Start,
+}
+
+impl Failure {
+	pub(crate) fn classify(error: &anyhow::Error, fallback: Self) -> Self {
+		let kind = error
+			.chain()
+			.find_map(|e| e.downcast_ref::<std::io::Error>())
+			.map(std::io::Error::kind);
+		if let Some(bind) = error.downcast_ref::<Bind>() {
+			return Self::Bind(*bind, kind.unwrap_or(ErrorKind::Other));
+		}
+		match kind {
+			Some(ErrorKind::NotFound) => Self::MissingFile,
+			Some(ErrorKind::PermissionDenied) => Self::Permission,
+			Some(ErrorKind::TimedOut) => Self::Timeout,
+			_ if error.is::<tokio::time::error::Elapsed>() => Self::Timeout,
+			_ if error.is::<tokio_rustls::rustls::Error>() => Self::Tls,
+			_ => fallback,
+		}
+	}
+}
+
+impl fmt::Display for Failure {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.write_str(match self {
+			Self::Bind(Bind(service, addr), kind) => {
+				let reason = match kind {
+					ErrorKind::AddrInUse => "адрес уже занят",
+					ErrorKind::AddrNotAvailable => "адрес недоступен на этой машине",
+					ErrorKind::PermissionDenied => "недостаточно прав",
+					_ => "не удалось открыть порт",
+				};
+				return write!(f, "Вход {service} {addr} — {reason}.");
+			}
+			Self::MissingFile => "Не найден файл или каталог из конфигурации.",
+			Self::Permission => "Недостаточно прав на доступ к ресурсу.",
+			Self::Tls => "Ошибка TLS. Проверьте сертификат и закрытый ключ.",
+			Self::Timeout => "Истекло время ожидания.",
+			Self::Config => "Проверьте параметры конфигурации и учётные данные.",
+			Self::Start => "Ошибка запуска служб. Проверьте каталоги и источники.",
+		})
+	}
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
 	Stale,
 	Kept,
 	RolledBack,
-	StartupRestored,
-	RetryFailed,
+	StartupRestored(Failure),
+	RetryFailed(Failure),
 	Applied,
-	Invalid,
-	Restored,
-	Stopped,
+	Invalid(Failure),
+	Restored(Failure),
+	Stopped(Failure, Option<Failure>),
 }
+
+impl fmt::Display for Outcome {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::Applied => f.write_str("Службы запущены с выбранными настройками."),
+			Self::Stale => f.write_str("Состояние уже изменилось. Откройте настройки заново."),
+			Self::Kept => f.write_str("Таймер отменён. Временная конфигурация сохранится до перезапуска процесса или ручного возврата."),
+			Self::RolledBack => f.write_str("Предыдущая рабочая конфигурация восстановлена."),
+			Self::Invalid(reason) => write!(f, "Проверка не прошла. {reason} Настройки не изменены."),
+			Self::Restored(reason) => write!(f, "Запуск не удался. {reason} Предыдущие настройки восстановлены."),
+			Self::StartupRestored(reason) => write!(f, "Предыдущая конфигурация не запустилась. {reason} Восстановлены стартовые настройки."),
+			Self::RetryFailed(reason) => write!(f, "Не удалось вернуть предыдущую конфигурацию. {reason} Проверьте активные службы. Таймер больше не действует."),
+			Self::Stopped(reason, rollback) => {
+				write!(f, "Запуск не удался. {reason}")?;
+				if let Some(issue) = rollback {
+					write!(f, " Ошибка восстановления. {issue}")?;
+				}
+				f.write_str(" Службы остановлены. Исправьте черновик или верните стартовые настройки.")
+			}
+		}
+	}
+}
+
 pub enum Command {
 	Apply {
 		document: Value,
@@ -223,6 +326,7 @@ pub struct Control {
 	cache_access: Arc<tokio::sync::Mutex<()>>,
 	events: broadcast::Sender<(i64, Outcome)>,
 	resume: Arc<Notify>,
+	pub(crate) refreshing: Arc<tokio::sync::Mutex<()>>,
 }
 impl Control {
 	pub(crate) fn recover(&self) {
@@ -348,11 +452,7 @@ impl Plan {
 	}
 	fn new(document: Arc<Value>, temporary: bool) -> Result<Self> {
 		let mut cfg = config::parse(&document)?;
-		let info = cfg
-			.telegram
-			.as_ref()
-			.map(|_| telegram::Info::describe(&cfg))
-			.transpose()?;
+		let info = Some(telegram::Info::describe(&cfg)?);
 		cfg.desktop_metrics = true;
 		let net = crate::prepare_for(&mut cfg, true)?;
 		Ok(Self {
@@ -416,6 +516,7 @@ impl Supervisor {
 			cache_access: Arc::default(),
 			events: broadcast::channel(16).0,
 			resume: Arc::default(),
+			refreshing: Arc::default(),
 		};
 		Ok((
 			control.clone(),
@@ -474,12 +575,13 @@ impl Supervisor {
 		overlay: Option<Arc<crate::management::Overlay>>,
 		can_restore_current: bool,
 	) -> Outcome {
-		let Ok(plan) = Plan::prepare(document, temporary).await else {
-			return Outcome::Invalid;
+		let plan = match Plan::prepare(document, temporary).await {
+			Ok(plan) => plan,
+			Err(e) => return Outcome::Invalid(Failure::classify(&e, Failure::Config)),
 		};
 		let previous = self.control.current();
 		if timer.is_some() && previous.is_none() {
-			return Outcome::Invalid;
+			return Outcome::Invalid(Failure::Config);
 		}
 		// Очистка из бота может удерживать файл .lock даже после остановки служб.
 		let _cache = self.control.cache_access.lock().await;
@@ -508,21 +610,26 @@ impl Supervisor {
 				self.state.send_replace(Some(view));
 				Outcome::Applied
 			}
-			Err(_) => {
-				if can_restore_current
-					&& let Some(old) = previous
-					&& let Ok(plan) = Plan::prepare(old.document.clone(), old.temporary).await
-					&& let Ok(mut view) = self.worker.install(plan).await
-				{
-					Arc::make_mut(&mut view).trial = old.trial.clone();
-					Arc::make_mut(&mut view).overlay = old.overlay.clone();
-
-					self.state.send_replace(Some(view));
-					return Outcome::Restored;
+			Err(error) => {
+				let cause = Failure::classify(&error, Failure::Start);
+				let mut rollback = None;
+				if can_restore_current && let Some(old) = previous {
+					match Plan::prepare(old.document.clone(), old.temporary).await {
+						Ok(plan) => match self.worker.install(plan).await {
+							Ok(mut view) => {
+								Arc::make_mut(&mut view).trial = old.trial.clone();
+								Arc::make_mut(&mut view).overlay = old.overlay.clone();
+								self.state.send_replace(Some(view));
+								return Outcome::Restored(cause);
+							}
+							Err(e) => rollback = Some(Failure::classify(&e, Failure::Start)),
+						},
+						Err(e) => rollback = Some(Failure::classify(&e, Failure::Config)),
+					}
 				}
 				let _ = self.worker.stop(false).await;
 				self.state.send_replace(None);
-				Outcome::Stopped
+				Outcome::Stopped(cause, rollback)
 			}
 		}
 	}
@@ -538,17 +645,25 @@ impl Supervisor {
 				trial.admin != 0,
 			)
 			.await;
-		if outcome == Outcome::Applied {
-			return Outcome::RolledBack;
-		}
+		let (cause, mut rollback) = match outcome {
+			Outcome::Applied => return Outcome::RolledBack,
+			Outcome::Invalid(cause) | Outcome::Restored(cause) => (cause, None),
+			Outcome::Stopped(cause, secondary) => (cause, secondary),
+			_ => unreachable!(),
+		};
 		if trial.was_temporary
 			&& let Some(base) = self.control.base()
-			&& self
+		{
+			match self
 				.replace_with(base, false, None, None, trial.admin != 0)
 				.await
-				== Outcome::Applied
-		{
-			return Outcome::StartupRestored;
+			{
+				Outcome::Applied => return Outcome::StartupRestored(cause),
+				Outcome::Invalid(issue) | Outcome::Restored(issue) | Outcome::Stopped(issue, _) => {
+					rollback = Some(issue)
+				}
+				_ => unreachable!(),
+			}
 		}
 		// Нельзя возвращать неподтверждённую удалённую пробу после истечения её таймера.
 		// Если прежний порт занят, ждём его освобождения с закрытыми входами.
@@ -556,17 +671,15 @@ impl Supervisor {
 			let _ = self.worker.stop(false).await;
 			self.state.send_replace(None);
 			if self.recovery.is_none() {
-				tracing::error!(
-					"remote trial rollback failed, listeners stopped, retrying in background"
-				);
+				tracing::error!(reason = %cause,"remote trial rollback failed, listeners stopped, retrying in background");
 			}
 			self.recovery = Some((tokio::time::Instant::now() + Duration::from_secs(5), trial));
-			return Outcome::Stopped;
+			return Outcome::Stopped(cause, rollback);
 		}
 		if self.worker.running() {
-			Outcome::RetryFailed
+			Outcome::RetryFailed(cause)
 		} else {
-			Outcome::Stopped
+			Outcome::Stopped(cause, rollback)
 		}
 	}
 
@@ -580,7 +693,7 @@ impl Supervisor {
 					return Outcome::Stale;
 				}
 				let Ok(doc) = self.control.effective(document) else {
-					return Outcome::Invalid;
+					return Outcome::Invalid(Failure::Config);
 				};
 				self.replace(doc, true, trial).await
 			}
@@ -609,19 +722,22 @@ impl Supervisor {
 			}
 			Command::Configure(document) => {
 				if !self.control.same_management(&document) {
-					return Outcome::Invalid;
+					return Outcome::Invalid(Failure::Config);
 				}
 				let document = Arc::new(document);
 				let next = if self.bot.is_some() {
 					let doc = document.clone();
-					let Ok(Ok(new)) = tokio::task::spawn_blocking(move || {
+					let prepared = tokio::task::spawn_blocking(move || {
 						Management::prepare(&mut config::parse(&doc)?)
 					})
-					.await
-					else {
-						return Outcome::Invalid;
-					};
-					Some(new)
+					.await;
+					match prepared {
+						Ok(Ok(new)) => Some(new),
+						Ok(Err(e)) => {
+							return Outcome::Invalid(Failure::classify(&e, Failure::Config));
+						}
+						Err(_) => return Outcome::Invalid(Failure::Config),
+					}
 				} else {
 					None
 				};
@@ -642,7 +758,7 @@ impl Supervisor {
 			}
 			Command::Restore => match self.control.base() {
 				Some(base) => self.replace(base, false, None).await,
-				None => Outcome::Invalid,
+				None => Outcome::Invalid(Failure::Config),
 			},
 			Command::Keep(id) | Command::Undo(id) => {
 				let Some(trial) = self.control.trial().filter(|v| v.id == id) else {
@@ -677,7 +793,7 @@ impl Supervisor {
 						graceful= &mut stop=>break graceful,
 						result=self.rollback(trial)=>result
 					};
-					if admin!=0 { let _=self.control.events.send((admin,result)); }
+					if admin>0 { let _=self.control.events.send((admin,result)); }
 				}
 				_=async {if let Some(at)=retry_at{tokio::time::sleep_until(at).await;}},if retry_at.is_some()=>{
 					let trial=self.recovery.as_ref().unwrap().1.clone();
@@ -719,6 +835,31 @@ mod tests {
 		Apply,
 		Rollback,
 		Drain,
+	}
+
+	#[test]
+	fn startup_failures_ignore_raw_context_and_keep_rollback_cause() {
+		let addr = "127.0.0.1:443".parse().unwrap();
+		let cause = anyhow::Error::new(std::io::Error::new(ErrorKind::AddrInUse, "SECRET"))
+			.context(Bind("SNI", addr))
+			.context("https://user:SECRET@host.invalid/?token=SECRET");
+		let reason = Failure::classify(&cause, Failure::Start);
+		assert_eq!(
+			reason,
+			Failure::Bind(Bind("SNI", addr), ErrorKind::AddrInUse)
+		);
+		let missing =
+			anyhow::Error::new(std::io::Error::new(ErrorKind::NotFound, "/SECRET/key.pem"));
+		let secondary = Failure::classify(&missing, Failure::Config);
+		let status = Outcome::Stopped(reason, Some(secondary));
+		let report = status.to_string();
+		assert!(report.contains("уже занят") && report.contains("Не найден файл"));
+		assert!(!format!("{status:?} {report}").contains("SECRET"));
+		let untrusted = anyhow::anyhow!("bind 10.1.2.3:1234 SECRET");
+		assert_eq!(
+			Failure::classify(&untrusted, Failure::Start),
+			Failure::Start
+		);
 	}
 
 	async fn stop_with_channel(during: During) -> Result<()> {

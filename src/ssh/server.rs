@@ -128,7 +128,9 @@ pub async fn serve(
 	shutdown: crate::net::Shutdown,
 	metrics: Arc<crate::metrics::Metrics>,
 ) -> Result<()> {
-	let socket = TcpListener::bind(cfg.listen).await.context("SSH listen")?;
+	let socket = TcpListener::bind(cfg.listen)
+		.await
+		.context(crate::runtime::Bind("SSH", cfg.listen))?;
 	run_inner(cfg, socket, shutdown, metrics).await
 }
 

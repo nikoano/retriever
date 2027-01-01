@@ -1,6 +1,6 @@
 use super::{Connection, HANDSHAKE, Local, Protocol, Relay, Shutdown};
 use crate::{config::Login, proxy::udp as socks};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use bytes::{BufMut, Bytes, BytesMut};
 use std::{collections::HashMap, io, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
@@ -248,7 +248,11 @@ async fn session(
 }
 
 pub(super) async fn listen(cfg: Local, shutdown: Shutdown) -> Result<()> {
-	let socket = Arc::new(UdpSocket::bind(cfg.listen).await?);
+	let socket = Arc::new(
+		UdpSocket::bind(cfg.listen)
+			.await
+			.context(crate::runtime::Bind("TURN UDP", cfg.listen))?,
+	);
 	let relay = Arc::new(cfg);
 	shutdown.ready().await;
 	let mut sessions = JoinSet::new();

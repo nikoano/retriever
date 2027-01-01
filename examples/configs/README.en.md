@@ -90,6 +90,7 @@ Unless otherwise specified, SOCKS5 and HTTP listen on loopback ports 1080 and 31
 |---|---|---|
 | Four SSH servers, five local SOCKS5 ports, one bot and a shared dashboard | [multi-ssh.yaml](multi-ssh.yaml) · [.env](multi-ssh.env) | `SSH_HOST_DE`, `SSH_HOST_FI`, `SSH_HOST_NL`, `SSH_HOST_US`, `SSH_USER`, `SSH_KEY`, `SSH_KNOWN_HOSTS`, `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_ID` |
 | SOCKS5 with UDP, authenticated SOCKS5 and HTTP on one port, HTTP, HTTPS, TCP tunnel, Prometheus and dashboard | [multi-mixed.yaml](multi-mixed.yaml) · [.env](multi-mixed.env) | `SSH_HOST`, `SSH_USER`, `SSH_KEY`, `SSH_KNOWN_HOSTS`, `PROXY_PASSWORD`, `TLS_CERT`, `TLS_KEY`, `TUNNEL_TARGET`, `DASHBOARD_PASSWORD` |
+| [Shared TLS port](../../docs/en/configuration.md#shared-tls-port) | [shared-sni.yaml](shared-sni.yaml) · [.env](shared-sni.env) | `TG_WEB_DOMAIN`, `TG_WEB_DOMAIN_2`, `TG_WEB_SECRET_1`, `TG_WEB_SECRET_2`, `PROXY_DOMAIN`, `PROXY_PASSWORD`, `MIRROR_DOMAIN`, `MIRROR_PASSWORD`, `SMART_DNS_DOMAIN`, `SMART_DNS_IP` |
 
 In `multi-ssh`, ports 1081, 1082, 1083 and 1084 on `127.0.0.1` use `de`, `fi`, `nl` and `us`, respectively. Each of these ports has a single route. If `de` goes down, new connections on 1081 fail. Port 1085 tries the upstreams in the order specified by `via: [de, fi, nl, us]`. Listeners that reference the same SSH upstream share its connection pool. The `SSH_KNOWN_HOSTS` file must contain the verified keys of all four servers. The bot uses its own upstream order `[fi, de]`. The dashboard is available without a password at `http://127.0.0.1:9091/stats`.
 
@@ -103,6 +104,10 @@ env_file:
 environment:
   - PROXY_PASSWORD
 ```
+
+In `shared-sni`, five hostnames point to the same IP address. The `tg-phone` listener uses `TG_WEB_DOMAIN` and `TG_WEB_SECRET_1`. The `tg-laptop` listener uses `TG_WEB_DOMAIN_2` and `TG_WEB_SECRET_2`. Each listener needs its own [Telegram WEB secret](../../docs/en/configuration.md#telegram-web). Both secrets must be exported to the process environment and passed through `environment` in Compose.
+
+The proxy username is `proxy` and the mirror username is `reader`. The client IP replaces `198.51.100.5` in both `allow` lists for DoH and SNI. `SMART_DNS_IP` is the server’s client-facing IPv4 address. DoT is disabled. All services use a direct upstream.
 
 ## DNS
 

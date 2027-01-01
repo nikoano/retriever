@@ -78,7 +78,7 @@ impl Target {
 	}
 }
 
-fn description(operation: &Operation) -> String {
+pub(crate) fn description(operation: &Operation) -> String {
 	match operation {
 		Operation::Doctor => "Проверить выходы · Doctor".into(),
 		Operation::Route { domain } => format!("Проверить маршрут до {domain}"),

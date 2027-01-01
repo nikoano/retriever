@@ -16,6 +16,7 @@ use ratatui::{
 use retriever_core::{
 	engine::{self, WebAccess, WebKey},
 	fields,
+	local::{Client, Reply, Request},
 };
 use serde_json::Value;
 use std::{
@@ -219,7 +220,12 @@ fn access_state(key: &WebKey) -> &'static str {
 	}
 }
 
-fn telegram_web(ui: &mut Ui, yaml: &str) -> Result<()> {
+fn telegram_web(ui: &mut Ui, path: &Path, yaml: &str) -> Result<()> {
+	if let Ok(mut client) = ui.block_on(Client::connect(path)) {
+		let state = ui.block_on(client.state())?;
+		return active_web(ui, &mut client, &state.web);
+	}
+
 	let inputs = ui
 		.block_on(async { engine::telegram_web_access(&engine::document(yaml)?) })
 		.map_err(|_| {
@@ -248,13 +254,64 @@ fn telegram_web(ui: &mut Ui, yaml: &str) -> Result<()> {
 		}
 	};
 	let web = &inputs[index];
-	let title = format!("Telegram WEB · {} · {}", web.name, web.domain);
+	let online = web.online();
+	access_menu(ui, &web.name, &web.domain, Access::Draft(web), online)
+}
+
+pub(super) fn active_web(ui: &mut Ui, client: &mut Client, names: &[String]) -> Result<()> {
+	let index = match names.len() {
+		0 => {
+			return ui.show(
+				"Telegram WEB",
+				"В действующей конфигурации нет входов Telegram WEB.",
+			);
+		}
+		1 => 0,
+		_ => {
+			let Some(index) = ui.menu("Telegram WEB · действующий вход", names, 0)?
+			else {
+				return Ok(());
+			};
+			index
+		}
+	};
+	let name = &names[index];
+	let Reply::Web { domain, .. } = ui.block_on(client.call(Request::Web(name.clone())))? else {
+		anyhow::bail!("Вход недоступен")
+	};
+	access_menu(ui, name, &domain, Access::Live(client), true)
+}
+
+enum Access<'a> {
+	Draft(&'a WebAccess),
+	Live(&'a mut Client),
+}
+
+fn access_menu(
+	ui: &mut Ui,
+	name: &str,
+	domain: &str,
+	mut access: Access<'_>,
+	online: bool,
+) -> Result<()> {
+	let title = format!("Telegram WEB · {name} · {domain}");
 	let mut selected = 0;
 	loop {
-		let keys = web.list().map_err(|_| {
-			anyhow::anyhow!("Не удалось получить список ключей. Откройте раздел заново.")
-		})?;
-		let online = web.online();
+		let keys = match &mut access {
+			Access::Draft(web) => web.list().map_err(|_| {
+				anyhow::anyhow!(
+					"Проверьте выбранный YAML. Не удалось подтвердить совпадение ключей с работающим входом."
+				)
+			})?,
+			Access::Live(client) => {
+				let Reply::Web { keys, .. } =
+					ui.block_on(client.call(Request::Web(name.into())))?
+				else {
+					anyhow::bail!("Вход недоступен")
+				};
+				keys
+			}
+		};
 		let mut rows = Vec::new();
 		for key in &keys {
 			rows.push(if online {
@@ -284,16 +341,23 @@ fn telegram_web(ui: &mut Ui, yaml: &str) -> Result<()> {
 			continue;
 		};
 		selected = row;
-		if let Err(error) = key_action(ui, web, key, online) {
+		if let Err(error) = key_action(ui, &mut access, name, domain, key, online) {
 			ui.error(error)?;
 		}
 	}
 }
 
-fn key_action(ui: &mut Ui, web: &WebAccess, key: &WebKey, online: bool) -> Result<()> {
-	let owner = format!("«{}» · {}", key.name, web.domain);
+fn key_action(
+	ui: &mut Ui,
+	access: &mut Access<'_>,
+	name: &str,
+	domain: &str,
+	key: &WebKey,
+	online: bool,
+) -> Result<()> {
+	let owner = format!("«{}» · {domain}", key.name);
 	if online {
-		let title = format!("Telegram WEB · {}", web.name);
+		let title = format!("Telegram WEB · {name}");
 		let info = format!("{owner} · {}\n{}", access_state(key), key.summary());
 		let actions: &[&str] = if key.enabled {
 			&["Ссылка и QR-код", "Отключить"]
@@ -316,11 +380,22 @@ fn key_action(ui: &mut Ui, web: &WebAccess, key: &WebKey, online: bool) -> Resul
 				)
 			};
 			if ui.confirm(title, &format!("{owner}\n{note}"))? {
-				web.set_enabled(&key.id, !key.enabled).map_err(|_| {
-					anyhow::anyhow!(
-						"Не удалось изменить состояние ключа. Обновите список и проверьте доступность входа."
-					)
-				})?;
+				match access {
+					Access::Live(client) => {
+						ui.block_on(client.call(Request::Enable(
+							name.into(),
+							key.id.clone(),
+							!key.enabled,
+						)))?;
+					}
+					Access::Draft(web) => {
+						web.set_enabled(&key.id, !key.enabled).map_err(|_| {
+							anyhow::anyhow!(
+								"Не удалось изменить состояние ключа. Обновите список и проверьте доступность входа."
+							)
+						})?;
+					}
+				}
 			}
 			return Ok(());
 		}
@@ -328,44 +403,79 @@ fn key_action(ui: &mut Ui, web: &WebAccess, key: &WebKey, online: bool) -> Resul
 	if ui.confirm("Показать ссылку и QR-код?", &format!(
 		"{owner}\nСсылка и QR-код содержат секрет и дают доступ к прокси. Они будут видны всем, кто видит терминал."
 	))? {
-		connection(ui,web,key)?;
-	}
+let title=format!("Telegram WEB · {name} · {}",key.name);
+ connection(ui,&title,online,|ui|match access{
+ Access::Draft(web)=>web.link(&key.id).map_err(|_|anyhow::anyhow!("Ссылка недоступна. Обновите список.")),
+ Access::Live(client)=>Ok(Zeroizing::new(ui.block_on(client.call(Request::Link(name.into(),key.id.clone())))?.text()?)),
+ })?;
+ }
 	Ok(())
 }
 
-fn connection(ui: &mut Ui, web: &WebAccess, key: &WebKey) -> Result<()> {
-	let current = || {
-		web.link(&key.id).map_err(|_| {
-			anyhow::anyhow!("Ссылка недоступна. Проверьте состояние доступа в обновлённом списке.")
-		})
-	};
-	let link = current()?;
-	let title = format!("Telegram WEB · {} · {}", web.name, key.name);
+fn connection(
+	ui: &mut Ui,
+	title: &str,
+	online: bool,
+	mut current: impl FnMut(&Ui) -> Result<Zeroizing<String>>,
+) -> Result<()> {
+	let link = current(ui)?;
 	let code = QrCode::new(link.as_bytes())
 		.map_err(|_| anyhow::anyhow!("Ссылка не помещается в QR-код"))?;
 	let qr = Zeroizing::new(code.render::<Dense1x2>().build());
 	let mut full = false;
+	let refresh = online.then_some(std::time::Duration::from_millis(500));
 	loop {
-		ui.draw(|frame| connection_frame(frame, &title, &link, &qr, full))?;
-		let Some(key) = ui.key(None)? else { continue };
-		match key.code {
-			KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') => return Ok(()),
-			KeyCode::Tab => full = !full,
-			KeyCode::Char('c' | 'C' | 'с' | 'С') => {
+		ui.draw(|frame| connection_frame(frame, title, &link, &qr, full))?;
+		match ui.key(refresh)?.map(|key| key.code) {
+			Some(KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q')) => return Ok(()),
+			Some(KeyCode::Tab) => full = !full,
+			Some(KeyCode::Char('c' | 'C' | 'с' | 'С')) => {
 				// Копирование в терминале, в том числе через SSH, без внешнего процесса.
-				let text = Zeroizing::new(STANDARD.encode(current()?.as_bytes()));
+				let text = Zeroizing::new(STANDARD.encode(current(ui)?.as_bytes()));
 				let mut output = io::stdout().lock();
 				write!(output, "\x1b]52;c;{}\x07", text.as_str())?;
 				output.flush()?;
 				drop(output);
 				return ui.show(
-					"Telegram WEB · ссылка скрыта",
+					"Ссылка скрыта",
 					"Запрос на копирование отправлен через OSC 52. Если терминал его не поддерживает, ссылку можно выделить вручную. После переноса очистите буфер обмена и его историю.",
 				);
 			}
 			_ => (),
 		}
+		if online {
+			// Ключ могли отключить из Desktop или бота, пока QR оставался на экране.
+			current(ui)?;
+		}
 	}
+}
+
+fn upstream(ui: &mut Ui, yaml: &str) -> Result<()> {
+	let exits = retriever_core::profile::exports(yaml)?;
+	if exits.is_empty() {
+		return ui.show(
+			"Выходы",
+			"Нет выходов для переноса. Проверьте тип подключения, реквизиты и ссылки на файлы.",
+		);
+	}
+	let labels: Vec<_> = exits.iter().map(|e| &e.label).collect();
+	let Some(i) = ui.menu("Перенос выхода из черновика", &labels, 0)?
+	else {
+		return Ok(());
+	};
+	let exit = &exits[i];
+	if ui.confirm(
+		"Показать ссылку и QR-код?",
+		&format!(
+			"{}\nДанные могут содержать пароль, UUID или закрытый ключ.",
+			exit.label
+		),
+	)? {
+		connection(ui, &exit.label, false, |_| {
+			Ok(Zeroizing::new(exit.link.to_string()))
+		})?;
+	}
+	Ok(())
 }
 
 pub(super) fn run(ui: &mut Ui, path: &Path, install: bool) -> Result<bool> {
@@ -396,6 +506,10 @@ pub(super) fn run(ui: &mut Ui, path: &Path, install: bool) -> Result<bool> {
 			"Проверить конфигурацию",
 			"Doctor · проверить выходы через сеть",
 			"Создать заново",
+			"Шаблоны и редактор полей",
+			"Выходы · ссылка и QR-код",
+			"Временно применить · Doctor и откат",
+			"Загрузить настройки процесса в черновик",
 			"Telegram WEB · доступы и QR-коды",
 		];
 		if before.is_some() && file::backup_path(path).exists() {
@@ -430,7 +544,11 @@ pub(super) fn run(ui: &mut Ui, path: &Path, install: bool) -> Result<bool> {
 				.map(|_| None),
 			6 => doctor(ui, &draft).map(|_| None),
 			7 => new_draft(ui),
-			8 => telegram_web(ui, &draft).map(|_| None),
+			8 => form::editor(ui, &draft),
+			9 => upstream(ui, &draft).map(|_| None),
+			10 => super::live::apply(ui, path, &draft).map(|_| None),
+			11 => super::live::load(ui, path),
+			12 => telegram_web(ui, path, &draft).map(|_| None),
 			_ => file::restore(path, before.unwrap_or_default()).map(Some),
 		};
 		match result {

@@ -30,7 +30,10 @@ def docker(*args, **kwargs):
 
 def probe(port, tls, auth):
 	if tls:
-		client = http.client.HTTPSConnection("127.0.0.1", port, context=tls, timeout=3)
+		# Docker публикует порт на loopback. Для SNI и Host используется имя из mirror.publicUrl.
+		host = "mirror.example.com"
+		client = http.client.HTTPSConnection(host, context=tls, timeout=3)
+		client.sock = tls.wrap_socket(socket.create_connection(("127.0.0.1", port), timeout=3), server_hostname=host)
 	else:
 		client = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
 	try:
@@ -310,7 +313,7 @@ def main():
 		keys = root / "tls"
 		keys.mkdir()
 		subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-			"-subj", "/CN=mirror.example.com", "-addext", "subjectAltName=IP:127.0.0.1,DNS:dns.example.com",
+			"-subj", "/CN=mirror.example.com", "-addext", "subjectAltName=DNS:mirror.example.com,DNS:dns.example.com",
 			"-keyout", "tls.key", "-out", "tls.crt"], cwd=keys, check=True, stderr=subprocess.PIPE)
 		# В контейнер монтируется только подкаталог с одноразовыми ключами для UID 65532.
 		keys.chmod(0o755)

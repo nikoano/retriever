@@ -139,7 +139,7 @@ impl Desktop {
 
 	fn listener(&self, i: usize, l: &Listener, cx: &Context<Self>) -> Div {
 		let p = self.colors;
-		let addr = l.listen.clone();
+		let addr = l.https_address().unwrap_or_else(|| l.listen.clone());
 		let name = l.name.clone();
 		let mut entry = p
 			.line()
@@ -158,7 +158,14 @@ impl Desktop {
 				row()
 					.w(px(208.))
 					.gap(px(3.))
-					.child(div().flex_1().truncate().child(addr.clone()))
+					.child(
+						column()
+							.flex_1()
+							.child(div().truncate().child(addr.clone()))
+							.when(addr != l.listen, |col| {
+								col.child(p.note(l.listen.clone()).truncate())
+							}),
+					)
 					.child(tool(
 						cx,
 						("copy", i),

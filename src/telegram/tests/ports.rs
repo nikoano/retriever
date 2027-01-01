@@ -2,7 +2,7 @@ use super::*;
 use crate::{
 	metrics,
 	net::doctor::Probe,
-	runtime::{Command, Outcome, Supervisor},
+	runtime::{Command, Failure, Outcome, Supervisor},
 };
 use std::net::SocketAddr;
 use tokio::{
@@ -99,10 +99,9 @@ dashboard: {{listen: "{dash}"}}
 	assert!(TcpStream::connect(c).await.is_err());
 	TcpStream::connect(b).await?;
 	exchange(&mut client, &mut endpoint).await?;
-	assert_eq!(
-		control.change(Some(doc(busy.local_addr()?)?)).await?,
-		Outcome::Restored
-	);
+	let failed = control.change(Some(doc(busy.local_addr()?)?)).await?;
+	assert!(matches!(failed, Outcome::Restored(_)));
+	assert!(failed.to_string().contains(&busy.local_addr()?.to_string()));
 	assert_eq!(session(), id);
 	crate::health(config::parse(&initial)?).await?;
 	exchange(&mut client, &mut endpoint).await?;
@@ -230,13 +229,16 @@ async fn temporary_bot_cannot_access_another_profiles_base() -> Result<()> {
 				"draft-base" | "config-base" | "config-restore"
 			)));
 		}
-		assert_eq!(control.change(None).await?, Outcome::Invalid);
+		assert_eq!(
+			control.change(None).await?,
+			Outcome::Invalid(Failure::Config)
+		);
 		let revision = control.current().map(|v| v.generation);
 		assert_eq!(
 			control
 				.submit(revision, Command::Configure(doc(18)?))?
 				.await?,
-			Outcome::Invalid
+			Outcome::Invalid(Failure::Config)
 		);
 		assert!(control.base().is_none());
 		assert_eq!(

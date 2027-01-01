@@ -10,6 +10,8 @@
 
 两个服务器示例都使用 `PROXY_DOMAIN` 指定域名，并通过 `UPSTREAM_PASSWORD` 设置密码。自动签发证书要求域名指向此服务器，并允许通过 TCP 443 完成 TLS-ALPN-01 验证。手动配置证书时可设置 `http.tls: {mode: manual, cert: /path/fullchain.pem, key: /path/key.pem}`。
 
+[共用 TLS 端口](configuration.md#共用-tls-端口)时，`http.tls.domain` 指定代理域名，例如 `proxy.example.org`。在 `manual` 模式下，除 `cert` 和 `key` 外还需要此字段。客户端使用该域名连接并在 SNI 中发送它。
+
 ### 内置主题
 
 [proxy-theme.yaml](../../examples/configs/proxy-theme.yaml) 和 [proxy-theme.env](../../examples/configs/proxy-theme.env) 示例默认选用陶艺主题。通过 `http.site.theme` 或 `RETR_HTTP__SITE__THEME` 可以切换主题。二进制文件和容器镜像均包含网站资源，无需挂载网站目录。

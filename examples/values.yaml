@@ -192,6 +192,8 @@ http:
 #       password: ${PROXY_PASSWORD}
 #     tls:
 #       mode: manual
+#       # На общем TLS-порту HTTPS-прокси нужен domain, например proxy.example.org.
+#       # domain: proxy.example.org
 #       cert: ${TLS_CERT}
 #       key: ${TLS_KEY}
 #     site:
@@ -199,7 +201,8 @@ http:
 #       # Другие темы — aggregates, timber, native-plants, architectural-photo.
 #       # Вместо theme в Linux и macOS можно указать каталог с index.html.
 #       # directory: ${SITE_DIRECTORY}
-## Telegram WEB использует свой адрес. Снаружи нужен TCP 443 с передачей TLS на этот вход.
+## Telegram WEB принимает TLS с внешнего TCP 443. В этом примере listen отдельный.
+## Для общего порта у входов совпадают IP и порт, а имена различаются. См. configs/shared-sni.yaml.
 #   - name: tg
 #     type: telegramWeb
 #     listen: 0.0.0.0:9444

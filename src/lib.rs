@@ -3,6 +3,8 @@ mod config;
 pub mod credentials;
 mod dashboard;
 pub mod engine;
+#[cfg(target_os = "linux")]
+pub mod local;
 mod management;
 mod metrics;
 mod mirror;

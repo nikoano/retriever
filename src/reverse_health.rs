@@ -110,7 +110,7 @@ pub async fn check(address: &str) -> Result<bool> {
 	.context("SSH reverse status timed out")?
 }
 
-fn status(net: &Network, temporary: bool) -> u8 {
+pub(crate) fn status(net: &Network, temporary: bool) -> u8 {
 	let ready = net
 		.upstream_stats()
 		.filter_map(|(_, _, pool)| pool)

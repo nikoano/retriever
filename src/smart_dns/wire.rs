@@ -451,6 +451,9 @@ async fn request(req: Request<Body>) -> Result<Vec<u8>, StatusCode> {
 }
 
 async fn http(req: Request<Incoming>, service: Arc<Service>) -> Result<Reply, Infallible> {
+	if !crate::proxy::sni::matches_authority(&req, &service.domain) {
+		return Ok(error(StatusCode::MISDIRECTED_REQUEST));
+	}
 	let data = match request(req.map(Body::new)).await {
 		Ok(data) => data,
 		Err(status) => return Ok(error(status)),

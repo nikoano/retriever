@@ -90,6 +90,7 @@ retriever run -c examples/configs/mirror-local.yaml
 |---|---|---|
 | 四个 SSH 服务器、五个本地 SOCKS5 端口、一个机器人和共享面板 | [multi-ssh.yaml](multi-ssh.yaml) · [.env](multi-ssh.env) | `SSH_HOST_DE`, `SSH_HOST_FI`, `SSH_HOST_NL`, `SSH_HOST_US`, `SSH_USER`, `SSH_KEY`, `SSH_KNOWN_HOSTS`, `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_ID` |
 | 支持 UDP 的 SOCKS5、共用同一端口且需要密码的 SOCKS5 和 HTTP、HTTP、HTTPS、TCP 隧道、Prometheus 和面板 | [multi-mixed.yaml](multi-mixed.yaml) · [.env](multi-mixed.env) | `SSH_HOST`, `SSH_USER`, `SSH_KEY`, `SSH_KNOWN_HOSTS`, `PROXY_PASSWORD`, `TLS_CERT`, `TLS_KEY`, `TUNNEL_TARGET`, `DASHBOARD_PASSWORD` |
+| [共用 TLS 端口](../../docs/zh-CN/configuration.md#共用-tls-端口) | [shared-sni.yaml](shared-sni.yaml) · [.env](shared-sni.env) | `TG_WEB_DOMAIN`, `TG_WEB_DOMAIN_2`, `TG_WEB_SECRET_1`, `TG_WEB_SECRET_2`, `PROXY_DOMAIN`, `PROXY_PASSWORD`, `MIRROR_DOMAIN`, `MIRROR_PASSWORD`, `SMART_DNS_DOMAIN`, `SMART_DNS_IP` |
 
 `multi-ssh` 在 `127.0.0.1` 上监听 1081、1082、1083 和 1084 端口，分别使用 `de`、`fi`、`nl` 和 `us`。这些端口各自只有一个出口。如果 `de` 不可用，端口 1081 上的新连接将失败。端口 1085 按 `via: [de, fi, nl, us]` 指定的顺序尝试各个出口。引用同一 SSH 出口的监听器共享连接池。`SSH_KNOWN_HOSTS` 指定的文件需要包含四个服务器已核实的公钥。机器人使用独立的出口顺序 `[fi, de]`。可通过 `http://127.0.0.1:9091/stats` 免密访问面板。
 
@@ -103,6 +104,10 @@ env_file:
 environment:
   - PROXY_PASSWORD
 ```
+
+`shared-sni` 中的五个域名都指向同一 IP 地址。`tg-phone` 使用 `TG_WEB_DOMAIN` 和 `TG_WEB_SECRET_1`，`tg-laptop` 使用 `TG_WEB_DOMAIN_2` 和 `TG_WEB_SECRET_2`。两个入口分别使用不同的 [Telegram WEB 密钥](../../docs/zh-CN/configuration.md#telegram-web)。进程环境需要包含这两个密钥变量，使用 Compose 时通过 `environment` 传入。
+
+HTTPS 代理的用户名为 `proxy`，镜像服务为 `reader`。DoH 和 SNI 的两个 `allow` 列表中的 `198.51.100.5` 均需改为客户端 IP。`SMART_DNS_IP` 为客户端可访问的服务器 IPv4 地址。DoT 已关闭。所有服务均使用直连出口。
 
 ## DNS
 

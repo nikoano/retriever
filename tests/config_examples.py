@@ -23,6 +23,7 @@ TURN_CLIENT = ["TURN_PEER", "TURN_CLIENT_PRIVATE_KEY", "TURN_SERVER_PUBLIC_KEY"]
 TURN_AUTH = [*TURN_CLIENT, "TURN_ADDRESS", "TURN_USERNAME", "TURN_PASSWORD"]
 PASSTHROUGH = {
 	"telegram-web": ["TG_WEB_SECRET_1", "TG_WEB_SECRET_2"],
+	"shared-sni": ["TG_WEB_SECRET_1", "TG_WEB_SECRET_2"],
 	"multi-mixed": ["PROXY_PASSWORD"],
 	"ssh-https-relay": ["HTTPS_RELAY_PASSWORD"],
 	"ssh-server-host-key": ["SSH_CLIENT_KEY", "SSH_SERVER_HOST_KEY"],
@@ -73,7 +74,8 @@ def fixtures(root, binary):
 		"SMART_DNS_DOMAIN": "dns.example.org", "SMART_DNS_IP": "192.0.2.123",
 		"SMART_DNS_CERT": str(root / "tls.crt"), "SMART_DNS_KEY": str(root / "tls.key"),
 		"MIRROR_URL": "https://mirror.example.org", "MIRROR_DOMAIN": "mirror.example.org",
-		"TG_WEB_DOMAIN": "tg.example.org", "TG_WEB_SECRET_1": "dd" + secrets.token_hex(16), "TG_WEB_SECRET_2": "dd" + secrets.token_hex(16),
+		"TG_WEB_DOMAIN": "tg.example.org", "TG_WEB_DOMAIN_2": "laptop.example.org",
+		"TG_WEB_SECRET_1": "dd" + secrets.token_hex(16), "TG_WEB_SECRET_2": "dd" + secrets.token_hex(16),
 		"PROXY_DOMAIN": "proxy.example.org", "UPSTREAM_ADDRESS": "upstream.example.org:443",
 		"SITE_DIRECTORY": str(EXAMPLES.parent / "site"), "VLESS_DOMAIN": "vless.example.org",
 		"REALITY_SERVER_NAME": "site.example.org", "REALITY_TARGET": "127.0.0.1:9443",

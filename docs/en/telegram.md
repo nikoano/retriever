@@ -126,9 +126,11 @@ Every listener that needs an upstream must have at least one working option in i
 
 “Скачать стартовую” and “Скачать временную” download the startup and temporary configurations respectively without replacing the draft. “Скачать YAML” exports the draft with all edits, including any changes to `telegram`.
 
+If startup fails, the local bot reports the cause and rollback result. A busy port message identifies the listener type and address. Messages omit file paths and YAML contents.
+
 ### Telegram WEB
 
-Under **Настройки → Создать → Шаблоны → Telegram WEB**, the wizard asks for the domain, TLS, site, transport, upstream and limits. The [template](configuration.md#telegram-web) uses a dedicated listener on TCP 443 with a key named `main` and an automatically generated `dd` secret. SSH requires server paths to the private key and `known_hosts`. Other upstreams can be selected in the draft using `via`. Additional keys belong in the server configuration under `keys`. Secrets entered manually remain in chat history.
+Under **Настройки → Создать → Шаблоны → Telegram WEB**, the wizard asks for the domain, TLS, site, transport, upstream and limits. The [template](configuration.md#telegram-web) uses a listener on TCP 443 with a key named `main` and an automatically generated `dd` secret. SSH requires server paths to the private key and `known_hosts`. Other upstreams can be selected in the draft using `via`. Additional keys belong in the server configuration under `keys`. Secrets entered manually remain in chat history.
 
 Under **Настройки → Telegram WEB · доступы**, administrators select a running listener and a named key. The details show sessions, unique IP count, traffic in both directions and last use. Disabling a key after confirmation closes its sessions until it is re-enabled or Retriever restarts. YAML remains unchanged. Permanent revocation requires removing the key from the server configuration.
 
@@ -173,6 +175,6 @@ When a Desktop trial uses the same `telegram` section as the original profile, t
 
 Before confirmation, the bot warns about a public site or an external SOCKS5 listener or dashboard without a password. When using `site.directory`, make sure it contains only public files. Administrators can change ports and access rules, launch a proxy or publish static files with the permissions of the Retriever process. Every administrator can download the settings after you apply them.
 
-Retriever validates the configuration before switching. Unchanged routes and SSH pools stay in service and retain their active connections and counters. Modified or removed listeners close their connections. Changing the upstreams in `via`, their order or their settings also changes the route. A mirror and SmartDNS sharing one port switch together. The `dashboard` and `metrics` ports reopen on configuration changes. If startup fails, Retriever tries to restore the previous settings. If that also fails, use the bot to correct the settings.
+Retriever validates the configuration before switching. Outside the groups being restarted, unchanged routes and SSH pools stay in service and retain their active connections and counters. Modified or removed listeners close their connections. Changing the upstreams in `via`, their order or their settings also changes the route. Changing any listener on a [shared TLS port](configuration.md#shared-tls-port) restarts the group and closes all its connections. The `dashboard` and `metrics` ports reopen on configuration changes. If startup fails, Retriever tries to restore the previous settings. If that also fails, use the bot to correct the settings.
 
 If the startup configuration is available, open **Настройки**, choose “Вернуть стартовую” (Restore startup configuration) and confirm. Restarting the process discards temporary settings and drafts and reloads the startup settings. The bot leaves the original YAML file untouched. Services retain their normal on-disk data, including mirror and ACME caches, according to their respective storage policies.

@@ -919,7 +919,7 @@ impl Desktop {
 				let address = if mirror && allow_mirror {
 					self.state.mirror.clone()
 				} else {
-					tools::local(kind, &entry.listen).map(|p| p.0)
+					tools::local(kind, entry).map(|p| p.0)
 				};
 				let Some(mut url) = address else { continue };
 				if !mirror

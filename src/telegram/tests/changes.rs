@@ -544,6 +544,52 @@ async fn switching_waits_for_cache_users_while_bot_stays_available() -> Result<(
 }
 
 #[tokio::test]
+async fn bind_failure_reports_only_the_address_and_rollback() -> Result<()> {
+	let service = Running::start().await?;
+	let occupied = TcpListener::bind("127.0.0.1:0").await?;
+	let addr = occupied.local_addr()?;
+	let dir = tempfile::tempdir()?;
+	let tls =
+		rcgen::generate_simple_self_signed(vec!["first.invalid".into(), "second.invalid".into()])?;
+	let cert = dir.path().join("SECRET.crt");
+	let key = dir.path().join("SECRET.key");
+	std::fs::write(&cert, tls.cert.pem())?;
+	std::fs::write(&key, tls.signing_key.serialize_pem())?;
+	let mut yaml = String::from("upstreams: [{type: direct}]\nlisteners:\n");
+	for name in ["first", "second"] {
+		yaml.push_str(&format!(
+			"  - name: {name}
+    type: https
+    listen: '{addr}'
+    auth: {{username: admin, password: SECRET}}
+    tls: {{mode: manual, domain: {name}.invalid, cert: '{}', key: '{}'}}
+",
+			cert.display(),
+			key.display()
+		));
+	}
+	let (mut bot, mock) = setup()?;
+	bot.control = Some(service.control.clone());
+	let bot = Arc::new(bot);
+	let mut dialogs = HashMap::new();
+	bot.update(&press(&bot, 17, "draft-import"), &mut dialogs)
+		.await?;
+	bot.update(&message(1, 17, &yaml), &mut dialogs).await?;
+	bot.update(&press(&bot, 17, "draft-apply"), &mut dialogs)
+		.await?;
+	wait_message(&mock, "Применить черновик?").await?;
+	bot.update(&callback(17, &last_button(&mock)), &mut dialogs)
+		.await?;
+	wait_message(&mock, "Предыдущие настройки восстановлены").await?;
+	let text = last_text(&mock);
+	assert!(text.contains(&format!("SNI {addr}")) && text.contains("уже занят"));
+	assert!(!text.contains("SECRET") && !text.contains(&*dir.path().to_string_lossy()));
+	assert!(!service.control.current().unwrap().temporary);
+	TcpStream::connect(service.addr).await?;
+	service.finish().await
+}
+
+#[tokio::test]
 async fn real_doctor_uses_every_exit_and_redacts_errors() -> Result<()> {
 	use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 	let a = TcpListener::bind("127.0.0.1:0").await?;

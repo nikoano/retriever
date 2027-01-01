@@ -85,6 +85,7 @@ async fn manual_tls_serves_full_chain_and_reads_first_key() -> Result<()> {
 	let chain = dir.path().join("chain.pem");
 	let bundle = dir.path().join("bundle.pem");
 	let pem = Tls::Manual {
+		domain: String::new(),
 		cert: chain.clone(),
 		key: bundle.clone(),
 	};
@@ -129,6 +130,7 @@ fn manual_tls_rejects_invalid_material() -> Result<()> {
 	let cert = dir.path().join("endpoint.pem");
 	let key = dir.path().join("key.pem");
 	let cfg = Tls::Manual {
+		domain: String::new(),
 		cert: cert.clone(),
 		key: key.clone(),
 	};

@@ -1,4 +1,5 @@
 use super::*;
+use url::Url;
 
 impl Config {
 	pub fn mobileconfig(&self, dot: bool) -> Result<String> {

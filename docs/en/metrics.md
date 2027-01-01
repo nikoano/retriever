@@ -74,9 +74,9 @@ retriever_ssh_channels
 
 ## Metric reference
 
-Counters ending in `_total` accumulate since the services started. Other metrics report current values. The `service` label distinguishes `socks`, `http`, `mirror`, `tunnel`, `ssh`, `sni` and `vless`. Scrapes do not increment the client connection counters. Metrics with `cache_*` are available when the disk cache is enabled.
+Counters ending in `_total` accumulate since the services started. Other metrics report current values. The `service` label distinguishes `socks`, `http`, `mirror`, `tunnel`, `ssh`, `sni`, `vless` and `telegramWeb`. Scrapes do not increment the client connection counters. Metrics with `cache_*` are available when the disk cache is enabled.
 
-A dedicated HTTPS listener counts connections before TLS starts. On a shared SmartDNS port, the mirror starts counting once SNI identifies it. Totals include failed handshakes. Byte counters track application data after TLS.
+An HTTPS proxy without a domain counts connections from TCP accept. Named Telegram WEB, HTTPS proxy and mirror listeners start counting after SNI selection, including on a [shared TLS port](configuration.md#shared-tls-port). The totals include subsequent handshake failures. Byte counters measure payload after TLS.
 
 As of 0.8.0, [VLESS upstream metrics](vless.md) use `vless-tls`, `vless-tls-vision`, `vless-reality` or `vless-reality-vision` in place of `transport="vless"`. Telegram shows the same names. Use `transport=~"vless-.*"` to match all four modes. The inbound label remains `service="vless"`.
 
@@ -99,7 +99,7 @@ The DNS counters for [SmartDNS](smart-dns.md) combine queries over UDP, TCP, DoT
 | `retriever_connection_errors_total` | Connection handling errors. HTTP statuses are counted separately. |
 | `retriever_received_bytes_total` | Bytes read from clients. |
 | `retriever_sent_bytes_total` | Bytes sent to clients. |
-| `retriever_http_responses_total` | HTTP proxy and mirror responses by status class, with `code` from `1xx` to `5xx`. |
+| `retriever_http_responses_total` | HTTP proxy, Telegram WEB and mirror responses by status class, with `code` from `1xx` to `5xx`. HTTP 421 for a hostname mismatch counts toward `4xx` on the listener selected by SNI. |
 | `retriever_dns_queries_total` | SmartDNS queries processed. |
 | `retriever_dns_proxied_total` | Local DNS responses selected by proxy rules, including empty responses for an unconfigured address family and for HTTPS/SVCB queries. |
 | `retriever_dns_failures_total` | SmartDNS responses with the `SERVFAIL` code. |

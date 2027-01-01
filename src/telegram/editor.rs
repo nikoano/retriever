@@ -27,11 +27,17 @@ pub(super) fn draft(dialog: &Dialog) -> Option<&noyalib::Value> {
 	dialog.wizard.as_ref().map(Wizard::value)
 }
 pub(super) fn invalid(error: Option<&anyhow::Error>) -> Page {
-	Page::new(error.and_then(preflight::meeting_error).unwrap_or(
-		"Проверка не прошла. Проверьте поля, учётные данные, пути и доступность файлов.",
-	))
-	.row([("Настройки", "config")])
-	.back("draft-open")
+	use crate::runtime::{Failure, Outcome};
+	let text = error
+		.and_then(preflight::meeting_error)
+		.map(str::to_owned)
+		.unwrap_or_else(|| {
+			let cause = error.map_or(Failure::Config, |e| Failure::classify(e, Failure::Config));
+			Outcome::Invalid(cause).to_string()
+		});
+	Page::new(text)
+		.row([("Настройки", "config")])
+		.back("draft-open")
 }
 fn import_prompt(text: &str) -> Page {
 	Page::new(text).row([("Отмена", "config")]).back("config")

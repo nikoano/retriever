@@ -62,8 +62,8 @@ retriever generate-mobileconfig -c examples/configs/smart-dns.yaml --dot > dot.m
 - `smartDns.sni.listen` 默认为 `0.0.0.0:443`。对选中的域名，Retriever 根据 `publicIp` 的地址类型返回 A 或 AAAA 记录。若要同时提供两种地址，请在 IPv4 地址之外配置 `publicIpv6`。两个地址都应接受发往 TCP 443 的连接。未配置的地址类型会收到空应答。TTL 为 60 秒。
 - 配置 TLS 后，DoT 默认使用 `smartDns.sni.listen` 的 IP 地址和 TCP 853 端口。`smartDns.doh.listen` 默认与 `smartDns.sni.listen` 相同。DNS over HTTPS（DoH）客户端可使用 `https://dns.example.com/dns-query`。GET 和 POST 均使用 `application/dns-message` 格式。可通过 `enabled: false` 禁用单个监听器。`dot`、`doh` 和 `plain` 中至少需要启用一项。
 - 设置 `tls.mode: auto` 时，Retriever 使用 `smartDns.domain` 申请和续订 Let’s Encrypt 证书。[TLS-ALPN-01](https://letsencrypt.org/docs/challenge-types/) 验证要求 TCP 443 连接到达 Retriever 的 SNI 监听端口，中间服务器不能终止 TLS。状态保存在 `tls.directory` 中。使用 `manual` 模式时，`tls.cert` 和 `tls.key` 应分别指向包含完整证书链和私钥的 PEM 文件。设备必须信任该主机名对应的证书。
-- 与镜像服务共用端口时，请将 `mirror.listen` 和 `smartDns.sni.listen` 设为同一地址，在 `mirror.publicUrl` 中使用 HTTPS，并配置不同的主机名。Retriever 根据 SNI 将连接分配给自身的 DoH 服务、HTTPS 镜像服务或转发代理。手动配置 TLS 的示例见 [YAML](../../examples/configs/smart-dns-shared.yaml) 和 [.env](../../examples/configs/smart-dns-shared.env)。
-- 共用端口时，`smartDns.domain` 不能与 `mirror.publicUrl` 的主机名或[镜像源](sources.md)中的任何附加 `host` 相同。Retriever 将这些镜像域名的请求交给镜像服务处理。`smartDns.access` 和 `smartDns.sni.access` 都不限制镜像服务的访问。
+- [共用 TLS 端口](configuration.md#共用-tls-端口)时，`smartDns.domain` 不能与 Telegram WEB、HTTPS 代理、镜像服务以及[镜像源的 `host` 字段](sources.md)中的域名重复。Retriever 先根据 SNI 选择这些服务，再应用转发规则。`smartDns.access` 和 `smartDns.sni.access` 仅限制 SmartDNS 服务。
+- [手动配置 TLS 的示例](../../examples/configs/smart-dns-shared.yaml)中，`mirror.listen` 和 `smartDns.sni.listen` 使用同一地址，`mirror.publicUrl` 使用 HTTPS。也可使用[环境变量文件](../../examples/configs/smart-dns-shared.env)。
 
 ## 仅提供 DNS 解析
 

@@ -2,10 +2,14 @@ mod activation;
 
 use activation::{Live, Network};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 pub const VPN_RECOVERY_NOTICE: &str =
 	"Сеанс VPN завершился аварийно. Для удаления правил Retriever нажмите «Восстановить сеть»";
+pub const WEB_ENABLED: &str = "Доступ Telegram WEB включён";
+pub const WEB_DISABLED: &str = "Доступ Telegram WEB отключён до перезапуска Retriever";
+pub const WEB_CHANGED: &str = "Доступ Telegram WEB изменился. Проверьте список ключей";
+pub const WEB_OFFLINE: &str = "Сначала запустите сохранённый профиль Telegram WEB";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -34,6 +38,7 @@ pub struct Listener {
 	pub name: String,
 	pub kind: String,
 	pub listen: String,
+	pub domain: Option<String>,
 	pub via: Vec<String>,
 	pub active: u64,
 	pub total: u64,
@@ -41,6 +46,14 @@ pub struct Listener {
 	pub rx: u64,
 	pub tx: u64,
 	pub enabled: bool,
+}
+impl Listener {
+	// Домен нужен и для проверки сертификата, и для выбора входа по SNI.
+	pub fn https_address(&self) -> Option<String> {
+		let domain = self.domain.as_ref()?;
+		let addr = self.listen.parse::<std::net::SocketAddr>().ok()?;
+		Some(format!("{domain}:{}", addr.port()))
+	}
 }
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Startup {
@@ -72,6 +85,7 @@ pub struct State {
 	pub temporary: bool,
 	pub listeners: Vec<Listener>,
 	pub web_inputs: Arc<[engine::WebAccess]>,
+	pub web_exports: Arc<[HashSet<String>]>,
 	pub stats: Arc<engine::Snapshot>,
 	pub certificates: Vec<engine::Certificate>,
 	pub history: Arc<engine::History>,
@@ -191,6 +205,12 @@ impl State {
 		self.running && !self.temporary && !self.disabled.contains(&input.name) && input.online()
 	}
 
+	pub fn web_exportable(&self, index: usize, name: &str) -> bool {
+		self.web_exports
+			.get(index)
+			.is_some_and(|keys| keys.contains(name))
+	}
+
 	pub fn wifi_changed(&self, previous: &Self) -> bool {
 		self.reset != previous.reset
 			|| self.profile != previous.profile
@@ -216,20 +236,16 @@ impl State {
 		self.options = settings.options.clone();
 		self.clients = Arc::new(settings.clients.clone());
 		self.revision += 1;
-		let layout = engine::document(&self.yaml)
-			.and_then(|v| engine::describe(&v))
+		let doc = engine::document(&self.yaml).ok();
+		let mut layout = doc
+			.as_ref()
+			.and_then(|v| engine::describe_profile(v, &self.disabled).ok())
 			.unwrap_or_default();
-		// Пробный запуск меняет список служб, но не сохранённые ключи. Для
-		// выдачи ссылок читаем исходный YAML без подстановки переменных среды.
-		self.web_inputs = if layout.web_inputs.is_empty() {
-			Arc::default()
-		} else {
-			noyalib::from_str(&self.yaml)
-				.ok()
-				.and_then(|v| engine::telegram_web_access(&v).ok())
-				.unwrap_or_default()
-				.into()
-		};
+		self.web_inputs = std::mem::take(&mut layout.web_inputs).into();
+		self.web_exports = doc
+			.as_ref()
+			.map(|doc| exportable_keys(&self.yaml, doc, &self.web_inputs))
+			.unwrap_or_default();
 		self.layout(layout);
 	}
 	fn layout(&mut self, layout: engine::Layout) {
@@ -242,6 +258,7 @@ impl State {
 				name: l.name,
 				kind: l.kind.into(),
 				listen: l.listen,
+				domain: l.domain,
 				via: l.via,
 				..Default::default()
 			})
@@ -269,6 +286,49 @@ impl State {
 		}
 		self.logs.push(self.status.clone());
 	}
+}
+
+// Подстановка меняет только значения. Сопоставляем записи до и после неё,
+// чтобы переменные других ключей и служб не мешали выдаче ссылки.
+fn exportable_keys(
+	yaml: &str,
+	doc: &Value,
+	inputs: &[engine::WebAccess],
+) -> Arc<[HashSet<String>]> {
+	if inputs.is_empty() {
+		return Arc::default();
+	}
+	let Ok(raw) = noyalib::from_str::<Value>(yaml) else {
+		return Arc::default();
+	};
+	let (Some(templates), Some(listeners)) = (
+		raw.get("listeners").and_then(Value::as_sequence),
+		doc.get("listeners").and_then(Value::as_sequence),
+	) else {
+		return Arc::default();
+	};
+	inputs
+		.iter()
+		.map(|web| {
+			let mut result = HashSet::new();
+			if let Some((source, entry)) = templates.iter().zip(listeners).find(|(_, item)| {
+				item.get("type").and_then(Value::as_str) == Some("telegramWeb")
+					&& item.get("name").and_then(Value::as_str) == Some(web.name.as_str())
+			}) && source.get("domain") == entry.get("domain")
+				&& let Some(keys) = entry.get("keys").and_then(Value::as_sequence)
+				&& let Some(seeds) = source.get("keys").and_then(Value::as_sequence)
+			{
+				for (seed, key) in seeds.iter().zip(keys) {
+					if seed.get("secret") == key.get("secret")
+						&& let Some(name) = key.get("name").and_then(Value::as_str)
+					{
+						result.insert(name.to_owned());
+					}
+				}
+			}
+			result
+		})
+		.collect()
 }
 
 // Профиль хранит исходный YAML. Отключённые входы удаляются только из копии для запуска.
@@ -711,6 +771,7 @@ impl Worker {
 		if matches!(
 			action,
 			Action::Save(_)
+				| Action::Check(_)
 				| Action::Clients(_)
 				| Action::Delete
 				| Action::Duplicate(_)
@@ -774,18 +835,11 @@ impl Worker {
 					.web_inputs
 					.get(index)
 					.context("Вход Telegram WEB изменился")?;
-				ensure!(
-					self.state.web_online(input),
-					"Сначала запустите сохранённый профиль Telegram WEB"
-				);
-				input.set_enabled(&id, enabled).map_err(|_| {
-					anyhow::anyhow!("Доступ Telegram WEB изменился. Проверьте список ключей")
-				})?;
-				if enabled {
-					"Доступ Telegram WEB включён"
-				} else {
-					"Доступ Telegram WEB отключён до перезапуска Retriever"
-				}
+				ensure!(self.state.web_online(input), WEB_OFFLINE);
+				input
+					.set_enabled(&id, enabled)
+					.map_err(|_| anyhow::anyhow!(WEB_CHANGED))?;
+				if enabled { WEB_ENABLED } else { WEB_DISABLED }
 			}
 			Action::Catalog(snapshot) => {
 				let saved = snapshot.is_some();
@@ -865,11 +919,11 @@ impl Worker {
 			}
 			Action::Save(yaml) => {
 				ensure!(!yaml.trim().is_empty(), "Пустой профиль");
-				engine::validate(&engine::document(&yaml)?)?;
 				let p = &mut next.profiles[active_index];
+				let names =
+					engine::describe_profile(&engine::document(&yaml)?, &p.disabled)?.entries;
 				p.yaml = yaml;
 				p.subscription = None;
-				let names = engine::describe(&engine::document(&p.yaml)?)?.entries;
 				p.disabled.retain(|n| names.iter().any(|e| e.name == *n));
 				self.commit(next, running).await?;
 				"Профиль сохранён"
@@ -1062,7 +1116,12 @@ impl Worker {
 				"Переподключение SSH запрошено"
 			}
 			Action::Check(yaml) => {
-				engine::validate(&engine::document(&yaml)?)?;
+				if let Some(doc) = engine::active_listeners(
+					engine::document(&yaml)?,
+					&self.settings.profile().disabled,
+				)? {
+					engine::validate(&doc)?;
+				}
 				"Конфигурация корректна"
 			}
 			Action::ClearLog => {
@@ -1263,6 +1322,17 @@ mod tests {
 					"key":pem("test.key","PRIVATE KEY",&cert.signing_key.serialize_der())?}}],
 			"upstreams":[{"type":"direct"}],
 		}).to_string();
+		// Подставлять значения процесса в самом тесте не требуется. Проверяем
+		// соответствие исходного и развёрнутого документов, как в профиле.
+		let expanded = engine::document(&yaml)?;
+		let web = engine::describe(&expanded)?.web_inputs;
+		let template = yaml
+			.replace(secret, "${LAPTOP_SECRET}")
+			.replace(&address.to_string(), "${WEB_LISTEN}");
+		let exports = exportable_keys(&template, &expanded, &web);
+		assert_eq!(exports[0], HashSet::from(["phone".to_owned()]));
+		let no_domain = yaml.replace("desktop.example.org", "${WEB_HOST}");
+		assert!(exportable_keys(&no_domain, &expanded, &web)[0].is_empty());
 		w.perform(Action::Save(yaml.clone())).await?;
 		assert_eq!(w.state.web_inputs.len(), 1);
 		let input = &w.state.web_inputs[0];
@@ -1315,6 +1385,34 @@ mod tests {
 		assert!(w.state.yaml == yaml && w.store.load().await?.profile().yaml == yaml);
 		w.perform(Action::Start).await?;
 		assert!(w.state.web_inputs[0].list()?.iter().all(|key| key.enabled));
+		w.perform(Action::Stop).await?;
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn disabled_listeners_do_not_occupy_ports_when_editing_a_running_profile() -> Result<()> {
+		let _guard = crate::TEST_FORK.read().await;
+		let root = tempfile::tempdir()?;
+		let mut w = test_worker(root.path());
+		let addr = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let yaml = format!(
+			"socks: {{listen: '{addr}'}}\nhttp: {{listen: '127.0.0.1:1'}}\nupstreams: [{{type: direct}}]"
+		);
+		w.perform(Action::Save(yaml.clone())).await?;
+		w.perform(Action::Toggle("http".into())).await?;
+		w.perform(Action::Start).await?;
+		let changed = yaml.replace("127.0.0.1:1'", &format!("{addr}'"));
+		w.perform(Action::Check(changed.clone())).await?;
+		w.perform(Action::Save(changed.clone())).await?;
+		assert_eq!(w.state.listeners.len(), 2);
+		assert!(w.state.running && w.state.disabled == ["http"]);
+		assert!(w.perform(Action::Toggle("http".into())).await.is_err());
+		assert!(w.state.running && w.state.disabled == ["http"]);
+		assert!(w.store.load().await?.profile().yaml == changed);
+		let mut socket = TcpStream::connect(addr).await?;
+		socket.write_all(&[5, 1, 0]).await?;
+		assert_eq!(socket.read_u16().await?, 0x0500);
+		drop(socket);
 		w.perform(Action::Stop).await?;
 		Ok(())
 	}

@@ -80,7 +80,7 @@ Retriever 先读取 YAML 文件并替换变量，再应用 `RETR_*` 环境变量
 
 ### 通过 Telegram 临时配置
 
-可以使用[机器人向导](telegram.md)中的按钮创建配置或导入 YAML。应用或回滚配置时，未更改路由上的连接会保留。配置发生变化的入口以及依赖已修改出口的入口会重启。SmartDNS 和镜像共用端口时会一起重启。每次切换时都会更新管理端口。临时配置仅保存在内存中，恢复原配置或重启进程后失效。自定义网站目录中只应包含公开文件。
+可以使用[机器人向导](telegram.md)中的按钮创建配置或导入 YAML。应用或回滚配置时，重启组以外的未更改路由会保留连接。配置发生变化的入口以及依赖已修改出口的入口会重启。修改[共用 TLS 端口](#共用-tls-端口)的任一入口时，整组入口都会重启。每次切换时都会更新管理端口。临时配置仅保存在内存中，恢复原配置或重启进程后失效。自定义网站目录中只应包含公开文件。
 
 在私聊中使用 Doctor 检查草稿中的出口。每次应用前，机器人都会自动重新检查。在启动配置中通过 `telegram.doctorUrl` 和 `telegram.rollbackTimeout` 指定检查地址和可选的试用时长。默认值为 `https://registry-1.docker.io/v2/` 和 `5m`。取消计时器后，临时配置仅保留在内存中。
 
@@ -167,15 +167,38 @@ SOCKS5 支持 TCP CONNECT 和可选的 [UDP ASSOCIATE](udp.md)。需在各个入
 
 新请求到达时，Retriever 会重试。仓库返回 401 或 404 等状态码不会触发出口切换。已建立的数据流继续使用原出口。下载中断后，客户端需要重新发起请求。
 
+### 共用 TLS 端口
+
+[五个域名的示例](../../examples/configs/shared-sni.yaml)在同一进程中通过 `0.0.0.0:443` 提供两个 Telegram WEB 入口、一个 HTTPS 代理、镜像服务和 SmartDNS。也可使用[环境变量文件](../../examples/configs/shared-sni.env)。IP 地址和端口都相同时，Retriever 自动将入口组成一组。例如，`127.0.0.1:443` 与 `0.0.0.0:443` 存在监听冲突，无法组成一组。
+
+客户端在 TLS ClientHello 中发送服务器名称（SNI）。同一监听地址上的每个域名只能对应一个入口。每个入口保留自己的 TLS、访问控制和 `via` 设置。
+
+| 入口 | 域名来源 |
+|---|---|
+| [Telegram WEB](#telegram-web) | 每个 `telegramWeb` 入口的 `domain` |
+| [HTTPS 代理](https.md) | 启用 TLS 的 `http` 或 `https` 入口的 `tls.domain`。共用端口时，`manual` 模式除 `cert` 和 `key` 外还需要这个字段 |
+| [镜像服务](#镜像服务与-tls) | `mirror.publicUrl` 中 HTTPS 地址的主机名以及[镜像源](sources.md)的所有附加 `host` |
+| [SmartDNS](smart-dns.md) | DoH 使用 `smartDns.domain`。示例中的 `smartDns.doh.listen` 和 `smartDns.sni.listen` 使用同一地址 |
+
+访问 Telegram WEB、镜像服务、DoH 和 [HTTPS 代理提供的网页](https.md)时，HTTP 主机名（`Host` 或 `:authority`）必须与 SNI 一致，否则 Retriever 返回 HTTP 421。使用 CONNECT 或绝对 URL 进行代理转发时，目标主机名可以与代理主机名不同。
+
+即使地址上只有一个入口，也会检查配置的域名。即使共用证书，停用其他入口后，剩余的 HTTPS 代理也不会接受已停用的域名。单独的 HTTPS 代理可使用手动 TLS 和包含 IP 地址的证书，省略 `tls.domain` 后通过 IP 连接。DoH 和 DoT 使用 `smartDns.domain`。HTTPS 镜像的 `publicUrl` 使用域名时，客户端应使用该域名或对应的附加 `host`。仓库专用端口使用镜像主域名。
+
+域名精确匹配优先。在 `smartDns.sni.listen` 地址上，其他域名按 [SmartDNS 规则](routing.md)处理。只有客户端有权使用 SNI 代理且路由为 `proxy` 时才会转发。未设置规则时，未知域名将被拒绝。共用端口始终拒绝不带 SNI 的连接。
+
+SmartDNS 为可选项。去掉示例中的 `smartDns` 后，其余四个域名仍可共用端口。DoT、普通 DNS、镜像源的附加端口以及其他服务需要独立的监听地址。更改组内任一入口或增减成员都会重启整组入口。如果同一个 SmartDNS 服务的 DoH 和 SNI 分别共用两个地址，这两个地址上的所有关联入口都会一起重启。
+
+自动签发证书要求五个域名均指向服务器，公网 TCP 443 将 TLS 连接直接转交给 Retriever，中间设备不能终止 TLS。手动配置时，每个入口的证书需要覆盖该入口的所有域名。设置环境变量后可通过 `retriever check -c examples/configs/shared-sni.yaml` 验证配置。
+
 ### Telegram WEB
 
 `telegramWeb` 入口通过 HTTPS 和 WebView 接受支持 [WEB v1](https://github.com/telegramdesktop/tproxy-server/blob/master/PROTOCOL.md) 的 Telegram 客户端。Retriever 从每个流的 MTProxy 头中读取数据中心编号，通过 `via` 指定的出口连接对应的数据中心。[SSH 示例](../../examples/configs/telegram-web.yaml)的出口只需允许 TCP 转发的 OpenSSH，无需单独部署 MTProxy、机器人或 SmartDNS。
 
 在 Desktop 或终端向导 `retriever setup` 中，**Telegram WEB** 可设置公开网站、TLS、传输方式和限制。出口可选择直连、新建 SSH 或已有出口。新建 SSH 出口的队列允许 512 个请求，使用已有出口时保留原来的连接池设置。第一个密钥默认命名为 `main`，密钥值留空时自动生成。
 
-终端中的 **Telegram WEB · доступы и QR-коды** 列出草稿内的密钥。本地运行中的入口与草稿的名称、域名、监听地址和密钥列表相同时，也可以查看统计信息和临时禁用密钥。Linux 使用同一网络命名空间中的抽象 Unix 套接字，仅进程所有者和 root 可操作。离线时可查看 YAML 中的链接和二维码。Tab 切换全屏二维码，C 通过 OSC 52 请求复制到剪贴板，Enter 或 Esc 隐藏凭据。[机器人](telegram.md#telegram-web)也提供模板和连接链接。
+终端中的 **Telegram WEB · доступы и QR-коды** 显示运行中进程的有效密钥，包括临时配置。草稿中的更改不会影响此列表。离线时可从草稿获取链接。如果检测到相同地址和域名的入口使用不同密钥列表，则禁止导出。Linux 仅允许同一网络命名空间中的进程所有者和 root 操作。Tab 切换全屏二维码，C 通过 OSC 52 请求复制到剪贴板，Enter 或 Esc 隐藏凭据。[机器人](telegram.md#telegram-web)也提供模板和连接链接。
 
-`TG_WEB_DOMAIN` 是专用域名，不含协议和端口。公网 TCP 443 必须通往独立的 TLS 监听地址。SmartDNS 和其他入口不能共用相同的地址和端口。`tls.mode: auto` 使用 `domain` 申请证书，手动模式需要 `cert` 和 `key`。普通请求由 `site` 处理。网站与 WEB 同源，`site.directory` 中只能放置可信文件。
+`TG_WEB_DOMAIN` 是专用域名，不含协议和端口。公网 TCP 443 必须指向 TLS 监听地址，该地址可以与[其他入口共用](#共用-tls-端口)。`tls.mode: auto` 使用 `domain` 申请证书，手动模式需要 `cert` 和 `key`。普通请求由 `site` 处理。网站与 WEB 同源，`site.directory` 中只能放置可信文件。
 
 每个入口必须提供非空的 `keys` 列表。每项的 `name` 为 1 至 48 个字符，`secret` 以 `dd` 开头，后接 32 位十六进制数字。名称与密钥值都必须唯一。入口级别的旧字段 `secret` 已不再接受。将原值移入列表即可保留旧链接。名称仅供管理员识别。持有链接 `tg://webproxy?server=<域名>&secret=<含 dd 的完整密钥>` 的人均可使用代理。链接、密钥以及带 `bridge` 参数的页面 URL 不应写入日志。
 
@@ -188,7 +211,9 @@ retriever check -c examples/configs/telegram-web.yaml
 retriever run -c examples/configs/telegram-web.yaml
 ```
 
-新增、改名或更换密钥需要修改 YAML 并重启。Desktop、终端和机器人可临时禁用或重新启用运行中的密钥。禁用会立即关闭该密钥的会话和流，并使相关令牌失效。其他密钥的连接不受影响。**禁用状态仅保存在内存中。** 如需永久撤销，管理员须从配置中移除该项并重启 Retriever。移除最后一个密钥时，需要删除入口或换用新密钥。
+新增、改名或更换密钥可以通过配置直接应用，也可使用机器人和 Desktop 的临时 YAML，无需重启整个进程。变更会重启受影响的入口及其所在组。如需重启后保留，应写入主配置。
+
+Desktop、终端和机器人可以禁用或重新启用密钥。禁用会立即关闭会话和流、中止未完成的请求读取并使令牌失效。同一实例内域名和密钥值相同的所有链接都会被禁用，更改 `listen`、改名或回滚临时配置后仍保持禁用。其他链接不受影响。**禁用状态仅保存在内存中**，直至再次启用密钥或重启 Retriever 实例。如需永久撤销，管理员须从主 YAML 中移除该项。移除最后一个密钥时，需要删除入口或换用新密钥。
 
 每个密钥的统计信息包括 WEB 会话数、活动会话建立时的不同来源 IP 数量、双向流量字节数和上次使用时间。请求重试不会重复计入流量。进程重启后统计清零。
 
@@ -426,7 +451,7 @@ upstreams:
 
 从 0.1.1 起，`auto` 模式下新签发的证书使用 ECDSA P-256 密钥。证书有效期过了三分之二时，Retriever 开始续期。从 0.1.0 升级时，请保留 `tls.directory` 指定的 ACME 目录及其内容。Retriever 会读取已有的 P-384 证书和 ACME 账户密钥。续期后，Retriever 使用新的证书文件。包含旧私钥的原文件仍保留在同一目录下。
 
-`http` 监听端口也支持相同的 `tls` 配置。如果 HTTP 代理和镜像服务都使用 `auto`，需要为两者分配不同的域名，并将各域名的 TLS-ALPN-01 验证请求转发到相应的监听端口。如需共用域名，可以手动配置证书。没有独立源的共享镜像服务和未启用网站的 HTTP 代理可以仅在外部终止 TLS。网站的 TLS 连接由 Retriever 处理。VLESS 则根据配置使用 TLS 或 REALITY。
+`http` 监听端口也支持相同的 `tls` 配置。如果 HTTP 代理和镜像服务都使用 `auto`，需要为两者分配不同的域名，并将各域名的 TLS-ALPN-01 验证请求转发到相应的监听端口。即使手动配置证书，[共用 TLS 端口](#共用-tls-端口)的入口也必须使用不同域名。没有独立源的共享镜像服务和未启用网站的 HTTP 代理可以仅在外部终止 TLS。网站的 TLS 连接由 Retriever 处理。VLESS 则根据配置使用 TLS 或 REALITY。
 
 请将 `mirror.publicUrl` 设为规范地址，包含协议，不含路径和末尾斜杠。建议使用独立域名，避免与其他应用共用域名或 Cookie。共享地址仅供读取，默认要求提供密码。`reader` 和 `admin` 拥有相同权限。支持 HTTP Basic 身份验证、Bearer 令牌和 Cargo 令牌。
 

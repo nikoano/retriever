@@ -11,7 +11,7 @@ use tokio_rustls_acme::{
 use url::Url;
 use x509_parser::prelude::{ASN1Time, parse_x509_certificate};
 
-pub(super) fn domain(input: &str) -> Option<String> {
+pub(crate) fn domain(input: &str) -> Option<String> {
 	if input.chars().any(|c| c.is_whitespace() || c.is_control()) || input.len() > 4096 {
 		return None;
 	}
@@ -331,12 +331,34 @@ impl Bot {
 		page.paged(start, n, step, key)
 	}
 
+	fn diagnostic(&self) -> Diagnostic<'_> {
+		Diagnostic {
+			net: &self.net,
+			rules: self.rules.as_deref(),
+			info: &self.info,
+		}
+	}
+	#[cfg(test)]
+	pub(super) fn explain(&self, host: &str, ips: &[IpAddr], status: &str) -> Page {
+		self.diagnostic().explain(host, ips, status)
+	}
+	pub(super) async fn diagnose(&self, host: &str) -> Page {
+		self.diagnostic().page(host).await
+	}
+}
+
+pub(crate) struct Diagnostic<'a> {
+	pub net: &'a Arc<Network>,
+	pub rules: Option<&'a Rules>,
+	pub info: &'a Info,
+}
+
+impl Diagnostic<'_> {
 	async fn probe(&self, host: &str) -> Result<(Vec<IpAddr>, String)> {
 		let start = Instant::now();
 		let route = self.net.diagnostic_route();
 		let rules = self
 			.rules
-			.as_deref()
 			.filter(|_| self.info.smart_domain.as_deref() != Some(host));
 		let forbidden = self
 			.info
@@ -367,10 +389,10 @@ impl Bot {
 		))
 	}
 
-	pub(super) fn explain(&self, host: &str, ips: &[IpAddr], status: &str) -> Page {
+	fn explain(&self, host: &str, ips: &[IpAddr], status: &str) -> Page {
 		let mut text = format!("🔍 {host}\nС сервера Retriever\n{status}");
 		let own = self.info.smart_domain.as_deref() == Some(host);
-		if !own && let Some(rules) = &self.rules {
+		if !own && let Some(rules) = self.rules {
 			if ips.is_empty() {
 				if rules.uses_ip() && rules.domain(host).is_none() {
 					text.push_str("\nБез IP невозможно определить маршрут");
@@ -407,7 +429,7 @@ impl Bot {
 			.back("diagnose")
 	}
 
-	pub(super) async fn diagnose(&self, host: &str) -> Page {
+	pub(crate) async fn page(&self, host: &str) -> Page {
 		let (ips, status) = match self.probe(host).await {
 			Ok(report) => report,
 			Err(_) => match timeout(
@@ -425,7 +447,8 @@ impl Bot {
 		};
 		self.explain(host, &ips, &status)
 	}
-
+}
+impl Bot {
 	pub(super) async fn certificates(&self) -> (String, Vec<String>) {
 		let mut lines = Vec::new();
 		let mut alerts = Vec::new();

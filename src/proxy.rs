@@ -34,6 +34,7 @@ use tokio_rustls::{
 use tokio_rustls_acme::{AcmeAcceptor, AcmeConfig, CertCache, caches::DirCache};
 
 mod site;
+pub(crate) mod sni;
 pub(crate) mod udp;
 
 pub use site::Site;
@@ -47,7 +48,7 @@ pub fn error(code: StatusCode) -> Reply {
 
 pub fn tls_check(cfg: &Tls) -> Result<Option<ServerConfig>> {
 	match cfg {
-		Tls::Manual { cert, key } => {
+		Tls::Manual { cert, key, .. } => {
 			let chain = CertificateDer::pem_file_iter(cert)?.collect::<Result<Vec<_>, _>>()?;
 			let key = PrivateKeyDer::pem_file_iter(key)?
 				.next()
@@ -196,6 +197,14 @@ impl Accept {
 	}
 
 	pub(crate) async fn accept(self, io: impl crate::Io + 'static) -> Result<Option<BoxIo>> {
+		self.accept_for(io, None).await
+	}
+
+	pub(crate) async fn accept_for(
+		self,
+		io: impl crate::Io + 'static,
+		domain: Option<&str>,
+	) -> Result<Option<BoxIo>> {
 		let Some(cfg) = self.normal else {
 			return Ok(Some(Box::new(io)));
 		};
@@ -207,6 +216,13 @@ impl Accept {
 		} else {
 			LazyConfigAcceptor::new(Default::default(), io).await?
 		};
+		if let Some(name) = domain {
+			let sni = start
+				.client_hello()
+				.server_name()
+				.and_then(crate::config::fields::normalize_domain);
+			ensure!(sni.as_deref() == Some(name), "unexpected TLS server name");
+		}
 		Ok(Some(Box::new(start.into_stream(cfg).await?)))
 	}
 }
@@ -223,6 +239,17 @@ pub enum App {
 	Mixed { socks: Arc<App>, http: Arc<App> },
 	Tunnel(String, u16),
 }
+impl App {
+	fn http_service(&self) -> Service {
+		match self {
+			Self::TelegramWeb(_) => Service::TelegramWeb,
+			Self::Http(..) => Service::Http,
+			Self::Mirror(_) => Service::Mirror,
+			_ => unreachable!(),
+		}
+	}
+}
+
 pub async fn listener(addr: SocketAddr, tls: Tls, app: App, net: Arc<Network>) -> Result<()> {
 	listener_with_accept(addr, Accept::new(&tls)?, app, net).await
 }
@@ -235,7 +262,7 @@ pub(crate) async fn listener_with_accept(
 ) -> Result<()> {
 	let socket = TcpListener::bind(addr)
 		.await
-		.with_context(|| format!("bind {addr}"))?;
+		.context(crate::runtime::Bind("TCP", addr))?;
 	// Неудачный bind второго экземпляра не должен подменять управление первым.
 	if let App::TelegramWeb(web) = &app {
 		web.register(&net);
@@ -314,7 +341,7 @@ pub(crate) async fn listener_with_accept(
 							Some(connection) => Box::new(connection.measure(io)),
 							None => io,
 						};
-						serve(stream, app, net, slot, endpoints, Some(peer))
+						serve(stream, app, net, slot, endpoints, peer, None)
 							.await
 							.is_err()
 					}
@@ -331,32 +358,6 @@ pub(crate) async fn listener_with_accept(
 		});
 	}
 }
-pub(crate) async fn shared_mirror(
-	io: BoxIo,
-	accept: Accept,
-	limit: std::time::Duration,
-	app: Arc<App>,
-	net: Arc<Network>,
-	slot: Arc<tokio::sync::OwnedSemaphorePermit>,
-) -> Result<()> {
-	let metrics = net.metrics.clone();
-	let connection = metrics.enabled.then(|| metrics.connection(Service::Mirror));
-	let result = async {
-		let Some(io) = timeout(limit, accept.accept(io)).await?? else {
-			return Ok(());
-		};
-		let stream: BoxIo = match connection {
-			Some(connection) => Box::new(connection.measure(io)),
-			None => io,
-		};
-		serve(stream, app, net, slot, None, None).await
-	}
-	.await;
-	if result.is_err() && metrics.enabled {
-		metrics.fail(Service::Mirror);
-	}
-	result
-}
 
 async fn serve(
 	mut io: BoxIo,
@@ -364,7 +365,8 @@ async fn serve(
 	net: Arc<Network>,
 	slot: Arc<tokio::sync::OwnedSemaphorePermit>,
 	endpoints: Option<udp::Endpoints>,
-	peer: Option<std::net::IpAddr>,
+	peer: IpAddr,
+	sni: Option<Arc<str>>,
 ) -> Result<()> {
 	match app.as_ref() {
 		App::Vless(cfg) => return crate::vless::serve(io, cfg, net).await,
@@ -404,34 +406,39 @@ async fn serve(
 				let slot = slot.clone();
 				let app = app.clone();
 				let net = net.clone();
+				let sni = sni.clone();
 				async move {
 					let metrics = net.metrics.clone();
-					let (service, result) = match app.as_ref() {
-						App::Hub(hub) => return Ok(hub.serve(req).await),
-						App::Dashboard(dashboard) => return Ok(dashboard.serve(&req).await),
-						App::Metrics(auth, cache) => {
-							return Ok::<_, Infallible>(crate::metrics::serve(
-								&req,
-								&net,
-								cache.as_deref(),
-								auth.as_ref(),
-							));
+					// У CONNECT и абсолютного URL имя назначения задаёт клиент прокси.
+					let result = if let Some(host) = sni.as_deref()
+						&& !(matches!(app.as_ref(), App::Http(..))
+							&& req.uri().authority().is_some())
+						&& !sni::matches_authority(&req, host)
+					{
+						Ok(error(StatusCode::MISDIRECTED_REQUEST))
+					} else {
+						match app.as_ref() {
+							App::Hub(hub) => return Ok(hub.serve(req).await),
+							App::Dashboard(dashboard) => return Ok(dashboard.serve(&req).await),
+							App::Metrics(auth, cache) => {
+								return Ok::<_, Infallible>(crate::metrics::serve(
+									&req,
+									&net,
+									cache.as_deref(),
+									auth.as_ref(),
+								));
+							}
+							App::TelegramWeb(web) => web.serve(req, net, peer).await,
+							App::Http(auth, site) => {
+								forward(req, auth.as_ref(), site.as_ref(), net, slot).await
+							}
+							App::Mirror(gateway) => gateway.serve(req, &net).await,
+							_ => unreachable!(),
 						}
-						App::TelegramWeb(web) => (
-							Service::TelegramWeb,
-							web.serve(req, net, peer.expect("WEB uses a dedicated TCP listener"))
-								.await,
-						),
-						App::Http(auth, site) => (
-							Service::Http,
-							forward(req, auth.as_ref(), site.as_ref(), net, slot).await,
-						),
-						App::Mirror(gateway) => (Service::Mirror, gateway.serve(req, &net).await),
-						_ => unreachable!(),
 					};
 					let r = result.unwrap_or_else(|_| error(StatusCode::BAD_GATEWAY));
 					if metrics.enabled {
-						metrics.response(service, r.status());
+						metrics.response(app.http_service(), r.status());
 					}
 					Ok::<_, Infallible>(r)
 				}

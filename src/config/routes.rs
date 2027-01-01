@@ -98,6 +98,18 @@ impl Input {
 			Self::Ssh(_) => "ssh",
 		}
 	}
+	pub(crate) fn domain(&self) -> Option<&str> {
+		match self {
+			Self::TelegramWeb(w) => Some(&w.domain),
+			Self::Http(l) => match &l.tls {
+				Tls::Auto { domain, .. } | Tls::Manual { domain, .. } if !domain.is_empty() => {
+					Some(domain)
+				}
+				_ => None,
+			},
+			_ => None,
+		}
+	}
 	pub fn tls(&self) -> Option<&Tls> {
 		match self {
 			Self::Http(l) => Some(&l.tls),
@@ -177,7 +189,7 @@ impl Identity {
 	}
 
 	fn tls(&mut self, tls: &Tls) {
-		if let Tls::Manual { cert, key } = tls {
+		if let Tls::Manual { cert, key, .. } = tls {
 			self.file(Some(cert));
 			self.file(Some(key));
 		}
@@ -376,7 +388,13 @@ impl TryFrom<Raw> for Config {
 				}
 				"mixed" => Input::Mixed(typed(&item)?),
 				"http" | "https" => {
-					let l: Listener = typed(&item)?;
+					let mut l: Listener = typed(&item)?;
+					if let Tls::Auto { domain, .. } = &mut l.tls
+						&& !domain.is_empty()
+					{
+						*domain = fields::normalize_domain(domain)
+							.context("invalid HTTP proxy tls.domain")?;
+					}
 					ensure!(
 						kind != "https" || !matches!(l.tls, Tls::Off),
 						"https listener requires TLS"
@@ -533,6 +551,155 @@ mod tests {
 		}
 		pair("127.0.0.1", "127.0.0.2")?;
 		pair("0.0.0.0", "[::1]")?;
+		Ok(())
+	}
+
+	const SHARED: &str = r#"
+upstreams: [{type: direct}]
+listeners:
+  - name: chat
+    type: telegramWeb
+    listen: '127.0.0.1:9443'
+    domain: Chat.Example.org.
+    keys: [{name: demo, secret: dd000102030405060708090a0b0c0d0e0f}]
+    tls: {mode: manual, cert: chat.pem, key: chat.key}
+    site: {theme: ceramics}
+  - name: work
+    type: telegramWeb
+    listen: '127.0.0.1:9443'
+    domain: work.example.org
+    keys: [{name: demo, secret: dd11111111111111111111111111111111}]
+    tls: {mode: auto}
+    site: {theme: timber}
+  - name: edge
+    type: https
+    listen: '127.0.0.1:9443'
+    tls: {mode: manual, cert: edge.pem, key: edge.key, domain: Bücher.Example.}
+  - name: second
+    type: http
+    listen: '127.0.0.1:9443'
+    tls: {mode: auto, domain: Other.Example.org.}
+"#;
+
+	const DNS_AND_MIRROR: &str = r#"
+smartDns:
+  name: resolver
+  domain: DNS.Example.org.
+  tls: {mode: manual, cert: dns.pem, key: dns.key}
+  sni: {listen: '127.0.0.1:9443'}
+  dot: {enabled: false}
+  doh: {listen: '127.0.0.1:8443'}
+  publicIp: 192.0.2.1
+  rules: {proxy: {domains: [example.net]}}
+mirror:
+  name: packages
+  listen: '127.0.0.1:8443'
+  publicUrl: https://mirror.example.org
+  auth: {password: test}
+  tls: {mode: manual, cert: mirror.pem, key: mirror.key}
+  sources:
+    npm:
+      home: {url: 'https://origin.example.com/', host: npm.example.org}
+      other: {url: 'https://other.example.com/', port: 5443}
+"#;
+
+	fn config(yaml: &str) -> Result<Config> {
+		parse(&noyalib::from_str(yaml)?)
+	}
+
+	#[test]
+	fn shared_listeners_are_grouped_by_exact_socket_and_effective_names() -> Result<()> {
+		let main: SocketAddr = "127.0.0.1:9443".parse()?;
+		let doh: SocketAddr = "127.0.0.1:8443".parse()?;
+		let cfg = config(SHARED)?;
+		let groups = cfg.sni_groups()?;
+		assert_eq!(cfg.local_listeners(), [main]);
+		assert_eq!(groups.len(), 1);
+		assert_eq!(groups[&main].len(), 4);
+		assert_eq!(groups[&main]["chat"], ["chat.example.org"]);
+		assert_eq!(groups[&main]["work"], ["work.example.org"]);
+		assert_eq!(groups[&main]["edge"], ["xn--bcher-kva.example"]);
+		assert_eq!(groups[&main]["second"], ["other.example.org"]);
+
+		let cfg = config(&format!("{SHARED}{DNS_AND_MIRROR}"))?;
+		let groups = cfg.sni_groups()?;
+		assert_eq!(groups.len(), 2);
+		assert_eq!(groups[&main]["resolver"], ["dns.example.org"]);
+		assert_eq!(groups[&doh]["resolver"], ["dns.example.org"]);
+		assert_eq!(
+			groups[&doh]["packages"],
+			["mirror.example.org", "npm.example.org"]
+		);
+		assert_eq!(
+			cfg.local_listeners(),
+			[main, doh, "127.0.0.1:5443".parse()?]
+		);
+
+		let plain = config(&format!(
+			"{SHARED}
+smartDns:
+  plain: {{listen: '127.0.0.1:5353'}}
+  sni: {{listen: '{main}'}}
+  publicIp: 192.0.2.1
+  rules: {{proxy: {{domains: [example.net]}}}}"
+		))?;
+		assert!(plain.sni_groups()?[&main]["smartDns"].is_empty());
+		Ok(())
+	}
+
+	#[test]
+	fn shared_port_rejects_duplicate_names_and_non_sni_owners() {
+		let yaml = format!("{SHARED}{DNS_AND_MIRROR}");
+		for (from, to) in [
+			("Bücher.Example.", "chat.example.org"),
+			("Chat.Example.org.", "xn--bcher-kva.example"),
+			("Chat.Example.org.", "DNS.example.org"),
+			("Other.Example.org.", "work.example.org"),
+			("mirror.example.org", "dns.example.org"),
+			("npm.example.org", "dns.example.org"),
+			("mirror.example.org", "127.0.0.1"),
+			(", domain: Bücher.Example.", ""),
+			("auto, domain: Other.Example.org.", "off"),
+			("port: 5443", "port: 9443"),
+			("dot: {enabled: false}", "dot: {listen: '127.0.0.1:9443'}"),
+			("9443'\n    domain: Chat", "8443'\n    domain: Npm"),
+			(
+				"127.0.0.1:9443'\n    domain: Chat",
+				"0.0.0.0:9443'\n    domain: Chat",
+			),
+		] {
+			assert!(config(&yaml.replace(from, to)).is_err(), "{from} → {to}");
+		}
+		for extra in ["metrics", "dashboard", "socks", "http"] {
+			assert!(config(&format!("{yaml}\n{extra}: {{listen: '127.0.0.1:9443'}}")).is_err());
+		}
+	}
+
+	#[test]
+	fn manual_domain_only_applies_to_http_proxies() -> Result<()> {
+		let proxy = "upstreams: [{type: direct}]
+http:
+  listen: '127.0.0.1:9443'
+  tls: {mode: manual, cert: proxy.pem, key: proxy.key}";
+		assert!(config(proxy)?.sni_groups()?.is_empty());
+		let named = proxy.replace("proxy.key", "proxy.key, domain: proxy.example.org");
+		let cfg = config(&named)?;
+		assert!(
+			matches!(&cfg.certificates()[0].1,Tls::Manual{domain,..} if domain=="proxy.example.org")
+		);
+		for bad in ["127.0.0.1", "'*.example.org'", "'bad value'", "''"] {
+			assert!(
+				config(&named.replace("proxy.example.org", bad)).is_err(),
+				"{bad}"
+			);
+		}
+		for service in ["dashboard", "metrics"] {
+			assert!(config(&named.replace("http:", &format!("{service}:"))).is_err());
+		}
+		assert!(
+			config(&SHARED.replace("key: chat.key", "key: chat.key, domain: chat.example.org"))
+				.is_err()
+		);
 		Ok(())
 	}
 

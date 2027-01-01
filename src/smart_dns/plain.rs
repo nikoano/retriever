@@ -177,7 +177,7 @@ pub(super) async fn udp(addr: SocketAddr, endpoints: Arc<Endpoints>) -> Result<(
 	let socket = Arc::new(
 		UdpSocket::bind(addr)
 			.await
-			.with_context(|| format!("bind plain DNS UDP {addr}"))?,
+			.context(crate::runtime::Bind("plain DNS UDP", addr))?,
 	);
 	#[cfg(unix)]
 	if addr.ip().is_unspecified() {

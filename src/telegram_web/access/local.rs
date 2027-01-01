@@ -40,7 +40,12 @@ pub(super) fn connect(id: [u8; 32]) -> Result<UnixStream> {
 	Ok(client)
 }
 
-pub(super) fn request(mut client: UnixStream, change: Option<(&str, bool)>) -> Result<Vec<WebKey>> {
+pub(super) fn request(
+	mut client: UnixStream,
+	fingerprint: [u8; 32],
+	change: Option<(&str, bool)>,
+) -> Result<Vec<WebKey>> {
+	client.write_all(&fingerprint)?;
 	client.write_all(&serde_json::to_vec(&change)?)?;
 	client.shutdown(Shutdown::Write)?;
 	let mut data = Vec::new();
@@ -48,7 +53,11 @@ pub(super) fn request(mut client: UnixStream, change: Option<(&str, bool)>) -> R
 	Ok(serde_json::from_slice(&data)?)
 }
 
-async fn serve(mut client: tokio::net::UnixStream, state: &Mutex<Registry>) -> Result<()> {
+async fn serve(
+	mut client: tokio::net::UnixStream,
+	fingerprint: [u8; 32],
+	state: &Arc<Mutex<Registry>>,
+) -> Result<()> {
 	let uid = client.peer_cred()?.uid();
 	ensure!(
 		uid == 0 || uid == Uid::effective().as_raw(),
@@ -59,13 +68,15 @@ async fn serve(mut client: tokio::net::UnixStream, state: &Mutex<Registry>) -> R
 	if buf.is_empty() {
 		return Ok(());
 	}
-	let change: Option<(String, bool)> = serde_json::from_slice(&buf)?;
-	let rows = {
-		let mut state = state.lock().unwrap();
-		match change {
-			None => state.list(),
-			Some((id, enabled)) => state.set_enabled(&id, enabled).into_iter().collect(),
-		}
+	let Some(data) = buf.strip_prefix(&fingerprint) else {
+		return Ok(());
+	};
+	let change: Option<(String, bool)> = serde_json::from_slice(data)?;
+	let rows = match change {
+		None => state.lock().unwrap().list(),
+		Some((id, enabled)) => Registry::set_enabled(state, &id, enabled)
+			.into_iter()
+			.collect(),
 	};
 	client.write_all(&serde_json::to_vec(&rows)?).await?;
 	Ok(())
@@ -78,7 +89,7 @@ fn bind(id: [u8; 32]) -> Result<tokio::net::UnixListener> {
 }
 
 pub(super) fn listen(id: [u8; 32], state: Arc<Mutex<Registry>>, net: &Network) {
-	let Ok(socket) = bind(id) else {
+	let Ok(socket) = bind(state.lock().unwrap().local_id) else {
 		tracing::warn!("Telegram WEB local TUI control unavailable");
 		return;
 	};
@@ -89,7 +100,7 @@ pub(super) fn listen(id: [u8; 32], state: Arc<Mutex<Registry>>, net: &Network) {
 				_ = stop.cancelled()=>break,
 				accepted=socket.accept()=>{
 					let Ok((client,_))=accepted else {break};
-					let _=tokio::time::timeout(TIMEOUT,serve(client,&state)).await;
+					let _=tokio::time::timeout(TIMEOUT,serve(client,id,&state)).await;
 				}
 			}
 		}

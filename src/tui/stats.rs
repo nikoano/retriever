@@ -508,7 +508,7 @@ impl Panel {
 			frame.render_widget(Paragraph::new(lines).scroll((skip as u16, 0)), body);
 		} else if self.rows.is_empty() {
 			let text = if self.page == HUB {
-				"Панель без Hub. Для списка агентов нужны dashboard и management.hub в одном процессе."
+				"Панель без Hub. Для списка агентов нужен management.hub."
 			} else if report.current.is_none() {
 				"Ожидание первого отчёта агента."
 			} else {
@@ -568,6 +568,44 @@ impl Panel {
 				.select(Some(moved(code, row, self.last, self.step))),
 		}
 		Ok(self.page == HUB && self.report.is_none() && self.agent.take().is_some())
+	}
+}
+
+pub(super) fn local(
+	ui: &mut Ui,
+	client: &mut retriever_core::local::Client,
+	agent: Option<String>,
+) -> Result<()> {
+	let mut panel = Panel {
+		agent,
+		period: 1,
+		message: "Локальный процесс · каждые 2 с".into(),
+		..Panel::default()
+	};
+	let mut due = Instant::now();
+	loop {
+		if Instant::now() >= due {
+			let mut query = format!("range={}", RANGES[panel.period]);
+			if let Some(name) = &panel.agent {
+				query.push_str("&instance=");
+				query.push_str(name);
+			}
+			let data = ui
+				.block_on(client.call(retriever_core::local::Request::Statistics(query)))?
+				.text()?;
+			panel.report = Some(Report::decode(data.as_bytes(), panel.agent.as_deref())?);
+			panel.reload_rows();
+			due = Instant::now() + Duration::from_secs(2);
+		}
+		ui.draw(|f| panel.draw(f))?;
+		if let Some(k) = ui.key(Some(due.saturating_duration_since(Instant::now())))? {
+			if matches!(k.code, KeyCode::Esc | KeyCode::Char('q')) {
+				return Ok(());
+			}
+			if panel.key(ui, k.code)? {
+				due = Instant::now();
+			}
+		}
 	}
 }
 

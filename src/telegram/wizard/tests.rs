@@ -83,6 +83,8 @@ fn templates_are_literal_cancelable_and_complete() {
 				"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
 			} else if prompt.contains("TELEGRAM_ADMIN_ID") {
 				"123"
+			} else if prompt.contains("_DOMAIN)") {
+				"service.example.org"
 			} else if prompt.contains("_IP)") {
 				"192.0.2.99"
 			} else {

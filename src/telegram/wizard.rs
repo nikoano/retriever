@@ -16,7 +16,7 @@ const DEPTH: usize = 24;
 const PER_PAGE: usize = 8;
 const LIMIT: &str = "Изменение не сохранено. Максимум 1 МиБ и 24 уровня вложенности.";
 
-pub(super) fn parse(text: &str) -> Result<Value> {
+pub(crate) fn parse(text: &str) -> Result<Value> {
 	ensure!(text.len() <= MAX_BYTES, "YAML больше 1 МиБ");
 	let config = ParserConfig::new()
 		.max_document_length(MAX_BYTES)
@@ -248,7 +248,7 @@ impl Wizard {
 				p
 			}
 			Screen::Text => Page::new(format!(
-				"{title}\nВведите значение без кавычек YAML. Текст останется в чате Telegram."
+				"{title}\nВведите значение без кавычек YAML. При вводе через Telegram текст останется в чате."
 			)),
 			Screen::Yaml => Page::new(format!(
 				"{title}\nОтправьте фрагмент YAML для замены этого поля целиком. Переменные окружения не раскрываются."
@@ -284,11 +284,11 @@ impl Wizard {
 			["dashboard", "auth"] => p.text.push_str("\nДля защиты панели достаточно password. С ним можно указать username. Для доступа без пароля удалите раздел auth целиком."),
 			["upstreams", "ssh"] => p.text.push_str("\nУкажите privateKey (путь) или privateKeyContent (текст ключа). Для зашифрованного ключа добавьте privateKeyPassphrase. Для входа через SSH-агент удалите эти поля и включите agent. Проверка ключа сервера нужна в обоих случаях."),
 			["upstreams", "ssh", "agent"] => p.text.push_str("\nИспользовать SSH-агент на машине, где работает Retriever? Для проверки соединения запустите Doctor."),
-			["upstreams", "ssh", "privateKeyPassphrase"] => p.text.push_str("\nПарольная фраза закрытого ключа клиента. Текст сохранится в чате Telegram и войдёт в экспорт YAML."),
-			[.., "turnRelay"] => p.text.push_str("\nУкажите address и auth для своего TURN или provider и meetingLink для приглашения. Для приглашения нужен встроенный адаптер площадки. В peer укажите IP и UDP-порт приёмника Retriever, в publicKey — его открытый ключ. Ссылка и закрытый ключ клиента останутся в чате Telegram."),
+			["upstreams", "ssh", "privateKeyPassphrase"] => p.text.push_str("\nПарольная фраза закрытого ключа клиента. Фраза попадёт в экспорт YAML и при вводе через Telegram останется в чате."),
+			[.., "turnRelay"] => p.text.push_str("\nУкажите address и auth для своего TURN или provider и meetingLink для приглашения. Для приглашения нужен встроенный адаптер площадки. В peer укажите IP и UDP-порт приёмника Retriever, в publicKey — его открытый ключ. При вводе через Telegram ссылка и закрытый ключ клиента останутся в чате."),
 			["listeners", "turnServer"] => p.text.push_str("\nУкажите IP и порт службы в target. Поместите закрытый ключ приёмника в privateKeyContent, а открытый ключ клиента в publicKey."),
 			["listeners", "telegramWeb"] => p.text.push_str("\nДля Telegram WEB нужны отдельный домен, публичный TCP 443 и TLS. Сайт виден всем. Выходы к ЦОДам задаются в via. Именные доступы действующего входа находятся в настройках."),
-			["listeners", "telegramWeb", "keys", ..] => p.text.push_str("\nУ каждого ключа своё имя и секрет dd. Введённые секреты останутся в чате и войдут в экспорт YAML. Постоянные изменения вносятся в YAML."),
+			["listeners", "telegramWeb", "keys", ..] => p.text.push_str("\nУ каждого ключа своё имя и секрет dd. Секреты попадут в экспорт YAML и при вводе через Telegram останутся в чате. Постоянные изменения вносятся в YAML."),
 			["upstreams", _, "httpsRelay"] => p.text.push_str("\nУкажите адрес доверенного HTTPS-прокси в виде имя:порт. Поле ip заменяет только DNS, сертификат проверяется по имени из address. Через CONNECT идут только TCP-соединения."),
 			[..,"via","#"] => p.text.push_str("\nВыберите выход или введите его имя."),
 			_=>(),
@@ -597,5 +597,76 @@ impl Wizard {
 		let mut p = self.page();
 		p.text = format!("{message}\n{}", p.text);
 		p
+	}
+}
+
+#[cfg(target_os = "linux")]
+pub struct Editor {
+	wizard: Wizard,
+	page: Page,
+}
+
+#[cfg(target_os = "linux")]
+pub enum EntryMode {
+	Text(bool),
+	Yaml,
+}
+
+#[cfg(target_os = "linux")]
+impl Editor {
+	pub fn open(yaml: &str) -> Result<Self> {
+		let value = parse(yaml)?;
+		ensure!(value.is_mapping(), "Ожидается конфигурация YAML");
+		let wizard = Wizard::new(value);
+		let page = wizard.page();
+		Ok(Self { wizard, page })
+	}
+	pub fn title(&self) -> &str {
+		&self.page.text
+	}
+	fn options(&self) -> impl Iterator<Item = &(String, String)> {
+		self.page
+			.rows
+			.iter()
+			.flatten()
+			.filter(|(_, key)| key.starts_with("w-"))
+	}
+	pub fn choices(&self) -> Vec<&str> {
+		self.options().map(|(label, _)| label.as_str()).collect()
+	}
+	pub fn mode(&self) -> Option<EntryMode> {
+		match &self.wizard.screen {
+			Screen::Text => Some(EntryMode::Text(crate::fields::secret(
+				&self.wizard.current().1,
+			))),
+			Screen::Yaml => Some(EntryMode::Yaml),
+			Screen::Add => Some(EntryMode::Text(false)),
+			Screen::Fill(t) if t.options().is_empty() => Some(EntryMode::Text(t.secret())),
+			_ => None,
+		}
+	}
+	pub fn select(&mut self, index: usize) {
+		let key = self.options().nth(index).map(|(_, key)| key.clone());
+		if let Some(key) = key {
+			self.page = self.wizard.button(&key);
+		}
+	}
+	pub fn back(&mut self) -> bool {
+		if self.wizard.path.is_empty() && matches!(self.wizard.screen, Screen::Browse) {
+			return false;
+		}
+		self.page = self
+			.wizard
+			.button(&format!("w-{:x}-back", self.wizard.revision));
+		true
+	}
+	pub fn input(&mut self, text: &str) {
+		self.page = self.wizard.input(text);
+	}
+	pub fn yaml(&self) -> Result<String> {
+		Ok(noyalib::to_string(self.wizard.value())?)
+	}
+	pub fn root(&self) -> bool {
+		self.wizard.path.is_empty() && matches!(self.wizard.screen, Screen::Browse)
 	}
 }

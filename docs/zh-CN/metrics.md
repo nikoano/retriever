@@ -74,9 +74,9 @@ retriever_ssh_channels
 
 ## 指标说明
 
-以 `_total` 结尾的计数器从服务启动时开始累加。其他指标反映当前状态。`service` 标签的取值包括 `socks`、`http`、`mirror`、`tunnel`、`ssh`、`sni` 和 `vless`。采集指标的请求不计入客户端连接数。只有启用磁盘缓存后才会提供 `cache_*` 指标。
+以 `_total` 结尾的计数器从服务启动时开始累加。其他指标反映当前状态。`service` 标签的取值包括 `socks`、`http`、`mirror`、`tunnel`、`ssh`、`sni`、`vless` 和 `telegramWeb`。采集指标的请求不计入客户端连接数。只有启用磁盘缓存后才会提供 `cache_*` 指标。
 
-独立 HTTPS 端口在 TLS 握手前统计连接。在与 SmartDNS 共用的端口上，镜像在 SNI 识别后开始计数。总连接数包括握手失败的连接，字节计数仅统计 TLS 握手后的应用数据。
+未指定域名的 HTTPS 代理从接受 TCP 连接时开始统计。指定域名的 Telegram WEB、HTTPS 代理和镜像服务在通过 SNI 选定入口后开始统计连接，[共用 TLS 端口](configuration.md#共用-tls-端口)时也是如此。总连接数包括随后握手失败的连接，字节数统计 TLS 握手后的有效数据。
 
 从 0.8.0 起，[VLESS 出口指标](vless.md)中原先的 `transport="vless"` 由 `vless-tls`、`vless-tls-vision`、`vless-reality` 或 `vless-reality-vision` 取代。Telegram 也会显示相同的名称。可用 `transport=~"vless-.*"` 匹配全部四种模式。入站连接仍使用 `service="vless"`。
 
@@ -99,7 +99,7 @@ retriever_ssh_channels
 | `retriever_connection_errors_total` | 处理连接时发生的错误次数。HTTP 响应状态码单独统计。 |
 | `retriever_received_bytes_total` | 从客户端读取的字节数。 |
 | `retriever_sent_bytes_total` | 发送给客户端的字节数。 |
-| `retriever_http_responses_total` | HTTP 代理和镜像服务的响应数，按状态码类别统计。`code` 的取值从 `1xx` 到 `5xx`。 |
+| `retriever_http_responses_total` | HTTP 代理、Telegram WEB 和镜像服务的响应数，按状态码类别统计。`code` 的取值从 `1xx` 到 `5xx`。主机名不匹配产生的 HTTP 421 计入由 SNI 选择的入口的 `4xx`。 |
 | `retriever_dns_queries_total` | 已处理的 SmartDNS 查询数。 |
 | `retriever_dns_proxied_total` | 根据代理规则在本地生成的 DNS 应答数，包括未配置对应地址族时的空应答以及 HTTPS/SVCB 查询的空应答。 |
 | `retriever_dns_failures_total` | 返回 `SERVFAIL` 的 SmartDNS 应答数。 |

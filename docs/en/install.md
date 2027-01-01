@@ -68,7 +68,18 @@ retr env
 - `retr env` runs as the current user without a running service, Agent or Hub. Tab switches columns and Space selects a mirror or proxy for each client. Addresses come from manual input, local YAML listeners or the [Hub catalog](management.md#service-catalog-for-desktop). Shared and per-client settings, checks and a choice of replacements are available before writing. [Templates](../../desktop/README.en.md#templates) are saved to new files without running commands.
 - Forms and the last backup for each tool are stored **unencrypted** in `$XDG_CONFIG_HOME/retriever/environment.json` (default `~/.config/retriever/environment.json`, mode `0600`). They may include passwords. Saving a Hub token requires separate confirmation. Undo skips fields edited manually since the last write. Different edits to a shared file require separate operations.
 
-Personal tool configuration uses the regular user account. The TUI requests `sudo` separately for service access. Statistics and agent views require an enabled `dashboard`. The panel address excludes credentials. An HTTP 401 response prompts for a username and password. Refresh runs only while viewing statistics. Agent commands remain available through Telegram.
+Personal tools use the regular account. The overview and Hub report screens read the HTTP(S) `dashboard`. An HTTP 401 response prompts for credentials. Refresh runs while the screen is open.
+
+### Local process and Agent control
+
+On Linux, `retr tui -c ./config.yaml` in an SSH session with a TTY controls the process started with `retr run -c ./config.yaml`. Installed services use `sudo retr tui` or `sudo retr tui --instance office`. An environment-only launch uses the path `config.yaml` in the process working directory as its identifier. Each instance needs a separate path. After a binary upgrade the new local channel starts with the next process launch.
+
+**Управление процессом и агентами** works without Telegram or a dashboard. The abstract Unix socket is restricted to the process owner and root in the same network namespace. Access includes reading secrets and switching services. Separate system accounts isolate different owners. The web dashboard stays read-only.
+
+- Live statistics cover listeners, upstreams, SSH sessions, certificates and cache. DNS resolvers, SmartDNS sources and GeoIP are also available. Actions include domain checks, refreshing sources, clearing the DNS and mirror caches and reconnecting SSH. Reconnection may interrupt transfers.
+- **Hub · управление агентами** shows permissions and the latest result. The Agent sets its own [role](management.md). Confirmation queues a job. Refresh shows the result after the Agent polls the Hub.
+- **Конфигурация Retriever** opens the file draft. It supports templates, nested field editing, adding and changing bot settings and QR export of one compatible upstream. The main menu generates UUIDs and REALITY keys. Copies of startup or temporary settings include secrets and expanded environment values.
+- **Временно применить · Doctor и откат** checks the draft in the running process environment and working directory. Bot settings and routing stay unchanged. Successful checks allow 90 seconds to confirm. Timed trials revert to the previous working configuration after `telegram.rollbackTimeout` (default 5 minutes), even after an SSH disconnect. Local controls can cancel the timer, roll back immediately or restore startup settings. Untimed changes last until restart or replacement. Saving YAML to disk is a separate action.
 
 ## Managing the service
 

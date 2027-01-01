@@ -246,7 +246,7 @@ enum Pending {
 	Template(usize, bool),
 	Run(Command),
 	Share(usize),
-	WebLink(usize, String, String),
+	WebLink(access::Link),
 	Import,
 	Export,
 	Discard,
@@ -372,6 +372,8 @@ impl Desktop {
 
 	fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
 		let next = self.controller.snapshot();
+		// Временный отзыв из терминала или бота не меняет ревизию профиля.
+		self.hide_stale_link(cx);
 		if Arc::ptr_eq(&next, &self.state) {
 			return;
 		}
@@ -558,7 +560,7 @@ impl Desktop {
 			Pending::Template(index, save) => self.export_template(index, save, cx),
 			Pending::Run(action) => self.send(action),
 			Pending::Share(index) => self.show_share(index, w, cx),
-			Pending::WebLink(index, id, name) => self.web_link(index, &id, name, w, cx),
+			Pending::WebLink(key) => self.web_link(key, w, cx),
 			Pending::Export => self.export_yaml(),
 			Pending::Import => self.import_yaml(w, cx),
 			Pending::Discard => self.editor = Self::editor(&self.state.yaml, w, cx),
@@ -1003,7 +1005,7 @@ impl Render for Desktop {
 				"VPN 设置尚未保存",
 			)
 		} else {
-			self.state.status.as_str()
+			self.web_status(&self.state.status)
 		};
 		let recovery_notice = RunState::of(&self.state) == RunState::VpnRecovery
 			&& status == crate::controller::VPN_RECOVERY_NOTICE;

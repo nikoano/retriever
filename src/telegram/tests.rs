@@ -446,6 +446,7 @@ async fn oversized_alert_resumes_at_a_character_boundary_without_blocking_others
 	bot.info.certs.push((
 		"next".into(),
 		config::Tls::Manual {
+			domain: String::new(),
 			cert: dir.path().join("missing.pem"),
 			key: dir.path().join("missing.key"),
 		},
@@ -508,6 +509,7 @@ async fn manual_certificate_reports_date_and_hides_filenames() -> Result<()> {
 	bot.info.certs.push((
 		"test".into(),
 		config::Tls::Manual {
+			domain: String::new(),
 			key: dir.path().join("secret-key.pem"),
 			cert: dir.path().join("sensitive-name.pem"),
 		},
@@ -718,7 +720,7 @@ async fn temporary_config_replaces_services_and_recovers_without_persisting() ->
 	// Неудачная проверка оставляет исходную сессию открытой.
 	assert!(matches!(
 		control.change(Some(wizard::parse("http: {}")?)).await?,
-		Outcome::Invalid
+		Outcome::Invalid(_)
 	));
 	assert!(!control.current().unwrap().net.shutdown.stop.is_cancelled());
 	bot.update(&press(&bot, 18, "config-base"), &mut dialogs)
@@ -756,7 +758,7 @@ async fn temporary_config_replaces_services_and_recovers_without_persisting() ->
 	let conflict = wizard::parse(&yaml.replace(&b.to_string(), &busy.local_addr()?.to_string()))?;
 	assert!(matches!(
 		control.change(Some(conflict)).await?,
-		Outcome::Restored
+		Outcome::Restored(_)
 	));
 	assert!(control.current().unwrap().temporary);
 	TcpStream::connect(b).await?;
@@ -1205,10 +1207,12 @@ async fn restart_reacquires_cache_and_only_the_bot_survives_double_failure() -> 
 	std::fs::remove_file(tls)?;
 	let collision =
 		wizard::parse(&FIXTURE.replace("127.0.0.1:8000", &occupied.local_addr()?.to_string()))?;
-	assert!(matches!(
-		control.change(Some(collision)).await?,
-		Outcome::Stopped
-	));
+	let failed = control.change(Some(collision)).await?;
+	assert!(matches!(failed, Outcome::Stopped(_, Some(_))));
+	let report = failed.to_string();
+	assert!(report.contains(&occupied.local_addr()?.to_string()));
+	assert!(report.contains("Ошибка восстановления") && report.contains("Службы остановлены"));
+	assert!(!report.contains("ca.pem") && !report.contains("SECRET"));
 	let (mut bot, mock) = setup()?;
 	bot.control = Some(control.clone());
 	let bot = Arc::new(bot);

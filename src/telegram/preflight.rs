@@ -9,10 +9,10 @@ use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
 #[async_trait::async_trait]
-pub(super) trait Doctor: Send + Sync {
+pub(crate) trait Doctor: Send + Sync {
 	async fn run(&self, net: &Network, url: &Url) -> Result<Vec<Probe>>;
 }
-pub(super) struct Https;
+pub(crate) struct Https;
 #[async_trait::async_trait]
 impl Doctor for Https {
 	async fn run(&self, net: &Network, url: &Url) -> Result<Vec<Probe>> {
@@ -104,28 +104,57 @@ fn summary(probes: &[Probe], turns: &[(String, Result<()>)]) -> (String, bool) {
 	)
 }
 
-fn outcome(status: Outcome) -> &'static str {
-	match status {
-		Outcome::Invalid => "Проверка не прошла. Настройки не изменены.",
-		Outcome::Applied => "Службы запущены с выбранными настройками.",
-		Outcome::Stale => "Состояние уже изменилось. Откройте настройки заново.",
-		Outcome::Kept => {
-			"Таймер отменён. Временная конфигурация сохранится до перезапуска процесса или ручного возврата."
-		}
-		Outcome::RolledBack => "Предыдущая рабочая конфигурация восстановлена.",
-		Outcome::StartupRestored => {
-			"Предыдущая конфигурация не запустилась. Восстановлены стартовые настройки."
-		}
-		Outcome::RetryFailed => {
-			"Не удалось вернуть предыдущую конфигурацию. Проверьте активные службы. Таймер больше не действует."
-		}
-		Outcome::Restored => {
-			"Запуск не удался. Проверьте порты, каталоги и источники. Предыдущие настройки восстановлены."
-		}
-		Outcome::Stopped => {
-			"Службы остановлены. Исправьте черновик или верните стартовые настройки."
-		}
+pub(crate) async fn check(
+	net: Arc<Network>,
+	turn_udp: Vec<(String, Box<crate::turn::Local>)>,
+	doctor: &dyn Doctor,
+	url: &Url,
+) -> Result<(Vec<String>, String, bool)> {
+	// Закрываем отдельный диагностический SSH-пул и при отмене задания.
+	let cleanup = net.shutdown.stop.clone().drop_guard();
+	let checks = stream::iter(turn_udp)
+		.map(|(name, local)| async move { (name, local.check().await) })
+		.buffered(8)
+		.collect::<Vec<_>>();
+	let (report, turns) = tokio::join!(doctor.run(&net, url), checks);
+	drop(cleanup);
+	let probes = report?;
+	let (labels, routes) = net.describe_checks(&probes);
+	drop(net);
+	let mut lines = Vec::new();
+	for (name, status) in &turns {
+		lines.push(match status {
+			Ok(()) => format!("✅ {name} · Приёмник TURN доступен"),
+			Err(error) => format!("❌ {name} · TURN · {}", failure(error)),
+		});
 	}
+	for (i, probe) in probes.iter().enumerate() {
+		let mark = if probe.passed() { "✅" } else { "❌" };
+		lines.push(format!(
+			"{mark} {} {} · {}",
+			labels.get(i).map_or("?", String::as_str),
+			probe.kind,
+			result(probe)
+		));
+	}
+	let mut blocked = false;
+	for (name, via) in routes {
+		blocked |= via.is_none();
+		lines.push(format!(
+			"{name} → {}",
+			via.as_deref().unwrap_or("❌ нет рабочего выхода")
+		));
+	}
+	let (message, allowed) = if blocked && probes.iter().any(Probe::passed) {
+		(
+			"У одного или нескольких входов нет доступного выхода. Изменения заблокированы."
+				.to_owned(),
+			false,
+		)
+	} else {
+		summary(&probes, &turns)
+	};
+	Ok((lines, message, allowed))
 }
 
 impl Bot {
@@ -151,10 +180,7 @@ impl Bot {
 					let _ = self
 						.send(
 							id,
-							self.changes(&format!(
-								"Сработал таймер возврата.\n{}",
-								outcome(status)
-							)),
+							self.changes(&format!("Сработал таймер возврата.\n{status}")),
 						)
 						.await;
 				}
@@ -192,9 +218,9 @@ impl Bot {
 		tokio::spawn(async move {
 			let result = reply.await;
 			let text = result
-				.map(outcome)
-				.unwrap_or("Не удалось подтвердить переключение служб.");
-			if bot.send(id, bot.changes(text)).await.is_err() {
+				.map(|status| status.to_string())
+				.unwrap_or_else(|_| "Не удалось подтвердить переключение служб.".to_owned());
+			if bot.send(id, bot.changes(&text)).await.is_err() {
 				tracing::warn!("could not send Telegram switch status");
 			}
 		});
@@ -263,49 +289,16 @@ impl Bot {
 					return;
 				}
 			};
-			// Закрываем отдельный диагностический SSH-пул и при отмене задания.
-			let cleanup = net.shutdown.stop.clone().drop_guard();
-			let checks = stream::iter(turn_udp)
-				.map(|(name, local)| async move { (name, local.check().await) })
-				.buffered(8)
-				.collect::<Vec<_>>();
-			let (report, turns) = tokio::join!(bot.probe.run(&net, &bot.doctor_url), checks);
-			drop(cleanup);
-			let probes = match report {
-				Ok(probes) => probes,
-				Err(error) => {
-					let text = meeting_error(&error)
-						.unwrap_or("Doctor не смог завершить проверку. Службы не изменены.");
-					let _ = bot.send(id, bot.changes(text)).await;
-					return;
-				}
-			};
-			let (labels, routes) = net.describe_checks(&probes);
-			drop(net);
-			let mut lines = Vec::new();
-			for (name, status) in &turns {
-				lines.push(match status {
-					Ok(()) => format!("✅ {name} · Приёмник TURN доступен"),
-					Err(error) => format!("❌ {name} · TURN · {}", failure(error)),
-				});
-			}
-			for (i, probe) in probes.iter().enumerate() {
-				let mark = if probe.passed() { "✅" } else { "❌" };
-				lines.push(format!(
-					"{mark} {} {} · {}",
-					labels.get(i).map_or("?", String::as_str),
-					probe.kind,
-					result(probe)
-				));
-			}
-			let mut blocked = false;
-			for (name, via) in routes {
-				blocked |= via.is_none();
-				lines.push(format!(
-					"{name} → {}",
-					via.as_deref().unwrap_or("❌ нет рабочего выхода")
-				));
-			}
+			let (lines, message, allowed) =
+				match check(net, turn_udp, bot.probe.as_ref(), &bot.doctor_url).await {
+					Ok(v) => v,
+					Err(error) => {
+						let text = meeting_error(&error)
+							.unwrap_or("Doctor не смог завершить проверку. Службы не изменены.");
+						let _ = bot.send(id, bot.changes(text)).await;
+						return;
+					}
+				};
 			for chunk in lines.chunks(8) {
 				if bot.send(id, Page::new(chunk.join("\n"))).await.is_err() {
 					return;
@@ -318,14 +311,9 @@ impl Bot {
 				.map(|v| v.generation)
 				!= version
 			{
-				let _ = bot.send(id, bot.changes(outcome(Outcome::Stale))).await;
+				let _ = bot.send(id, bot.changes(&Outcome::Stale.to_string())).await;
 				return;
 			}
-			let (message, allowed) = if blocked && probes.iter().any(Probe::passed) {
-				("У одного или нескольких входов нет доступного выхода. Изменения заблокированы.".to_owned(),false)
-			} else {
-				summary(&probes, &turns)
-			};
 			let mut page = Page::new(message);
 			if apply && allowed {
 				let Ok(nonce) = nonce() else { return };

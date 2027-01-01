@@ -248,6 +248,24 @@ upstreams: [{{type: direct}}]"
 	assert!(web.list()?[1].enabled);
 	toggle("j\ry").await?;
 	assert!(!web.list()?[1].enabled);
+	// Другая копия YAML с новым ключом не должна повторно выдать отозванную ссылку.
+	let edited = config.replace(
+		"keys:",
+		"keys:\n      - {name: Extra, secret: dd22222222222222222222222222222222}",
+	);
+	let other = engine::telegram_web_access(&engine::document(&edited)?)?
+		.remove(0)
+		.local();
+	assert!(other.list().is_err());
+	fs::write(&file, &edited)?;
+	session(
+		root,
+		"setup",
+		&[("QR-коды", "\x1b[F\r"), ("Отключён", "qq")],
+	)
+	.await?;
+	assert_eq!(fs::read_to_string(&file)?, edited);
+	fs::write(&file, &config)?;
 	server.kill().await?;
 	assert_eq!(fs::read_to_string(&file)?, config);
 	let mut restarted = start().await?;
@@ -389,4 +407,255 @@ async fn stats_reads_the_running_instance_and_exits() -> Result<()> {
 	.await;
 	server.kill().await?;
 	result
+}
+
+#[tokio::test]
+async fn control_without_bot_or_dashboard_binds_approval_to_session_and_generation() -> Result<()> {
+	use retriever_core::local::{Client, Reply, Request::*};
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	let ([start, temp], _held) = common::reserve()?;
+	let path = root.join("config.yaml");
+	let original = format!("metrics: {{listen: '{start}'}}");
+	let new = format!("metrics: {{listen: '{temp}'}}");
+	fs::write(&path, &original)?;
+	let mut server = common::start(cli("run").arg("-c").arg(&path), &[start]).await?;
+	let mut a = Client::connect(&path).await?;
+	let mut b = Client::connect(&path).await?;
+	assert!(!a.state().await?.temporary);
+	assert!(
+		a.call(Statistics("range=5m".into()))
+			.await?
+			.text()?
+			.contains("\"totals\"")
+	);
+	assert!(a.call(Services).await?.text()?.contains("SmartDNS"));
+	assert!(a.call(ClearDns).await?.text()?.contains("очищен"));
+	assert!(a.call(ClearMirror).await.is_err());
+	assert!(a.call(Reconnect("none".into())).await.is_err());
+	assert!(a.call(Refresh).await.is_err());
+	assert!(
+		a.call(Diagnose("http://user:pass@bad.test".into()))
+			.await
+			.is_err()
+	);
+	assert!(a.call(Agent("missing".into())).await.is_err());
+	assert!(a.call(Check("not a document".into())).await.is_err());
+	assert!(a.call(Apply { timed: true }).await.is_err());
+	for client in [&mut a, &mut b] {
+		let Reply::Checked {
+			allowed, seconds, ..
+		} = client.call(Check(new.clone())).await?
+		else {
+			panic!()
+		};
+		assert!(allowed);
+		assert_eq!(seconds, 300);
+	}
+	let mut unknown = Client::connect(&path).await?;
+	assert!(unknown.call(Apply { timed: false }).await.is_err());
+	assert!(
+		a.call(Apply { timed: true })
+			.await?
+			.text()?
+			.contains("запущены")
+	);
+	assert!(b.call(Apply { timed: true }).await.is_err());
+	assert!(unknown.call(ClearDns).await.is_err());
+	drop(a);
+	let mut a = Client::connect(&path).await?;
+	let state = a.state().await?;
+	assert!(state.temporary);
+	let (id, remaining) = state.trial.unwrap();
+	assert!(remaining > 0 && remaining <= 300);
+	assert!(cli("health").arg("-c").arg(&path).status().await?.success());
+	assert!(tokio::net::TcpStream::connect(temp).await.is_ok());
+	assert!(tokio::net::TcpStream::connect(start).await.is_err());
+	assert!(a.call(Check(new.clone())).await.is_err());
+	assert!(a.call(Restore).await.is_err());
+	assert!(
+		a.call(Export { base: true })
+			.await?
+			.text()?
+			.contains(&start.to_string())
+	);
+	assert!(
+		a.call(Export { base: false })
+			.await?
+			.text()?
+			.contains(&temp.to_string())
+	);
+	assert!(a.call(Undo(id + 1)).await?.text()?.contains("изменилось"));
+	assert!(a.call(Undo(id)).await?.text()?.contains("восстановлена"));
+	assert!(!a.state().await?.temporary);
+	assert!(tokio::net::TcpStream::connect(start).await.is_ok());
+	for timed in [true, false] {
+		a.call(Check(new.clone())).await?;
+		a.call(Apply { timed }).await?;
+		let state = a.state().await?;
+		if timed {
+			let (trial, _) = state.trial.unwrap();
+			assert!(a.call(Keep(trial)).await?.text()?.contains("отменён"));
+		}
+		let state = a.state().await?;
+		assert!(state.temporary && state.trial.is_none());
+		a.call(Restore).await?;
+		assert!(!a.state().await?.temporary);
+	}
+	assert_eq!(fs::read_to_string(&path)?, original);
+	server.kill().await?;
+	Ok(())
+}
+
+#[tokio::test]
+async fn local_menus_use_active_process_and_leave_disk_unchanged() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	let ([addr], _held) = common::reserve()?;
+	let original = format!("metrics: {{listen: '{addr}'}}");
+	fs::write(root.join("config.yaml"), &original)?;
+	let mut server = common::start(
+		cli("run").current_dir(root).args(["-c", "config.yaml"]),
+		&[addr],
+	)
+	.await?;
+	session(
+		root,
+		"tui",
+		&[
+			("Обзор и статистика", "\x1b[Fk\r"),
+			("Статистика входов", "\r"),
+			("каждые", "qjjjjj\r"),
+			("GeoIP", "\rjjj\ry"),
+			("очищен", "\rqj\ry"),
+			("REALITY_SHORT_ID", "\rq"),
+		],
+	)
+	.await?;
+	session(
+		root,
+		"setup",
+		&[
+			("QR-коды", "\x1b[Fkk\ry"),
+			("результаты проверки", "\r\r"),
+			("настройки?", "y"),
+			("Результат применения", "\r"),
+			("Оставить до перезапуска", "j\ry"),
+			("восстановлена", "\rq"),
+		],
+	)
+	.await?;
+	assert_eq!(fs::read_to_string(root.join("config.yaml"))?, original);
+	server.kill().await?;
+	Ok(())
+}
+
+#[tokio::test]
+async fn editor_changes_existing_bot_and_exports_only_one_upstream() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	let file = root.join("config.yaml");
+	let original="socks: {listen: '127.0.0.1:17890'}
+upstreams:
+ - {name: proxy, type: socks5, address: '127.0.0.1:17891'}
+telegram: {token: '123:fixture', admins: [17], instanceName: local, transport: direct, doctorUrl: 'https://check.example.org/', rollbackTimeout: 45s}";
+	fs::write(&file, original)?;
+	session(
+		root,
+		"setup",
+		&[
+			("Редактировать", "jj\ry"),
+			("Prometheus", "jj \r"),
+			("Уведомления", "jjjj\rj\r"),
+			("Таймер", "\x1b[F\r"),
+			("Проверить и сохранить", "\r"),
+			("YAML?", "y"),
+			("сохранена", "\r"),
+		],
+	)
+	.await?;
+	let yaml = fs::read_to_string(&file)?;
+	let doc: serde_json::Value = noyalib::from_str(&yaml)?;
+	assert_eq!(doc["telegram"]["notifications"], true);
+	assert_eq!(doc["telegram"]["token"], "123:fixture");
+	assert_eq!(doc["telegram"]["rollbackTimeout"], "45s");
+	assert!(doc["telegram"].get("via").is_none());
+	let exits = retriever_core::profile::exports(&yaml)?;
+	let clipboard = format!("\x1b]52;c;{}\x07", STANDARD.encode(&exits[0].link));
+	session(
+		root,
+		"setup",
+		&[
+			("Шаблоны", "\x1b[Hjjjjjjjj\r"),
+			("Редактор полей", "\r"),
+			("SOCKS5", "qqj\r"),
+			("17891", "\ry"),
+			("секрет доступа", "c"),
+			(&clipboard, "\rq"),
+		],
+	)
+	.await?;
+	assert_eq!(fs::read_to_string(&file)?, yaml);
+	Ok(())
+}
+
+#[tokio::test]
+async fn maintenance_updates_running_rules_and_cache_and_rejects_failed_doctor() -> Result<()> {
+	use retriever_core::local::{Client, Reply, Request::*};
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	let ([dns, sni, mirror, closed], _held) = common::reserve()?;
+	let yaml = format!(
+		"smartDns:
+  publicIp: 192.0.2.123
+  plain: {{listen: '{dns}'}}
+  sni: {{listen: '{sni}'}}
+  rules:
+    proxy: {{files: [names.txt]}}
+mirror:
+  listen: '{mirror}'
+  publicUrl: http://{mirror}
+  auth: {{password: fixture}}
+cache: {{enabled: true, directory: ./cache, maxSize: 1MiB}}
+upstreams: [{{type: direct}}]"
+	);
+	fs::write(root.join("names.txt"), "first.example.org\n")?;
+	let path = root.join("config.yaml");
+	fs::write(&path, &yaml)?;
+	let mut server = common::start(
+		cli("run").current_dir(root).args(["-c", "config.yaml"]),
+		&[dns, sni, mirror],
+	)
+	.await?;
+	let mut client = Client::connect(&path).await?;
+	let text = client.call(Services).await?.text()?;
+	assert!(text.contains("файл №1") && !text.contains("names.txt") && !text.contains("fixture"));
+	fs::write(root.join("names.txt"), "second.example.org\n")?;
+	assert!(client.call(Refresh).await?.text()?.contains("завершено"));
+	assert!(client.call(ClearMirror).await?.text()?.contains("кеша · 0"));
+	let broken =
+		format!("socks: {{listen: '{dns}'}}\nupstreams: [{{type: socks5, address: '{closed}'}}]");
+	let Reply::Checked {
+		allowed, report, ..
+	} = client.call(Check(broken)).await?
+	else {
+		panic!()
+	};
+	assert!(!allowed && report.contains("заблокированы"));
+	assert!(client.call(Apply { timed: false }).await.is_err());
+	assert!(!client.state().await?.temporary);
+	assert!(tokio::net::TcpStream::connect(mirror).await.is_ok());
+	session(
+		root,
+		"tui",
+		&[
+			("Обзор и статистика", "\x1b[Fk\r"),
+			("Статистика входов", "jjjjjjj\ry"),
+			("завершено", "\rjj\ry"),
+			("кеша · 0", "\rqq"),
+		],
+	)
+	.await?;
+	server.kill().await?;
+	Ok(())
 }

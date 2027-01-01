@@ -10,6 +10,7 @@ use std::{
 	},
 	time::{SystemTime, UNIX_EPOCH},
 };
+use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 #[cfg(target_os = "linux")]
@@ -119,7 +120,7 @@ impl Traffic {
 #[derive(Default)]
 struct Account {
 	blocked: AtomicBool,
-	traffic: Arc<Traffic>,
+	copies: Mutex<Vec<(Weak<Mutex<Registry>>, usize)>>,
 }
 
 pub(super) struct Credential {
@@ -128,6 +129,8 @@ pub(super) struct Credential {
 	pub bridge: String,
 	pub secret: Zeroizing<[u8; 16]>,
 	account: Arc<Account>,
+	traffic: Arc<Traffic>,
+	pub(super) revoked: CancellationToken,
 }
 
 impl Credential {
@@ -135,7 +138,7 @@ impl Credential {
 		!self.account.blocked.load(Relaxed)
 	}
 	pub fn traffic(&self) -> &Arc<Traffic> {
-		&self.account.traffic
+		&self.traffic
 	}
 }
 
@@ -144,28 +147,48 @@ impl Credential {
 #[derive(Default)]
 pub(crate) struct Memory {
 	accounts: HashMap<[u8; 32], Arc<Account>>,
+	traffic: HashMap<(String, [u8; 32]), Arc<Traffic>>,
 }
 
 impl Memory {
 	pub(crate) fn open(&mut self, access: &WebAccess) -> Result<Arc<Mutex<Registry>>> {
-		let mut state = Registry::default();
+		let mut state = Registry {
+			#[cfg(target_os = "linux")]
+			local_id: access.local_id(),
+			..Registry::default()
+		};
+		let mut accounts = Vec::new();
 		for seed in &access.keys {
-			let hash = Sha256::new()
-				.chain_update(access.listen.to_string())
-				.chain_update([0])
+			// В ссылке WEB нет локального адреса и имени входа. У двух копий
+			// ссылки общий отзыв, но трафик суммируется отдельно по входам.
+			let hash: [u8; 32] = Sha256::new()
 				.chain_update(access.domain.as_bytes())
 				.chain_update(seed.secret)
-				.finalize();
-			let account = self.accounts.entry(hash.into()).or_default().clone();
+				.finalize()
+				.into();
+			let account = self.accounts.entry(hash).or_default().clone();
+			accounts.push(account.clone());
 			state.keys.push(Credential {
 				name: seed.name.clone(),
 				id: token()?,
 				bridge: capability(&access.domain, &seed.secret),
 				secret: Zeroizing::new(seed.secret),
 				account,
+				traffic: self
+					.traffic
+					.entry((access.name.clone(), hash))
+					.or_default()
+					.clone(),
+				revoked: CancellationToken::new(),
 			});
 		}
-		Ok(Arc::new(Mutex::new(state)))
+		let state = Arc::new(Mutex::new(state));
+		for (index, account) in accounts.into_iter().enumerate() {
+			let mut copies = account.copies.lock().unwrap();
+			copies.retain(|(registry, _)| registry.strong_count() != 0);
+			copies.push((Arc::downgrade(&state), index));
+		}
+		Ok(state)
 	}
 }
 
@@ -200,17 +223,50 @@ impl Registry {
 		(0..self.keys.len()).map(|i| self.view(i)).collect()
 	}
 
-	fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<WebKey> {
-		let index = self
+	fn set_enabled(origin: &Arc<Mutex<Self>>, id: &str, enabled: bool) -> Result<WebKey> {
+		let account = origin
+			.lock()
+			.unwrap()
 			.keys
 			.iter()
-			.position(|k| k.id == id)
-			.context("stale Telegram WEB key")?;
-		let key = &mut self.keys[index];
+			.find(|k| k.id == id)
+			.context("stale Telegram WEB key")?
+			.account
+			.clone();
+		// Входы могут пересекаться сразу по нескольким ссылкам. Всегда берём их
+		// блокировки в одном порядке и перепроверяем id уже после захвата всех.
+		let copies = account.copies.lock().unwrap();
+		let mut live: Vec<_> = copies
+			.iter()
+			.filter_map(|(state, i)| state.upgrade().map(|s| (s, *i)))
+			.collect();
+		live.sort_unstable_by_key(|(s, _)| Arc::as_ptr(s));
+		let at = live
+			.iter()
+			.position(|(s, _)| Arc::ptr_eq(s, origin))
+			.context("stale Telegram WEB input")?;
+		let mut states: Vec<_> = live.iter().map(|(s, _)| s.lock().unwrap()).collect();
+		let index = live[at].1;
+		let key = &states[at].keys[index];
+		ensure!(key.id == id, "stale Telegram WEB key");
 		ensure!(key.enabled() != enabled, "Telegram WEB access unchanged");
-		key.id = token()?;
-		key.account.blocked.store(!enabled, Relaxed);
-		if !enabled {
+		let next_ids = (0..live.len())
+			.map(|_| token())
+			.collect::<Result<Vec<_>>>()?;
+		account.blocked.store(!enabled, Relaxed);
+		for ((state, (_, index)), next_id) in states.iter_mut().zip(&live).zip(next_ids) {
+			state.toggle(*index, next_id, enabled);
+		}
+		Ok(states[at].view(index))
+	}
+
+	fn toggle(&mut self, index: usize, next_id: String, enabled: bool) {
+		let key = &mut self.keys[index];
+		key.id = next_id;
+		if enabled {
+			key.revoked = CancellationToken::new();
+		} else {
+			key.revoked.cancel();
 			self.pending.retain(|_, (_, i)| *i != index);
 			self.sessions.retain(|_, s| {
 				if s.index != index {
@@ -222,11 +278,22 @@ impl Registry {
 			self.exchanged
 				.retain(|_, (_, id)| self.sessions.contains_key(id));
 		}
-		Ok(self.view(index))
 	}
 }
 
 impl WebAccess {
+	// Адрес доступен и после правки списка ключей. Полный отпечаток
+	// проверяем до операции, чтобы черновик не подменял действующий вход.
+	#[cfg(target_os = "linux")]
+	fn local_id(&self) -> [u8; 32] {
+		Sha256::new()
+			.chain_update(self.listen.to_string())
+			.chain_update([0])
+			.chain_update(&self.domain)
+			.finalize()
+			.into()
+	}
+
 	pub(super) fn fingerprint(&self) -> [u8; 32] {
 		let mut digest = Sha256::new();
 		for value in [self.listen.to_string().as_str(), &self.name, &self.domain] {
@@ -273,7 +340,7 @@ impl WebAccess {
 	pub fn online(&self) -> bool {
 		#[cfg(target_os = "linux")]
 		if self.local {
-			return local::connect(self.fingerprint()).is_ok();
+			return local::connect(self.local_id()).is_ok();
 		}
 		self.active().is_some()
 	}
@@ -284,9 +351,9 @@ impl WebAccess {
 		}
 		#[cfg(target_os = "linux")]
 		if self.local
-			&& let Ok(client) = local::connect(self.fingerprint())
+			&& let Ok(client) = local::connect(self.local_id())
 		{
-			let rows = local::request(client, None)?;
+			let rows = local::request(client, self.fingerprint(), None)?;
 			ensure!(
 				rows.iter()
 					.map(|k| &k.name)
@@ -332,13 +399,17 @@ impl WebAccess {
 
 	pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<WebKey> {
 		if let Some(state) = self.active() {
-			return state.lock().unwrap().set_enabled(id, enabled);
+			return Registry::set_enabled(&state, id, enabled);
 		}
 		#[cfg(target_os = "linux")]
 		if self.local {
-			return local::request(local::connect(self.fingerprint())?, Some((id, enabled)))?
-				.pop()
-				.context("stale Telegram WEB key");
+			return local::request(
+				local::connect(self.local_id())?,
+				self.fingerprint(),
+				Some((id, enabled)),
+			)?
+			.pop()
+			.context("stale Telegram WEB key");
 		}
 		anyhow::bail!("Telegram WEB listener offline")
 	}
@@ -347,6 +418,7 @@ impl WebAccess {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::telegram_web::{ActiveSession, Carrier, Limits, Session};
 
 	#[test]
 	fn profile_switch_preserves_revocation_until_restart() -> Result<()> {
@@ -363,12 +435,12 @@ mod tests {
 		};
 		let mut memory = Memory::default();
 		let state = memory.open(&web)?;
-		let mut state = state.lock().unwrap();
-		state.keys[0].traffic().received(1024);
-		let id = state.list().remove(0).id;
-		state.set_enabled(&id, false)?;
-		assert!(state.set_enabled(&id, true).is_err());
+		state.lock().unwrap().keys[0].traffic().received(1024);
+		let id = state.lock().unwrap().list().remove(0).id;
+		Registry::set_enabled(&state, &id, false)?;
+		assert!(Registry::set_enabled(&state, &id, true).is_err());
 		web.keys[0].name = "renamed".into();
+		web.listen = "0.0.0.0:8443".parse()?;
 		let reopened = memory.open(&web)?.lock().unwrap().view(0);
 		assert!(!reopened.enabled);
 		assert_eq!(reopened.download, 1024);
@@ -385,6 +457,92 @@ mod tests {
 		let replaced = memory.open(&web)?.lock().unwrap().view(0);
 		assert!(replaced.enabled);
 		assert_eq!(replaced.download, 0);
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn revocation_reaches_every_copy_and_only_its_own_instance() -> Result<()> {
+		let mut web = WebAccess {
+			name: "first".into(),
+			domain: "proxy.example.com".into(),
+			listen: "127.0.0.1:443".parse()?,
+			#[cfg(target_os = "linux")]
+			local: false,
+			keys: vec![
+				KeyConfig {
+					name: "phone".into(),
+					secret: [1; 16],
+				},
+				KeyConfig {
+					name: "laptop".into(),
+					secret: [2; 16],
+				},
+			],
+		};
+		let mut memory = Memory::default();
+		let first = memory.open(&web)?;
+		let other_instance = Memory::default().open(&web)?;
+		web.name = "second".into();
+		web.keys[0].name = "alias".into();
+		web.keys.reverse();
+		web.listen = "127.0.0.1:9443".parse()?;
+		let second = memory.open(&web)?;
+		web.domain = "other.example.com".into();
+		let other_domain = memory.open(&web)?;
+
+		let net = crate::net::Network::new(vec![], false, false, false, &Default::default())?;
+		let mut old = Vec::new();
+		for (state, index) in [(&first, 0), (&second, 1)] {
+			let mut registry = state.lock().unwrap();
+			let now = tokio::time::Instant::now();
+			registry.pending.insert("waiting".into(), (now, index));
+			registry.pending.insert("other".into(), (now, 1 - index));
+			let key = &registry.keys[index];
+			let session = Arc::new(Session::new(
+				net.clone(),
+				*key.secret,
+				Carrier::Https,
+				Limits::default(),
+				key.traffic().clone(),
+			));
+			old.push((key.id.clone(), key.revoked.clone(), session.clone()));
+			registry
+				.exchanged
+				.insert("hello".into(), (now, "session".into()));
+			registry.sessions.insert(
+				"session".into(),
+				ActiveSession {
+					last: now,
+					index,
+					peer: "127.0.0.1".parse()?,
+					session,
+				},
+			);
+		}
+		first.lock().unwrap().keys[0].traffic().received(100);
+		let blocked = Registry::set_enabled(&first, &old[0].0, false)?;
+		assert_eq!(blocked.download, 100);
+		assert_eq!(second.lock().unwrap().view(1).download, 0);
+		assert!(other_instance.lock().unwrap().view(0).enabled);
+		assert!(other_domain.lock().unwrap().view(1).enabled);
+		for ((state, index), (previous, revoked, session)) in
+			[(&first, 0), (&second, 1)].into_iter().zip(&old)
+		{
+			assert!(revoked.is_cancelled() && session.closed.is_cancelled());
+			assert!(Registry::set_enabled(state, previous, true).is_err());
+			let registry = state.lock().unwrap();
+			assert!(!registry.keys[index].enabled());
+			assert!(registry.keys[1 - index].enabled());
+			assert!(registry.pending.contains_key("other"));
+			assert!(!registry.pending.contains_key("waiting"));
+			assert!(registry.sessions.is_empty() && registry.exchanged.is_empty());
+		}
+		let second_id = second.lock().unwrap().view(1).id;
+		Registry::set_enabled(&second, &second_id, true)?;
+		assert!(first.lock().unwrap().view(0).enabled);
+		assert!(Registry::set_enabled(&first, &blocked.id, false).is_err());
+		assert!(old.iter().all(|(_, revoked, _)| revoked.is_cancelled()));
+		assert!(!first.lock().unwrap().keys[0].revoked.is_cancelled());
 		Ok(())
 	}
 }

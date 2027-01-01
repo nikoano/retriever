@@ -1,4 +1,5 @@
 mod environment;
+mod live;
 mod setup;
 mod stats;
 mod ui;
@@ -313,10 +314,12 @@ fn home(ui: &mut Ui, mut path: PathBuf) -> Result<()> {
 		"Экземпляры и файлы",
 		"Конфигурация Retriever",
 		"Окружение",
-		"Hub и агенты",
+		"Hub и агенты · отчёты",
 		"Диагностика",
 		"Управление службой",
 		"Журнал службы",
+		"Управление процессом и агентами",
+		"Создать UUID и ключи REALITY",
 	];
 	let mut selected = 0;
 	while let Some(i) = ui.menu(&path.display().to_string(), &items, selected)? {
@@ -327,6 +330,8 @@ fn home(ui: &mut Ui, mut path: PathBuf) -> Result<()> {
 			2 => configure(ui, &path, false),
 			3 => environment::run(ui, &path),
 			5 => diagnostics(ui, &path),
+			8 => live::run(ui, &path),
+			9 => live::generate(ui),
 			_ => services(ui, &mut path, i == 7),
 		};
 		if let Err(error) = result {

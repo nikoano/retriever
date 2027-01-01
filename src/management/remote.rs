@@ -146,7 +146,7 @@ async fn profile(view: &View, agent: &Agent, name: &str) -> Result<Command> {
 
 fn outcome(action: &Operation, status: Outcome) -> (bool, String) {
 	if matches!(action, Operation::Keep { .. })
-		&& matches!(status, Outcome::RolledBack | Outcome::StartupRestored)
+		&& matches!(status, Outcome::RolledBack | Outcome::StartupRestored(_))
 	{
 		return (
 			false,
@@ -160,15 +160,15 @@ fn outcome(action: &Operation, status: Outcome) -> (bool, String) {
 			"Проба подтверждена до перезапуска или возврата к исходным настройкам.",
 		),
 		Outcome::RolledBack => (true, "Восстановлена предыдущая конфигурация."),
-		Outcome::StartupRestored => (true, "Восстановлена стартовая конфигурация."),
-		Outcome::Restored => (
+		Outcome::StartupRestored(..) => (true, "Восстановлена стартовая конфигурация."),
+		Outcome::Restored(..) => (
 			false,
 			"Запуск не удался. Предыдущие настройки восстановлены.",
 		),
-		Outcome::RetryFailed => (false, "Не удалось вернуть предыдущие настройки."),
-		Outcome::Stopped => (false, "Не удалось запустить службы."),
+		Outcome::RetryFailed(..) => (false, "Не удалось вернуть предыдущие настройки."),
+		Outcome::Stopped(..) => (false, "Не удалось запустить службы."),
 		Outcome::Stale => (false, "Настройки изменились. Обновите карточку клиента."),
-		Outcome::Invalid => (false, "Клиент отклонил конфигурацию."),
+		Outcome::Invalid(..) => (false, "Клиент отклонил конфигурацию."),
 	};
 	(ok, message.into())
 }
@@ -339,7 +339,10 @@ pub(crate) async fn supervise(control: Control) {
 
 #[test]
 fn late_keep_is_not_a_successful_confirmation() {
-	for status in [Outcome::RolledBack, Outcome::StartupRestored] {
+	for status in [
+		Outcome::RolledBack,
+		Outcome::StartupRestored(crate::runtime::Failure::Config),
+	] {
 		assert!(!outcome(&Operation::Keep { trial: 1 }, status).0);
 		assert!(outcome(&Operation::Undo { trial: 1 }, status).0);
 	}

@@ -148,6 +148,8 @@ Agents report at startup. The active interval is `interval` (default `1m`), the 
 
 By default an Agent only reports statistics. Set `management.agent.role` on the client to grant more access. The role applies to all administrators of the Hub bot. The web dashboard stays read-only. Clients need no separate bot or inbound management port.
 
+The [Linux terminal interface](install.md#terminal-interface) on the Hub offers the same commands to the process owner and root, subject to Agent permissions. Catalog reader tokens and dashboard passwords grant no command access.
+
 | Role | Allowed actions |
 |---|---|
 | `monitor` | View reports. The Agent does not poll for jobs |

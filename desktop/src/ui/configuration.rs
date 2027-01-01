@@ -60,7 +60,12 @@ impl Desktop {
 
 	fn accept_yaml(&mut self, trial: bool, cx: &App) {
 		let yaml = self.editor.read(cx).value().to_string();
-		let public = match wizard::external(&yaml) {
+		let external = if trial {
+			wizard::external(&yaml)
+		} else {
+			wizard::external_profile(&yaml, &self.state.disabled)
+		};
+		let public = match external {
 			Ok(addrs) => addrs,
 			Err(e) => {
 				self.message = e.to_string();
@@ -437,11 +442,12 @@ impl Desktop {
 			.map(|(field, value)| (field.id.to_string(), value.read(cx).value().to_string()))
 			.collect();
 		let current = self.editor.read(cx).value();
-		match wizard::build(
-			form.id,
-			&values,
-			if form.append { current.as_ref() } else { "" },
-		) {
+		let draft = if form.append {
+			wizard::build_profile(form.id, &values, &current, &self.state.disabled)
+		} else {
+			wizard::build(form.id, &values, "")
+		};
+		match draft {
 			Ok(yaml) => {
 				self.editor = Self::editor(&yaml, w, cx);
 				self.wizard = None;

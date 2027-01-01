@@ -183,7 +183,7 @@ impl Ui {
 		items: &[impl AsRef<str>],
 		selected: usize,
 	) -> Result<Option<usize>> {
-		self.list(title, "", items, selected, None)
+		self.list(title, "", items, selected, None, None)
 	}
 
 	pub(super) fn detail_menu(
@@ -193,7 +193,7 @@ impl Ui {
 		items: &[impl AsRef<str>],
 		selected: usize,
 	) -> Result<Option<usize>> {
-		self.list(title, details, items, selected, None)
+		self.list(title, details, items, selected, None, None)
 	}
 
 	pub(super) fn select(
@@ -206,7 +206,20 @@ impl Ui {
 			items.len() == checked.len(),
 			"Размер списка не совпадает с числом отметок"
 		);
-		Ok(self.list(title, "", items, 0, Some(checked))?.is_some())
+		Ok(self
+			.list(title, "", items, 0, Some(checked), None)?
+			.is_some())
+	}
+
+	pub(super) fn trial_menu(&mut self, seconds: u64) -> Result<Option<usize>> {
+		self.list(
+			"До автоотката",
+			"",
+			&["Оставить до перезапуска", "Откатить сейчас"],
+			0,
+			None,
+			Some(Duration::from_secs(seconds)),
+		)
 	}
 
 	fn list(
@@ -216,6 +229,7 @@ impl Ui {
 		items: &[impl AsRef<str>],
 		selected: usize,
 		mut checked: Option<&mut [bool]>,
+		countdown: Option<Duration>,
 	) -> Result<Option<usize>> {
 		if items.is_empty() {
 			self.show(title, "Список пуст")?;
@@ -225,7 +239,23 @@ impl Ui {
 		let mut at = selected.min(last);
 		let mut state = ListState::default();
 		let mut step = 1;
+		let opened = std::time::Instant::now();
 		loop {
+			let timer;
+			let title = if let Some(limit) = countdown {
+				let left = limit.saturating_sub(opened.elapsed());
+				if left.is_zero() {
+					self.show(
+						"Таймер истёк",
+						"Проверьте результат возврата в разделе управления процессом.",
+					)?;
+					return Ok(None);
+				}
+				timer = format!("{title} · {} с", left.as_secs() + 1);
+				&timer
+			} else {
+				title
+			};
 			state.select(Some(at));
 			self.draw(|frame| {
 				let toggle = if checked.is_some() {
@@ -263,7 +293,9 @@ impl Ui {
 					.highlight_style(ratatui::style::Style::new().black().on_cyan().bold());
 				frame.render_stateful_widget(list, rect, &mut state);
 			})?;
-			let Some(key) = self.key(None)? else { continue };
+			let Some(key) = self.key(countdown.map(|_| Duration::from_secs(1)))? else {
+				continue;
+			};
 			match key.code {
 				KeyCode::Enter => return Ok(Some(at)),
 				KeyCode::Right => self.show(title, items[at].as_ref())?,

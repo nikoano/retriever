@@ -238,11 +238,15 @@ fn local(config: &Path) -> Result<Vec<Service>> {
 			"http" | "https" => &[entry.kind],
 			_ => continue,
 		};
+		let host = match entry.domain {
+			Some(name) => format!("{name}:{}", addr.port()),
+			None => addr.to_string(),
+		};
 		for scheme in schemes {
 			list.push(Service {
 				name: entry.name.clone(),
 				kind: Kind::Proxy,
-				url: format!("{scheme}://{addr}"),
+				url: format!("{scheme}://{host}"),
 			});
 		}
 	}
@@ -282,6 +286,20 @@ fn catalog(now: &Snapshot, previous: Option<&Snapshot>) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn local_https_uses_tls_name_when_configured() -> Result<()> {
+		let dir = tempfile::tempdir()?;
+		let file = dir.path().join("config.yaml");
+		fs::write(&file,"listeners:
+  - {name: edge, type: https, listen: '127.0.0.1:8443', tls: {mode: manual, domain: Edge.example.org, cert: test.pem, key: test.key}}
+  - {name: lan, type: https, listen: '127.0.0.1:9443', tls: {mode: manual, cert: test.pem, key: test.key}}
+upstreams: [{type: direct}]")?;
+		let services = local(&file)?;
+		assert_eq!(services[0].url, "https://edge.example.org:8443");
+		assert_eq!(services[1].url, "https://127.0.0.1:9443");
+		Ok(())
+	}
 
 	#[test]
 	fn local_mixed_filters_protocols() -> Result<()> {

@@ -40,7 +40,7 @@ async fn certificate(path: &Path) -> Result<TlsConnector> {
 			"-subj",
 			"/CN=localhost",
 			"-addext",
-			"subjectAltName=IP:127.0.0.1",
+			"subjectAltName=IP:127.0.0.1,DNS:proxy.example.com",
 			"-addext",
 			"basicConstraints=critical,CA:FALSE",
 			"-keyout",
@@ -468,7 +468,10 @@ upstreams:
 	let send =
 		async |method: &str, path: &str, bearer: &str, extra: &[(&str, &str)], data: &[u8]| {
 			let io = tls
-				.connect(addr.ip().into(), TcpStream::connect(addr).await?)
+				.connect(
+					"proxy.example.com".try_into()?,
+					TcpStream::connect(addr).await?,
+				)
 				.await?;
 			let (mut client, conn) =
 				hyper::client::conn::http1::handshake(TokioIo::new(io)).await?;
@@ -482,6 +485,9 @@ upstreams:
 				req = req.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
 			}
 			for &(key, value) in extra {
+				if key.eq_ignore_ascii_case("host") {
+					req.headers_mut().unwrap().remove(header::HOST);
+				}
 				req = req.header(key, value);
 			}
 			let res = client
@@ -495,7 +501,18 @@ upstreams:
 		let (site, public) = send("GET", "/", "", &[], &[]).await?;
 		assert_eq!(site.status, 200);
 		assert_eq!(send("GET", "/?bridge=wrong", "", &[], &[]).await?.1, public);
-		assert_eq!(request(&tls, addr, "GET", BRIDGE).await?.0, 404);
+		assert_eq!(
+			send("GET", BRIDGE, "", &[("host", "wrong.example.com")], &[])
+				.await?
+				.0
+				.status,
+			StatusCode::MISDIRECTED_REQUEST
+		);
+		assert!(
+			tls.connect(addr.ip().into(), TcpStream::connect(addr).await?)
+				.await
+				.is_err()
+		);
 		let (page, html) = send("GET", BRIDGE, "", &[], &[]).await?;
 		assert_eq!(page.headers[header::CACHE_CONTROL], "no-store");
 		let text = std::str::from_utf8(&html)?;
@@ -604,9 +621,39 @@ upstreams:
 				web.link(&rows[1].id)?
 					.ends_with("dd11111111111111111111111111111111")
 			);
+			// После 100 Continue сервер уже ждёт тело. Отзыв должен прервать
+			// чтение раньше 15-секундного таймаута.
+			let partial = async |url: &str, bearer: &str| {
+				let mut io = tls
+					.connect(
+						"proxy.example.com".try_into()?,
+						TcpStream::connect(addr).await?,
+					)
+					.await?;
+				let headers = format!(
+					"POST {url} HTTP/1.1\r\nHost: proxy.example.com\r\n\
+					 Authorization: Bearer {bearer}\r\nX-Up-Seq: 2\r\n\
+					 Content-Type: application/octet-stream\r\nContent-Length: 9\r\n\
+					 Expect: 100-continue\r\n\r\n"
+				);
+				io.write_all(headers.as_bytes()).await?;
+				io.flush().await?;
+				let mut ready = [0; 25];
+				io.read_exact(&mut ready).await?;
+				assert_eq!(&ready, b"HTTP/1.1 100 Continue\r\n\r\n");
+				Ok::<_, anyhow::Error>(io)
+			};
+			let pending_hello = partial(SESSION, &pending).await?;
+			let replay_hello = partial(SESSION, bootstrap).await?;
+			let pending_up = partial("/api/v1/up", id).await?;
 			// Утечка ключа phone. Логические сеансы, повторы HELLO, ожидающий токен
 			// и уже открытое TCP-соединение закрываются до ответа управляющему процессу.
 			let blocked = web.set_enabled(&rows[0].id, false)?;
+			for mut request in [pending_hello, replay_hello, pending_up] {
+				let mut response = [0; 12];
+				timeout(Duration::from_secs(2), request.read_exact(&mut response)).await??;
+				assert_eq!(&response, b"HTTP/1.1 404");
+			}
 			assert!(!blocked.enabled);
 			assert_eq!((blocked.sessions, blocked.ips), (0, 0));
 			assert!(web.link(&blocked.id).is_err());
@@ -660,6 +707,63 @@ upstreams:
 }
 
 #[tokio::test]
+async fn telegram_web_rebind_preserves_revocation_and_accepts_new_keys() -> Result<()> {
+	use retriever_core::engine;
+	use serde_json::json;
+	let dir = tempfile::tempdir()?;
+	let path = dir.path();
+	certificate(path).await?;
+	let ([a, b], _held) = reserve()?;
+	let original = json!({
+		"name":"first","type":"telegramWeb","listen":a,
+		"domain":"Proxy.Example.com.",
+		"keys":[{"name":"old","secret":"dd000102030405060708090a0b0c0d0e0f"}],
+		"tls":{"mode":"manual","cert":path.join("cert.pem"),"key":path.join("key.pem")},
+		"site":{"theme":"ceramics"}
+	});
+	let mut moved = original.clone();
+	moved["name"] = json!("second");
+	moved["listen"] = json!(b);
+	moved["domain"] = json!("proxy.example.com");
+	moved["keys"] = json!([
+		{"name":"new","secret":"dd11111111111111111111111111111111"},
+		{"name":"renamed","secret":"dd000102030405060708090a0b0c0d0e0f"}
+	]);
+	let document = |listeners| {
+		noyalib::to_value(&json!({"listeners":listeners,"upstreams":[{"type":"direct"}]}))
+	};
+	let base = document(json!([original]))?;
+	let trial = document(json!([moved]))?;
+	let both = document(json!([original, moved]))?;
+	let first = engine::telegram_web_access(&base)?.remove(0);
+	let second = engine::telegram_web_access(&trial)?.remove(0);
+	let engine = engine::Engine::start(base.clone()).await?;
+	let key = first.list()?.remove(0);
+	first.set_enabled(&key.id, false)?;
+	engine.apply(trial, true).await?;
+	let keys = second.list()?;
+	assert!(second.online() && keys[0].enabled && !keys[1].enabled);
+	assert!(
+		second
+			.link(&keys[0].id)?
+			.ends_with("dd11111111111111111111111111111111")
+	);
+	assert!(second.link(&keys[1].id).is_err());
+	engine.apply(both, true).await?;
+	assert!(first.online() && second.online());
+	let id = first.list()?.remove(0).id;
+	first.set_enabled(&id, true)?;
+	assert!(second.set_enabled(&keys[1].id, false).is_err());
+	let fresh = second.list()?;
+	assert!(fresh[1].enabled);
+	second.set_enabled(&fresh[1].id, false)?;
+	assert!(!first.list()?[0].enabled && second.list()?[0].enabled);
+	engine.apply(base, false).await?;
+	assert!(first.online() && !first.list()?[0].enabled);
+	engine.stop().await
+}
+
+#[tokio::test]
 async fn telegram_web_http2_negotiates_and_validates_lanes() -> Result<()> {
 	let home = tempfile::tempdir()?;
 	let path = home.path();
@@ -692,7 +796,10 @@ upstreams: [{{type: direct}}]
 	.await?;
 	timeout(LIMIT, async {
 		let io = TlsConnector::from(Arc::new(tls))
-			.connect(addr.ip().into(), TcpStream::connect(addr).await?)
+			.connect(
+				"proxy.example.com".try_into()?,
+				TcpStream::connect(addr).await?,
+			)
 			.await?;
 		assert_eq!(io.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
 		let (client, conn) = hyper::client::conn::http2::handshake(

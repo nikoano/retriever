@@ -457,7 +457,8 @@ impl Server {
 		let endpoint = Endpoint::new(
 			Default::default(),
 			Some(config),
-			std::net::UdpSocket::bind(self.listen)?,
+			std::net::UdpSocket::bind(self.listen)
+				.context(crate::runtime::Bind("TURN UDP", self.listen))?,
 			Arc::new(ReceiverRuntime(shutdown.clone())),
 		)?;
 		shutdown.ready().await;

@@ -992,10 +992,19 @@ fn configure(root: &mut Value, id: &str, v: &Values, names: &[String]) -> Result
 }
 
 pub fn build(id: &str, values: &Values, existing: &str) -> Result<String> {
+	build_profile(id, values, existing, &[])
+}
+
+pub fn build_profile(
+	id: &str,
+	values: &Values,
+	existing: &str,
+	disabled: &[String],
+) -> Result<String> {
 	let (mut root, names) = if existing.trim().is_empty() {
 		(json!({}), Vec::new())
 	} else {
-		let layout = engine::describe(&engine::document(existing)?)?;
+		let layout = engine::describe_profile(&engine::document(existing)?, disabled)?;
 		// В YAML сохраняем исходные ссылки на переменные окружения, а не значения секретов.
 		let doc = noyalib::from_str::<Value>(existing)
 			.map_err(|_| anyhow::anyhow!("Проверьте YAML в редакторе"))?;
@@ -1007,22 +1016,31 @@ pub fn build(id: &str, values: &Values, existing: &str) -> Result<String> {
 	};
 	configure(&mut root, id, values, &names)?;
 	let yaml = noyalib::to_string(&root)?;
-	engine::describe(&engine::document(&yaml)?)?;
+	engine::describe_profile(&engine::document(&yaml)?, disabled)?;
 	Ok(yaml)
 }
 
 pub fn external(yaml: &str) -> Result<Vec<String>> {
+	external_profile(yaml, &[])
+}
+
+pub fn external_profile(yaml: &str, disabled: &[String]) -> Result<Vec<String>> {
 	let doc = engine::document(yaml)?;
-	let layout = engine::describe(&doc)?;
+	let layout = engine::describe_profile(&doc, disabled)?;
+	let mut seen = std::collections::HashSet::new();
 	let mut exposed = Vec::new();
 	let mut add = |addr: &str| {
 		if let Ok(socket) = addr.parse::<SocketAddr>()
 			&& !socket.ip().to_canonical().is_loopback()
+			&& seen.insert(socket)
 		{
 			exposed.push(addr.to_owned());
 		}
 	};
 	for entry in layout.entries {
+		if disabled.contains(&entry.name) {
+			continue;
+		}
 		for port in entry.listen.split(", ") {
 			add(port)
 		}
@@ -1157,6 +1175,24 @@ mod tests {
 			values.insert(k.to_string(), v.to_string());
 		}
 		build(id, &values, existing)
+	}
+
+	#[test]
+	fn public_address_is_listed_once_per_active_socket() -> Result<()> {
+		let yaml = "listeners:
+- {name: proxy, type: https, listen: '0.0.0.0:443', auth: {username: me, password: test}, tls: {mode: auto, domain: proxy.example.org}}
+- {name: tg, type: telegramWeb, listen: '0.0.0.0:443', domain: tg.example.org, tls: {mode: auto}, site: {theme: ceramics}, keys: [{name: test, secret: dd000102030405060708090a0b0c0d0e0f}]}
+- {name: other, type: socks5, listen: '0.0.0.0:1080', auth: {username: me, password: test}}
+upstreams: [{type: direct}]";
+		assert_eq!(external(yaml)?, ["0.0.0.0:443", "0.0.0.0:1080"]);
+		assert_eq!(external_profile(yaml, &["other".into()])?, ["0.0.0.0:443"]);
+		let conflict = yaml.replace("tg.example.org", "proxy.example.org");
+		assert!(external(&conflict).is_err());
+		assert_eq!(
+			external_profile(&conflict, &["proxy".into()])?,
+			["0.0.0.0:443", "0.0.0.0:1080"]
+		);
+		Ok(())
 	}
 
 	#[test]

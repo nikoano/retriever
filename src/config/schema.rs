@@ -180,6 +180,9 @@ fn object(path: &[&str]) -> Value {
 			required.push("mode");
 			spec["if"] = json!({"properties":{"mode":{"const":"manual"}}});
 			spec["then"] = json!({"required":["cert","key"]});
+			if !matches!(path, [.., "http" | "https", "tls"]) {
+				spec["then"]["not"] = json!({"required":["domain"]});
+			}
 		}
 		[.., "vless"] => required.extend(["listen", "uuid"]),
 		[.., "tunnels" | "reverse", "#"] | ["listeners", "tunnel"] => {

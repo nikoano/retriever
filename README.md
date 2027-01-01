@@ -208,7 +208,7 @@ curl -fsS --proxy https://proxy.example.org:443 --proxy-user proxy https://examp
 
 ### SmartDNS
 
-[SmartDNS](docs/en/smart-dns.md) routes selected sites through a VPS. This example requires a public DNS A record, permission to bind free TCP ports 443 and 853, and write access to `./acme`. Certificate issuance also uses port 443, so this example runs separately from the HTTPS proxy.
+[SmartDNS](docs/en/smart-dns.md) routes selected sites through a VPS. This example requires a public DNS A record, permission to bind free TCP ports 443 and 853, and write access to `./acme`. Public TCP port 443 must reach Retriever for certificate issuance. If the HTTPS proxy already uses this port, both services can run [in one process](docs/en/configuration.md#shared-tls-port) on distinct hostnames.
 
 In `dns.yaml`, the domain, server IP `203.0.113.10` and client public IP `198.51.100.5` are placeholders. **There is no password.** DNS and forwarding by server name (SNI) have separate access lists.
 
@@ -256,6 +256,7 @@ git -c http.proxy=http://127.0.0.1:3128 ls-remote https://github.com/nikoano/ret
 | Goal | How it works |
 |---|---|
 | SOCKS5 and HTTP on one port | A [`mixed` listener](examples/configs/multi-mixed.yaml) accepts both protocols with shared access rules. HTTPS over HTTP uses CONNECT. |
+| Multiple hostnames on TCP port 443 | The [five-hostname example](examples/configs/shared-sni.yaml) combines two Telegram WEB listeners, an HTTPS proxy, a mirror and SmartDNS. Retriever uses SNI to select the listener. |
 | Separate ports for different servers | In the [four-server SSH example](examples/configs/multi-ssh.yaml), ports 1081–1084 each select one upstream. Port 1085 tries the next server if a connection fails. |
 | Access to a TCP service | A [local forward](examples/configs/ssh-tunnel.yaml) exposes a remote service on a local port. A [reverse forward](examples/configs/ssh-reverse.yaml) exposes a local service on the SSH server. |
 | [VLESS](docs/en/vless.md) | Client and server share a secret UUID and use either TLS or REALITY over TCP. Vision requires `flow: xtls-rprx-vision` on both ends. |
@@ -399,7 +400,7 @@ The mirror for `docker pull` and `FROM` is configured separately in Docker Engin
 
 ## Management and monitoring
 
-[Desktop](desktop/README.en.md#statistics) shows profile statistics in the app. On Linux, [`retr tui`](docs/en/install.md#terminal-interface) opens service management, logs and diagnostics. `retr setup` opens the YAML wizard. The wizard offers `$EDITOR` for targeted edits because regenerating YAML from the form discards comments.
+[Desktop](desktop/README.en.md#statistics) shows profile statistics in the app. On Linux, [`retr tui`](docs/en/install.md#terminal-interface) opens service controls, logs, statistics and diagnostics independently of Telegram. `retr setup` offers a YAML wizard and timed trials with automatic rollback. The wizard offers `$EDITOR` for targeted edits because regenerating YAML from the form discards comments.
 
 ### Testing configuration and connectivity
 
@@ -436,7 +437,7 @@ metrics:
 - Charts are at `http://127.0.0.1:9091/stats`, JSON at `/stats.json` on the same port, and metrics at `http://127.0.0.1:9090/metrics`. History stays in memory.
 - The experimental [Telegram WEB](docs/en/configuration.md#telegram-web) listener accepts HTTPS on a dedicated address and connects to Telegram data centers through the selected upstreams.
 - The [Telegram bot](docs/en/telegram.md) needs no inbound port. In a private chat, `/menu` opens diagnostics, statistics, and the wizard. Doctor checks routes before a trial run, with optional automatic rollback after five minutes. **YAML exports to Telegram include all secrets.**
-- A [Hub](docs/en/management.md) collects reports over HTTPS. Each Agent has a separate token and role. Monitoring is the default. Additional permissions enable Telegram commands. The web dashboard remains read-only. Agents keep serving traffic if the Hub is unreachable.
+- A [Hub](docs/en/management.md) collects reports over HTTPS. Each Agent has a separate token and role. Monitoring is the default. Additional permissions enable commands through Telegram and the Hub terminal. The web dashboard remains read-only. Agents keep serving traffic if the Hub is unreachable.
 
 ## How Retriever works
 

@@ -6,6 +6,7 @@ use zeroize::Zeroizing;
 struct Choice {
 	label: String,
 	link: Zeroizing<String>,
+	web: Option<access::Link>,
 }
 
 fn share_choices(yaml: &str) -> anyhow::Result<Vec<Choice>> {
@@ -14,6 +15,7 @@ fn share_choices(yaml: &str) -> anyhow::Result<Vec<Choice>> {
 		.map(|c| Choice {
 			label: c.label,
 			link: Zeroizing::new(c.link),
+			web: None,
 		})
 		.collect())
 }
@@ -203,7 +205,7 @@ impl Desktop {
 			.into_iter()
 			.nth(index)
 		{
-			self.show_link(item.label, item.link, w, cx);
+			self.show_link(item.label, item.link, None, w, cx);
 		}
 	}
 
@@ -211,14 +213,28 @@ impl Desktop {
 		&mut self,
 		label: String,
 		link: Zeroizing<String>,
+		web: Option<access::Link>,
 		w: &mut Window,
 		cx: &mut Context<Self>,
 	) {
 		let image = qr::png(&link)
 			.ok()
 			.map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
-		self.transfer.shown = Some((Choice { label, link }, image));
+		self.transfer.shown = Some((Choice { label, link, web }, image));
 		w.focus(&self.focus, cx);
+	}
+
+	pub(super) fn hide_stale_link(&mut self, cx: &mut Context<Self>) -> bool {
+		if let Some((item, _)) = &self.transfer.shown
+			&& let Some(key) = &item.web
+			&& !key.current(&self.controller.snapshot())
+		{
+			self.transfer.hide(cx);
+			self.access_changed();
+			cx.notify();
+			return true;
+		}
+		false
 	}
 
 	pub(super) fn shared_connection(&self, cx: &Context<Self>) -> Option<Div> {
@@ -238,14 +254,18 @@ impl Desktop {
 				self.t("Сохранить PNG", "Save PNG", "保存 PNG"),
 				"arrow-down",
 				|this, _, cx| {
-					let Some((_, Some(image))) = &this.transfer.shown else {
+					if this.hide_stale_link(cx) {
 						return;
-					};
-					let Some(path) = rfd::FileDialog::new()
+					}
+					let path = rfd::FileDialog::new()
 						.add_filter("PNG", &["png"])
 						.set_file_name("retriever.png")
-						.save_file()
-					else {
+						.save_file();
+					// Пока открыт системный диалог, ключ мог быть отозван другим администратором.
+					if this.hide_stale_link(cx) {
+						return;
+					}
+					let (Some(path), Some((_, Some(image)))) = (path, &this.transfer.shown) else {
 						return;
 					};
 					this.message = if configuration::private_export(&path, &image.bytes).is_ok() {
@@ -275,6 +295,9 @@ impl Desktop {
 				self.t("Копировать ссылку", "Copy link", "复制链接"),
 				"copy",
 				|this, _, cx| {
+					if this.hide_stale_link(cx) {
+						return;
+					}
 					let Some((item, _)) = &this.transfer.shown else {
 						return;
 					};

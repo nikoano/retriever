@@ -107,7 +107,9 @@ Open **Dev tools → Templates**, select a target and click **Generate**. Deskto
 
 **Setup → Telegram WEB** configures the domain, listen address, TLS, site, transport and limits. The route can be direct, a new SSH connection or an existing upstream. When extending a profile with several upstreams, enter their names in order, separated by commas. Leaving the secret blank generates a new `dd` secret when the wizard creates the YAML. The editor and YAML exports show this secret.
 
-Under **Profiles → Telegram WEB access**, select a saved profile’s listener. The first key defaults to `main`. Additional keys go in the YAML `keys` list. After confirmation, **Link and QR** offers to copy the `tg://webproxy` link or save a PNG. The link opens in Telegram and grants proxy access. Desktop does not expand environment variables for sharing, so the profile needs the domain and secret values.
+Under **Profiles → Telegram WEB access**, select a saved profile’s listener. The first key defaults to `main`. Additional keys go in the YAML `keys` list. After confirmation, **Link and QR** offers to copy the `tg://webproxy` link or save a PNG. The link opens in Telegram and grants proxy access. Keys from environment variables still support listing, statistics and access controls. Sharing requires literal YAML values for the domain and the selected secret. Variables elsewhere do not affect sharing. Revocation hides the open QR code. Desktop checks access again before copying or saving a PNG.
+
+Saving a profile or starting services checks address and name conflicts among enabled listeners only. Enabling a listener triggers another check. Each address appears once in the exposure warning. Client settings for a named HTTPS proxy use `tls.domain` and the listener port. A trial run checks the entire draft.
 
 For a running local profile, each key shows sessions, unique IP count, traffic and last use. Disabling a key closes its connections until it is re-enabled or Retriever restarts. Permanent revocation requires removing the entry from YAML. [Key format and listener requirements](../docs/en/configuration.md#telegram-web).
 

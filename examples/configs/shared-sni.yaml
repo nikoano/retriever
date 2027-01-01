@@ -1,0 +1,54 @@
+listeners:
+  - name: tg-phone
+    type: telegramWeb
+    listen: 0.0.0.0:443
+    domain: ${TG_WEB_DOMAIN}
+    keys:
+      - {name: phone, secret: '${TG_WEB_SECRET_1}'}
+    tls: {mode: auto, directory: ./acme}
+    site: {theme: ceramics}
+  - name: tg-laptop
+    type: telegramWeb
+    listen: 0.0.0.0:443
+    domain: ${TG_WEB_DOMAIN_2}
+    keys:
+      - {name: laptop, secret: '${TG_WEB_SECRET_2}'}
+    tls: {mode: auto, directory: ./acme}
+    site: {theme: timber}
+http:
+  listen: 0.0.0.0:443
+  site: {theme: architectural-photo}
+  auth:
+    username: proxy
+    password: ${PROXY_PASSWORD}
+  tls:
+    mode: auto
+    domain: ${PROXY_DOMAIN}
+    directory: ./acme
+mirror:
+  listen: 0.0.0.0:443
+  publicUrl: https://${MIRROR_DOMAIN}
+  auth:
+    password: ${MIRROR_PASSWORD}
+  tls:
+    mode: auto
+    domain: ${MIRROR_DOMAIN}
+    directory: ./acme
+smartDns:
+  domain: ${SMART_DNS_DOMAIN}
+  publicIp: ${SMART_DNS_IP}
+  tls: {mode: auto, directory: ./acme}
+  dot: {enabled: false}
+  doh:
+    listen: 0.0.0.0:443
+  access:
+    allow: [127.0.0.1, 198.51.100.5]
+  sni:
+    listen: 0.0.0.0:443
+    access:
+      allow: [127.0.0.1, 198.51.100.5]
+  rules:
+    proxy:
+      profiles: [openai, youtube]
+upstreams:
+  - type: direct

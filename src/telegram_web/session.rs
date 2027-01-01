@@ -50,7 +50,7 @@ pub(super) struct Session {
 	control: Arc<Lane>,
 	lanes: Mutex<Lanes>,
 	uploads: Semaphore,
-	closed: CancellationToken,
+	pub(super) closed: CancellationToken,
 }
 
 impl Session {
@@ -172,7 +172,7 @@ impl Session {
 		let Ok(_budget) = self.uploads.try_acquire_many(size as u32) else {
 			return Ok(retry());
 		};
-		let Some(bytes) = read(body, MAX_BATCH).await else {
+		let Some(bytes) = read(body, MAX_BATCH, &self.closed).await else {
 			return Ok(missing());
 		};
 		if self.closed.is_cancelled() || bytes.is_empty() {
@@ -338,7 +338,10 @@ mod tests {
 			let close = s.down(Some(2), 0).await?;
 			assert_eq!(close.headers()["x-down-cursor"], "1");
 			assert_eq!(
-				read(close.into_body(), 8).await.unwrap().as_ref(),
+				read(close.into_body(), 8, &s.closed)
+					.await
+					.unwrap()
+					.as_ref(),
 				&[3, 0, 0, 2, 0, 0, 0, 0]
 			);
 		}

@@ -26,6 +26,7 @@ use std::{
 	time::Duration,
 };
 use tokio::time::{Instant, timeout};
+use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 const HELLO: &[u8] = &[0x10, 0, 0, 0, 0, 0, 0, 1, 1];
@@ -88,7 +89,7 @@ pub struct Config {
 	pub listen: SocketAddr,
 	pub tls: Tls,
 	pub site: Site,
-	domain: String,
+	pub(crate) domain: String,
 	#[serde(default)]
 	carrier: Carrier,
 	#[serde(default)]
@@ -178,6 +179,8 @@ struct ActiveSession {
 
 #[derive(Default)]
 pub(crate) struct Registry {
+	#[cfg(target_os = "linux")]
+	local_id: [u8; 32],
 	keys: Vec<access::Credential>,
 	pending: HashMap<String, (Instant, usize)>,
 	// Повтор HELLO может получить только прежний идентификатор. Завершённые
@@ -187,6 +190,14 @@ pub(crate) struct Registry {
 }
 
 impl Registry {
+	fn hello_cancel(&self, bearer: &str) -> Option<CancellationToken> {
+		if let Some((_, index)) = self.pending.get(bearer) {
+			return Some(self.keys[*index].revoked.clone());
+		}
+		let (_, id) = self.exchanged.get(bearer)?;
+		Some(self.sessions.get(id)?.session.closed.clone())
+	}
+
 	fn expire(&mut self) {
 		self.pending.retain(|_, (t, _)| t.elapsed() < BOOTSTRAP_TTL);
 		self.exchanged
@@ -217,12 +228,12 @@ pub struct Server {
 	state: Arc<Mutex<Registry>>,
 }
 
-pub(crate) async fn listen(
+pub(crate) fn endpoint(
 	cfg: Config,
-	net: Arc<Network>,
+	net: &Network,
 	access: access::WebAccess,
 	state: Arc<Mutex<Registry>>,
-) -> Result<()> {
+) -> Result<(proxy::Accept, App)> {
 	let registry = state.clone();
 	let stop = net.shutdown.stop.clone();
 	net.shutdown.spawn(async move {
@@ -230,6 +241,9 @@ pub(crate) async fn listen(
 			tokio::select! {
 				_ = stop.cancelled() => {
 					let mut state = registry.lock().unwrap();
+					for key in &state.keys {
+						key.revoked.cancel();
+					}
 					for (_, ActiveSession{session,..}) in state.sessions.drain() {
 						session.close();
 					}
@@ -250,7 +264,7 @@ pub(crate) async fn listen(
 		state,
 	};
 	let accept = proxy::Accept::new(&cfg.tls)?.with_alpn(&[b"h2", b"http/1.1"]);
-	proxy::listener_with_accept(cfg.listen, accept, App::TelegramWeb(Box::new(server)), net).await
+	Ok((accept, App::TelegramWeb(Box::new(server))))
 }
 
 fn response(code: StatusCode) -> axum::http::response::Builder {
@@ -288,11 +302,12 @@ fn number(headers: &header::HeaderMap, key: &str) -> Option<u64> {
 	(n.to_string() == value).then_some(n)
 }
 
-async fn read(body: Body, limit: usize) -> Option<Bytes> {
-	timeout(Duration::from_secs(15), to_bytes(body, limit))
-		.await
-		.ok()?
-		.ok()
+async fn read(body: Body, limit: usize, cancel: &CancellationToken) -> Option<Bytes> {
+	tokio::select! {
+		biased;
+		_ = cancel.cancelled() => None,
+		result = timeout(Duration::from_secs(15), to_bytes(body, limit)) => result.ok()?.ok(),
+	}
 }
 
 impl Server {
@@ -471,7 +486,10 @@ impl Server {
 		}
 		let body = Body::new(body);
 		if path == "/api/v1/session" && parts.method == Method::POST {
-			if read(body, 64).await.as_deref() != Some(HELLO) {
+			let Some(cancel) = self.state.lock().unwrap().hello_cancel(bearer) else {
+				return Ok(missing());
+			};
+			if read(body, 64, &cancel).await.as_deref() != Some(HELLO) {
 				return Ok(missing());
 			}
 			return self.create(bearer, net, parts.version, peer);
@@ -508,7 +526,7 @@ impl Server {
 		};
 		match (parts.method, path) {
 			(Method::DELETE, "/api/v1/session") => {
-				if read(body, 0).await.is_none() {
+				if read(body, 0, &session.closed).await.is_none() {
 					return Ok(missing());
 				}
 				self.state.lock().unwrap().remove(bearer);
@@ -530,7 +548,7 @@ impl Server {
 				let Some(cursor) = number(headers, "x-down-cursor") else {
 					return Ok(missing());
 				};
-				if read(body, 0).await.is_none() {
+				if read(body, 0, &session.closed).await.is_none() {
 					return Ok(missing());
 				}
 				session.down(lane, cursor).await

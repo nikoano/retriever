@@ -8,7 +8,7 @@ use crate::{
 	proxy::{self, App},
 	smart_dns, ssh,
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, net::SocketAddr};
 use tokio::task::JoinSet;
 
 #[derive(Default)]
@@ -16,6 +16,7 @@ struct Group {
 	key: Vec<Fingerprint>,
 	shutdown: Shutdown,
 	jobs: JoinSet<Result<()>>,
+	ports: BTreeMap<SocketAddr, proxy::sni::Port>,
 	cache: Option<Arc<Cache>>,
 	rules: Option<Arc<Rules>>,
 }
@@ -32,11 +33,31 @@ impl Group {
 		group.shutdown.begin();
 		group
 	}
+	fn http(
+		&mut self,
+		addr: SocketAddr,
+		names: Option<&[String]>,
+		accept: proxy::Accept,
+		app: App,
+		net: Arc<Network>,
+	) {
+		if let Some(names) = names {
+			self.ports
+				.entry(addr)
+				.or_default()
+				.add(names, accept, app, net);
+		} else {
+			self.jobs
+				.spawn(proxy::listener_with_accept(addr, accept, app, net));
+		}
+	}
+
 	fn spawn(
 		&mut self,
 		net: &Network,
 		b: Binding,
 		web: &mut crate::telegram_web::access::Memory,
+		names: Option<&[String]>,
 	) -> Result<()> {
 		let addr = b.kind.listen();
 		let n = net.routed(&b.route, b.kind.label(), addr, self.shutdown.clone());
@@ -44,8 +65,14 @@ impl Group {
 			Input::Socks(l, _) => self.jobs.spawn(proxy::socks(l, n)),
 			Input::Mixed(l) => self.jobs.spawn(proxy::mixed(l, n)),
 			Input::Http(l) => {
-				self.jobs
-					.spawn(proxy::listener(addr, l.tls, App::Http(l.auth, l.site), n))
+				self.http(
+					addr,
+					names,
+					proxy::Accept::new(&l.tls)?,
+					App::Http(l.auth, l.site),
+					n,
+				);
+				return Ok(());
 			}
 			Input::Vless(v) => {
 				self.jobs
@@ -54,8 +81,9 @@ impl Group {
 			Input::TelegramWeb(w) => {
 				let access = w.access(&b.route.name);
 				let state = web.open(&access)?;
-				self.jobs
-					.spawn(crate::telegram_web::listen(*w, n, access, state))
+				let (accept, app) = crate::telegram_web::endpoint(*w, &n, access, state)?;
+				self.http(addr, names, accept, app, n);
+				return Ok(());
 			}
 			Input::Tunnel(t) => self.jobs.spawn(proxy::tunnel(t, n)),
 			Input::TurnServer(t) => self.jobs.spawn(t.run(n.shutdown.clone())),
@@ -67,6 +95,9 @@ impl Group {
 		Ok(())
 	}
 	async fn ready(&mut self) -> Result<()> {
+		for (addr, port) in std::mem::take(&mut self.ports) {
+			self.jobs.spawn(port.listen(addr, self.shutdown.clone()));
+		}
 		let n = self.jobs.len();
 		tokio::select! {
 			biased;
@@ -292,27 +323,38 @@ impl Worker {
 		} else {
 			Vec::new()
 		};
-		let shared = cfg
-			.smart_dns
-			.as_ref()
-			.is_some_and(|s| cfg.mirror.as_ref().is_some_and(|m| s.shares(m)));
-		let mut desired = cfg
+		let sni = cfg.sni_groups()?;
+		// DoH и SNI одного SmartDNS могут занимать разные общие адреса.
+		// В обоих случаях перезапускаем их вместе с зависимыми входами.
+		let mut owners = BTreeMap::new();
+		for members in sni.values() {
+			let leader = cfg
+				.dns_route
+				.as_ref()
+				.and_then(|route| members.get_key_value(&route.name))
+				.or_else(|| members.first_key_value())
+				.context("empty SNI group")?
+				.0;
+			for name in members.keys() {
+				owners.insert(name, leader);
+			}
+		}
+		let mut desired: BTreeMap<String, Vec<Fingerprint>> = BTreeMap::new();
+		for route in cfg
 			.listeners
 			.iter()
-			.map(|b| (b.route.name.clone(), vec![b.route.hash]))
-			.collect::<BTreeMap<_, _>>();
-		if let Some(d) = &cfg.dns_route {
-			desired.insert(d.name.clone(), vec![d.hash]);
+			.map(|b| &b.route)
+			.chain(cfg.dns_route.iter())
+			.chain(cfg.mirror_route.iter())
+		{
+			let key = owners.get(&route.name).copied().unwrap_or(&route.name);
+			desired.entry(key.clone()).or_default().push(route.hash);
 		}
-		if let Some(m) = &cfg.mirror_route {
-			let key = if shared {
-				&cfg.dns_route.as_ref().unwrap().name
-			} else {
-				&m.name
-			};
-			desired.entry(key.clone()).or_default().push(m.hash);
+		// Перестановка входов в YAML не должна рвать соединения. Порядок
+		// выходов via уже учтён в отпечатке каждого маршрута.
+		for hashes in desired.values_mut() {
+			hashes.sort_unstable();
 		}
-		// В ключе порта учтены только его собственные параметры и упорядоченная цепочка выходов.
 		let removed = self
 			.groups
 			.iter()
@@ -344,18 +386,21 @@ impl Worker {
 			}
 		}
 		for binding in cfg.listeners {
-			if let Some(g) = stage.get_mut(&binding.route.name) {
-				g.spawn(net, binding, &mut self.web)?;
+			let key = owners
+				.get(&binding.route.name)
+				.copied()
+				.unwrap_or(&binding.route.name);
+			if let Some(g) = stage.get_mut(key) {
+				let names = sni
+					.get(&binding.kind.listen())
+					.and_then(|members| members.get(&binding.route.name))
+					.map(Vec::as_slice);
+				g.spawn(net, binding, &mut self.web, names)?;
 			}
 		}
-		let mut shared_mirror = None;
 		let mut cache = self.cache();
 		if let (Some(m), Some(route)) = (cfg.mirror, cfg.mirror_route) {
-			let key = if shared {
-				&cfg.dns_route.as_ref().unwrap().name
-			} else {
-				&route.name
-			};
+			let key = owners.get(&route.name).copied().unwrap_or(&route.name);
 			if let Some(g) = stage.get_mut(key) {
 				cache = cfg
 					.cache
@@ -367,24 +412,22 @@ impl Worker {
 				let n = net.routed(&route, "mirror", m.listen, g.shutdown.clone());
 				let accept = proxy::Accept::new(&m.tls)?;
 				let gateway = Gateway::new(m, cache.clone())?;
-				for addr in gateway.cfg.additional_ports() {
-					g.jobs.spawn(proxy::listener_with_accept(
-						addr,
+				let addr = gateway.cfg.listen;
+				let names = sni
+					.get(&addr)
+					.and_then(|members| members.get(&route.name))
+					.map(Vec::as_slice);
+				// Дополнительные порты используют основное имя зеркала.
+				for extra in gateway.cfg.additional_ports() {
+					g.http(
+						extra,
+						names.map(|hosts| &hosts[..1]),
 						accept.clone(),
-						App::Mirror(gateway.at_port(addr.port())),
-						n.observed(&format!("{}:{}", route.name, addr.port()), "mirror", addr),
-					));
+						App::Mirror(gateway.at_port(extra.port())),
+						n.observed(&format!("{}:{}", route.name, extra.port()), "mirror", extra),
+					);
 				}
-				if shared {
-					shared_mirror = Some((gateway, accept, n));
-				} else {
-					g.jobs.spawn(proxy::listener_with_accept(
-						gateway.cfg.listen,
-						accept,
-						App::Mirror(gateway),
-						n,
-					));
-				}
+				g.http(addr, names, accept, App::Mirror(gateway), n);
 			}
 		}
 		if let (Some(s), Some(route)) = (cfg.smart_dns, cfg.dns_route)
@@ -393,7 +436,7 @@ impl Worker {
 			let n = net.subset(&route.via, g.shutdown.clone(), net.metrics.clone());
 			g.rules = smart_dns::start(
 				s,
-				shared_mirror,
+				&mut g.ports,
 				n,
 				cfg.dns.system(),
 				&route.name,

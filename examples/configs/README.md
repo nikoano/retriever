@@ -90,6 +90,7 @@ retriever run -c examples/configs/mirror-local.yaml
 |---|---|---|
 | Четыре SSH-сервера, пять локальных портов SOCKS5, один бот и общая панель | [multi-ssh.yaml](multi-ssh.yaml) · [.env](multi-ssh.env) | `SSH_HOST_DE`, `SSH_HOST_FI`, `SSH_HOST_NL`, `SSH_HOST_US`, `SSH_USER`, `SSH_KEY`, `SSH_KNOWN_HOSTS`, `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_ID` |
 | SOCKS5 с UDP, SOCKS5 и HTTP на одном порту с паролем, HTTP, HTTPS, TCP-туннель, Prometheus и панель | [multi-mixed.yaml](multi-mixed.yaml) · [.env](multi-mixed.env) | `SSH_HOST`, `SSH_USER`, `SSH_KEY`, `SSH_KNOWN_HOSTS`, `PROXY_PASSWORD`, `TLS_CERT`, `TLS_KEY`, `TUNNEL_TARGET`, `DASHBOARD_PASSWORD` |
+| [Общий порт TLS](../../docs/configuration.md#общий-порт-tls) | [shared-sni.yaml](shared-sni.yaml) · [.env](shared-sni.env) | `TG_WEB_DOMAIN`, `TG_WEB_DOMAIN_2`, `TG_WEB_SECRET_1`, `TG_WEB_SECRET_2`, `PROXY_DOMAIN`, `PROXY_PASSWORD`, `MIRROR_DOMAIN`, `MIRROR_PASSWORD`, `SMART_DNS_DOMAIN`, `SMART_DNS_IP` |
 
 В `multi-ssh` на `127.0.0.1` открываются порты 1081, 1082, 1083 и 1084 для выходов `de`, `fi`, `nl` и `us` соответственно. У каждого порта один маршрут. Если сервер `de` недоступен, новые подключения через 1081 завершатся ошибкой. На порту 1085 Retriever попробует выходы по порядку из `via: [de, fi, nl, us]`. Входы с одним именем выхода используют общий SSH-пул. В файле `SSH_KNOWN_HOSTS` нужны проверенные ключи всех четырёх серверов. У бота свой порядок выходов `[fi, de]`. Панель доступна без пароля на `http://127.0.0.1:9091/stats`.
 
@@ -103,6 +104,10 @@ env_file:
 environment:
   - PROXY_PASSWORD
 ```
+
+В `shared-sni` пять доменов указывают на один IP. Вход `tg-phone` использует `TG_WEB_DOMAIN` и `TG_WEB_SECRET_1`, а `tg-laptop` — `TG_WEB_DOMAIN_2` и `TG_WEB_SECRET_2`. Для каждого входа нужен свой [секрет Telegram WEB](../../docs/configuration.md#telegram-web). Оба секрета экспортируются в окружение процесса и передаются в Compose через `environment`.
+
+Логин HTTPS-прокси — `proxy`, зеркала — `reader`. Для DoH и SNI адрес `198.51.100.5` заменяется адресом клиента в обоих списках `allow`. В `SMART_DNS_IP` указывается доступный клиенту IPv4-адрес сервера. DoT отключён. Все службы используют прямой выход.
 
 ## DNS
 

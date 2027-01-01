@@ -3,6 +3,7 @@ use anyhow::{Context, Result, bail, ensure};
 use noyalib::Value;
 use serde::{Deserialize, Deserializer};
 use std::{
+	collections::BTreeMap,
 	net::{IpAddr, Ipv4Addr, SocketAddr},
 	path::PathBuf,
 	sync::{LazyLock, OnceLock},
@@ -17,6 +18,8 @@ mod schema;
 pub use schema::schema;
 mod routes;
 pub use routes::{Binding, Fingerprint, Input, Role, Route, resolve};
+
+pub(crate) type SniGroups = BTreeMap<SocketAddr, BTreeMap<String, Vec<String>>>;
 
 // Подготовленные при проверке ресурсы не участвуют в сравнении настроек.
 #[derive(Clone)]
@@ -99,6 +102,8 @@ pub enum Tls {
 	Manual {
 		cert: PathBuf,
 		key: PathBuf,
+		#[serde(default, deserialize_with = "manual_domain")]
+		domain: String,
 	},
 	Auto {
 		#[serde(default)]
@@ -109,6 +114,11 @@ pub enum Tls {
 		staging: bool,
 	},
 }
+fn manual_domain<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+	fields::normalize_domain(&String::deserialize(d)?)
+		.ok_or_else(|| serde::de::Error::custom("invalid tls.domain"))
+}
+
 fn acme_dir() -> PathBuf {
 	"acme".into()
 }
@@ -488,11 +498,16 @@ pub fn document(
 	}
 	Ok(yaml)
 }
-pub fn parse(yaml: &Value) -> Result<Config> {
+pub(crate) fn decode(yaml: &Value) -> Result<Config> {
 	let mut cfg: Config = noyalib::from_value(yaml).context("invalid config")?;
 	if let Some(smart) = &mut cfg.smart_dns {
 		smart.prepare()?;
 	}
+	Ok(cfg)
+}
+
+pub fn parse(yaml: &Value) -> Result<Config> {
+	let mut cfg = decode(yaml)?;
 	cfg.validate()?;
 	cfg.fingerprints();
 	Ok(cfg)
@@ -528,7 +543,7 @@ impl Config {
 		Ok(())
 	}
 
-	pub(crate) fn local_listeners(&self) -> Vec<SocketAddr> {
+	fn configured_addresses(&self) -> Vec<SocketAddr> {
 		let mut addresses: Vec<_> = self.listeners.iter().map(|b| b.kind.listen()).collect();
 		addresses.extend(self.management.hub.as_ref().map(|h| h.listen));
 		addresses.extend(self.metrics.as_ref().map(|l| l.listen));
@@ -538,30 +553,53 @@ impl Config {
 			addresses.extend(m.additional_ports());
 		}
 		if let Some(smart) = &self.smart_dns {
-			// Только общий SNI-вход может совпасть с основным адресом зеркала.
-			let shared = self
-				.mirror
-				.as_ref()
-				.filter(|m| smart.shares(m))
-				.map(|m| m.listen);
-			addresses.extend(
-				smart
-					.listeners()
-					.into_iter()
-					.filter(|addr| Some(*addr) != shared),
-			);
+			addresses.extend(smart.listeners());
 		}
 		addresses
 	}
 
-	pub fn validate(&self) -> Result<()> {
-		self.dns.validate()?;
-		self.management.validate(self)?;
-		if let Some(bot) = &self.telegram {
-			bot.validate()?;
+	pub(crate) fn local_listeners(&self) -> Vec<SocketAddr> {
+		// После проверки общая группа занимает один сокет независимо от числа входов.
+		let mut addresses = self.configured_addresses();
+		let mut seen = std::collections::HashSet::new();
+		addresses.retain(|a| seen.insert(*a));
+		addresses
+	}
+
+	pub(crate) fn sni_groups(&self) -> Result<SniGroups> {
+		let mut owners = BTreeMap::new();
+		for addr in self.configured_addresses() {
+			*owners.entry(addr).or_insert(0usize) += 1;
+		}
+		let mut groups = SniGroups::new();
+		// Имя остаётся обязательным для TLS и после отключения всех соседей.
+		for binding in &self.listeners {
+			let addr = binding.kind.listen();
+			if let Some(host) = binding.kind.domain() {
+				groups
+					.entry(addr)
+					.or_default()
+					.insert(binding.route.name.clone(), vec![host.to_owned()]);
+			} else if owners[&addr] > 1 && matches!(&binding.kind, Input::Http(_)) {
+				bail!("HTTPS proxy on shared {addr} requires TLS and tls.domain");
+			}
+		}
+		if let (Some(m), Some(route)) = (&self.mirror, &self.mirror_route)
+			&& !matches!(m.tls, Tls::Off)
+		{
+			let url = url::Url::parse(&m.public_url)?;
+			if let Some(host) = url.host_str().and_then(fields::normalize_domain) {
+				let names = std::iter::once(host)
+					.chain(m.hostnames().map(str::to_owned))
+					.collect();
+				groups
+					.entry(m.listen)
+					.or_default()
+					.insert(route.name.clone(), names);
+			}
 		}
 		let mut listeners = std::collections::HashMap::<u16, Vec<SocketAddr>>::new();
-		for addr in self.local_listeners() {
+		for (addr, count) in owners {
 			ensure!(addr.port() != 0, "listener port must be nonzero");
 			let peers = listeners.entry(addr.port()).or_default();
 			for &other in peers.iter() {
@@ -571,6 +609,56 @@ impl Config {
 				);
 			}
 			peers.push(addr);
+			if count == 1 && !groups.contains_key(&addr) {
+				continue;
+			}
+			let routes = groups.entry(addr).or_default();
+			if let (Some(s), Some(route)) = (&self.smart_dns, &self.dns_route)
+				&& (s.shared_addr() == Some(addr) || s.doh_addr() == Some(addr))
+			{
+				// У SNI-прокси с обычным DNS может не быть своего домена.
+				let names = if s.domain.is_empty() {
+					Vec::new()
+				} else {
+					vec![s.domain.clone()]
+				};
+				routes.insert(route.name.clone(), names);
+			}
+			// Не допускаем совпадения с DoT, plain DNS, дополнительным портом
+			// зеркала или служебным входом, даже когда SNI уже делят несколько служб.
+			ensure!(
+				routes.len() == count,
+				"listener {addr} cannot share the SNI port"
+			);
+			let mut names = std::collections::HashSet::new();
+			for name in routes.values().flatten() {
+				ensure!(names.insert(name), "duplicate SNI name {name} on {addr}");
+			}
+		}
+		Ok(groups)
+	}
+
+	pub fn validate(&self) -> Result<()> {
+		self.sni_groups()?;
+		let mut domains = std::collections::HashSet::new();
+		for (_, tls, _) in self.tls_settings() {
+			if let Tls::Auto { domain, .. } = tls {
+				ensure!(
+					domains.insert(domain.trim_end_matches('.').to_ascii_lowercase()),
+					"listeners need separate ACME domains"
+				);
+			}
+		}
+		self.validate_entries()
+	}
+
+	// Отключённые входы тоже проверяем, но конфликты между входами
+	// разрешаем только на основании активной конфигурации.
+	pub(crate) fn validate_entries(&self) -> Result<()> {
+		self.dns.validate()?;
+		self.management.validate(self)?;
+		if let Some(bot) = &self.telegram {
+			bot.validate()?;
 		}
 		for binding in &self.listeners {
 			match &binding.kind {
@@ -617,12 +705,11 @@ impl Config {
 		if let Some(d) = &self.dashboard {
 			d.validate()?;
 		}
-		let mut domains = std::collections::HashSet::new();
-		for (_, tls) in self.certificates() {
-			if let Tls::Auto { domain, .. } = tls {
+		for (_, tls, http) in self.tls_settings() {
+			if let Tls::Manual { domain, .. } = tls {
 				ensure!(
-					domains.insert(domain.trim_end_matches('.').to_ascii_lowercase()),
-					"listeners need separate ACME domains"
+					http || domain.is_empty(),
+					"manual tls.domain is only supported for HTTPS proxies"
 				);
 			}
 		}
@@ -649,7 +736,7 @@ impl Config {
 			m.validate_repositories()?;
 		}
 		if let Some(smart) = &self.smart_dns {
-			smart.validate(self)?;
+			smart.validate()?;
 		}
 		let mut reverse = false;
 		for out in &self.upstreams {
@@ -689,30 +776,36 @@ impl Config {
 			ensure!(!c.enabled || self.mirror.is_some(), "cache requires mirror");
 		}
 		ensure!(
-			!listeners.is_empty() || reverse || self.management.controlled(),
+			!self.local_listeners().is_empty() || reverse || self.management.controlled(),
 			"no listeners configured"
 		);
 		Ok(())
 	}
-	pub fn certificates(&self) -> Vec<(String, Tls)> {
+	fn tls_settings(&self) -> impl Iterator<Item = (&str, &Tls, bool)> {
 		self.listeners
 			.iter()
-			.filter_map(|b| b.kind.tls().map(|t| (b.route.name.clone(), t)))
+			.filter_map(|b| {
+				b.kind
+					.tls()
+					.map(|t| (b.route.name.as_str(), t, matches!(b.kind, Input::Http(_))))
+			})
 			.chain(
 				[
-					self.management.hub.as_ref().map(|v| ("hub".into(), &v.tls)),
-					self.metrics.as_ref().map(|v| ("metrics".into(), &v.tls)),
-					self.dashboard
-						.as_ref()
-						.map(|v| ("dashboard".into(), &v.tls)),
-					self.mirror.as_ref().map(|v| ("mirror".into(), &v.tls)),
-					self.smart_dns.as_ref().map(|v| ("SmartDNS".into(), &v.tls)),
+					self.management.hub.as_ref().map(|v| ("hub", &v.tls)),
+					self.metrics.as_ref().map(|v| ("metrics", &v.tls)),
+					self.dashboard.as_ref().map(|v| ("dashboard", &v.tls)),
+					self.mirror.as_ref().map(|v| ("mirror", &v.tls)),
+					self.smart_dns.as_ref().map(|v| ("SmartDNS", &v.tls)),
 				]
 				.into_iter()
-				.flatten(),
+				.flatten()
+				.map(|(name, tls)| (name, tls, false)),
 			)
-			.filter(|(_, t)| !matches!(t, Tls::Off))
-			.map(|(n, t)| (n, t.clone()))
+			.filter(|(_, t, _)| !matches!(t, Tls::Off))
+	}
+	pub fn certificates(&self) -> Vec<(String, Tls)> {
+		self.tls_settings()
+			.map(|(n, t, _)| (n.to_owned(), t.clone()))
 			.collect()
 	}
 	pub fn routes(&self) -> impl Iterator<Item = &Route> {

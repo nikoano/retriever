@@ -2,7 +2,54 @@ use super::*;
 use monitoring::bytes;
 use retriever_core::engine::WebKey;
 
+pub(super) struct Link {
+	revision: u64,
+	index: usize,
+	id: String,
+	name: String,
+}
+
+impl Link {
+	pub(super) fn current(&self, state: &State) -> bool {
+		self.revision == state.revision
+			&& state.web_exportable(self.index, &self.name)
+			&& state.web_inputs.get(self.index).is_some_and(|input| {
+				input.list().is_ok_and(|keys| {
+					keys.iter()
+						.any(|key| key.enabled && key.id == self.id && key.name == self.name)
+				})
+			})
+	}
+}
+
 impl Desktop {
+	pub(super) fn web_status<'a>(&self, text: &'a str) -> &'a str {
+		use crate::controller::{WEB_CHANGED, WEB_DISABLED, WEB_ENABLED, WEB_OFFLINE};
+		match text {
+			WEB_ENABLED => self.t(
+				WEB_ENABLED,
+				"Telegram WEB access enabled",
+				"Telegram WEB 访问已启用",
+			),
+			WEB_DISABLED => self.t(
+				WEB_DISABLED,
+				"Telegram WEB access disabled until Retriever restarts",
+				"Telegram WEB 访问已禁用，重启 Retriever 后恢复",
+			),
+			WEB_CHANGED => self.t(
+				WEB_CHANGED,
+				"Telegram WEB access changed. Check the key list.",
+				"Telegram WEB 访问已更改，请检查密钥列表。",
+			),
+			WEB_OFFLINE => self.t(
+				WEB_OFFLINE,
+				"Start the saved Telegram WEB profile first.",
+				"请先启动已保存的 Telegram WEB 配置。",
+			),
+			_ => text,
+		}
+	}
+
 	pub(super) fn access_buttons(&self, cx: &Context<Self>) -> Div {
 		let mut buttons = row().flex_wrap();
 		for (index, input) in self.state.web_inputs.iter().enumerate() {
@@ -30,31 +77,34 @@ impl Desktop {
 		buttons
 	}
 
-	pub(super) fn web_link(
-		&mut self,
-		index: usize,
-		id: &str,
-		name: String,
-		w: &mut Window,
-		cx: &mut Context<Self>,
-	) {
+	pub(super) fn web_link(&mut self, key: Link, w: &mut Window, cx: &mut Context<Self>) {
 		// В списке и подтверждении нет секрета. В момент показа проверяем
 		// актуальность сохранённого профиля и состояние конкретного ключа.
-		if self.web == Some(index)
-			&& self.controller.snapshot().revision == self.state.revision
-			&& let Some(input) = self.state.web_inputs.get(index)
-			&& let Ok(link) = input.link(id)
+		let state = self.controller.snapshot();
+		if self.web == Some(key.index)
+			&& key.current(&state)
+			&& let Ok(link) = state.web_inputs[key.index].link(&key.id)
 		{
-			self.show_link(format!("Telegram WEB · {name}"), link, w, cx);
+			self.show_link(
+				format!("Telegram WEB · {}", key.name),
+				link,
+				Some(key),
+				w,
+				cx,
+			);
 		} else {
-			self.message = self
-				.t(
-					"Профиль или доступ изменился. Откройте список заново.",
-					"The profile or key changed. Reopen the access list.",
-					"配置或密钥已更改，请重新打开访问列表。",
-				)
-				.into();
+			self.access_changed();
 		}
+	}
+
+	pub(super) fn access_changed(&mut self) {
+		self.message = self
+			.t(
+				"Профиль или доступ изменился. Откройте список заново.",
+				"The profile or key changed. Reopen the access list.",
+				"配置或密钥已更改，请重新打开访问列表。",
+			)
+			.into();
 	}
 
 	pub(super) fn web_access(&self, index: usize, cx: &Context<Self>) -> Div {
@@ -119,7 +169,8 @@ impl Desktop {
 		};
 		for (i, key) in keys.into_iter().enumerate() {
 			let mut controls = row().flex_wrap();
-			let can_share = key.enabled;
+			let literal = self.state.web_exportable(index, &key.name);
+			let can_share = key.enabled && literal;
 			if online {
 				let id = key.id.clone();
 				let name = key.name.clone();
@@ -137,7 +188,18 @@ impl Desktop {
 					.disabled(self.state.busy),
 				);
 			}
-			let info = self.key_info(&key, online);
+			let mut info = self.key_info(&key, online);
+			if !literal {
+				info = column()
+					.flex_1()
+					.gap(px(4.))
+					.child(info)
+					.child(p.note(self.t(
+						"Для ссылки нужны домен и секрет из YAML без переменных.",
+						"Links require a literal domain and secret in YAML.",
+						"生成链接时，YAML 中的域名和密钥须为字面值，不能引用环境变量。",
+					)));
+			}
 			let name = key.name;
 			let id = key.id;
 			let share = self.t("Ссылка и QR", "Link and QR", "链接和二维码");
@@ -206,7 +268,12 @@ impl Desktop {
 				"显示访问凭据？",
 			),
 			format!("{} · {name}\n\n{warning}", input.domain),
-			Pending::WebLink(index, id.to_owned(), name.to_owned()),
+			Pending::WebLink(Link {
+				revision: self.state.revision,
+				index,
+				id: id.to_owned(),
+				name: name.to_owned(),
+			}),
 		);
 	}
 
@@ -260,5 +327,50 @@ impl Desktop {
 					self.t("Активность", "Last use", "上次使用")
 				))),
 		)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{Link, State};
+	use retriever_core::engine;
+	use std::collections::HashSet;
+
+	#[test]
+	fn displayed_link_is_bound_to_profile_revision_key_and_export_permission() -> anyhow::Result<()>
+	{
+		let doc = engine::document(
+			"listeners:
+- name: tg
+  type: telegramWeb
+  listen: 127.0.0.1:28444
+  domain: proxy.example.org
+  keys: [{name: laptop, secret: dd000102030405060708090a0b0c0d0e0f}]
+  site: {theme: ceramics}
+  tls: {mode: auto}
+upstreams: [{type: direct}]",
+		)?;
+		let mut state = State {
+			web_inputs: engine::telegram_web_access(&doc)?.into(),
+			web_exports: vec![HashSet::from(["laptop".to_owned()])].into(),
+			..State::default()
+		};
+		let key = state.web_inputs[0].list()?.remove(0);
+		let mut link = Link {
+			revision: state.revision,
+			index: 0,
+			name: key.name,
+			id: key.id,
+		};
+		assert!(link.current(&state));
+		state.revision += 1;
+		assert!(!link.current(&state));
+		link.revision = state.revision;
+		let old_id = std::mem::take(&mut link.id);
+		assert!(!link.current(&state));
+		link.id = old_id;
+		state.web_exports = Default::default();
+		assert!(!link.current(&state));
+		Ok(())
 	}
 }

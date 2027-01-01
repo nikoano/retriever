@@ -773,7 +773,8 @@ async fn failed_remote_rollback_stops_unconfirmed_profile_until_previous_port_is
 	let r = ctrl
 		.submit(rev, Command::Undo(ctrl.trial().unwrap().id))?
 		.await?;
-	assert_eq!(r, Outcome::Stopped);
+	assert!(matches!(r, Outcome::Stopped(..)));
+	assert!(r.to_string().contains(&a.to_string()));
 	assert!(ctrl.current().is_none() && TcpStream::connect(b).await.is_err());
 	drop(busy);
 	tokio::time::pause();

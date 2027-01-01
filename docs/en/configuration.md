@@ -80,7 +80,7 @@ In `RETR_MIRROR` and `RETR_MIRROR__SOURCES`, Retriever expands `${NAME}` after p
 
 ### Temporary settings through Telegram
 
-Use the [bot wizard](telegram.md) to build a configuration with buttons or import YAML. Applying or reverting changes preserves connections on unchanged routes. Changed listeners restart, as do listeners that depend on a changed upstream. SmartDNS and the mirror restart together when they share a port. Administrative ports are refreshed at every switch. Temporary settings stay in memory until you revert or restart the process. Keep only public files in a custom site directory.
+Use the [bot wizard](telegram.md) to build a configuration with buttons or import YAML. Applying or reverting changes preserves connections on unchanged routes outside the groups being restarted. Changed listeners restart, as do listeners that depend on a changed upstream. Changing a listener on a [shared TLS port](#shared-tls-port) restarts the entire group. Administrative ports are refreshed at every switch. Temporary settings stay in memory until you revert or restart the process. Keep only public files in a custom site directory.
 
 In a private chat, use Doctor to test the draft upstreams. The bot repeats this check before each application. Set the probe URL and optional trial length at startup with `telegram.doctorUrl` and `telegram.rollbackTimeout`. They default to `https://registry-1.docker.io/v2/` and `5m`. Canceling the timer keeps the trial in memory.
 
@@ -167,15 +167,38 @@ If a connection fails, Retriever tries the next upstream on the route. If the TC
 
 Retriever retries on a new request. Repository responses such as 401 and 404 do not trigger failover. Existing streams stay on their original upstream. The client must retry interrupted downloads.
 
+### Shared TLS port
+
+The [five-hostname example](../../examples/configs/shared-sni.yaml) runs two Telegram WEB listeners, an HTTPS proxy, a mirror and SmartDNS on `0.0.0.0:443` in one process. An [environment file](../../examples/configs/shared-sni.env) is also available. Retriever groups listeners automatically when both their IP address and port match. For example, `127.0.0.1:443` and `0.0.0.0:443` overlap and cannot form a group.
+
+The client sends the server name in the TLS ClientHello (SNI). Each name on this address must identify exactly one listener. Each listener keeps its own TLS, access and `via` settings.
+
+| Listener | Source of the hostname |
+|---|---|
+| [Telegram WEB](#telegram-web) | The `domain` of each `telegramWeb` listener |
+| [HTTPS proxy](https.md) | The `tls.domain` of an `http` or `https` listener with TLS. In `manual` mode, sharing a port requires this field in addition to `cert` and `key` |
+| [Mirror](#mirror-and-tls) | The hostname of the HTTPS URL in `mirror.publicUrl` and all additional `host` names in [sources](sources.md) |
+| [SmartDNS](smart-dns.md) | `smartDns.domain` for DoH. The example uses the same address for `smartDns.doh.listen` and `smartDns.sni.listen` |
+
+For Telegram WEB, the mirror, DoH and [pages served by an HTTPS proxy](https.md), the HTTP hostname (`Host` or `:authority`) must match SNI. A mismatch returns HTTP 421. When using the proxy with CONNECT or an absolute URL, the destination hostname can differ from the proxy hostname.
+
+The configured name is checked even when only one listener remains. Disabling another listener leaves its name unavailable on the remaining HTTPS proxy, even with a shared certificate. A standalone HTTPS proxy with manual TLS, no `tls.domain` and a certificate covering the IP accepts connections by IP. DoH and DoT use `smartDns.domain`. For an HTTPS mirror with a domain in `publicUrl`, clients use that name or the appropriate additional `host`. Dedicated repository ports use the main mirror name.
+
+An exact hostname match takes priority. On `smartDns.sni.listen`, [SmartDNS rules](routing.md) apply to other names. Forwarding requires both permission to use the SNI proxy and a `proxy` route. Without rules, unknown names are rejected. Connections without SNI are always rejected on the shared port.
+
+SmartDNS is optional. Removing `smartDns` from the example leaves four hostnames. DoT, plain DNS, extra mirror source ports and all other services require separate listening addresses. Changing a listener or group membership restarts the entire group. If DoH and SNI on one SmartDNS service use separate shared addresses, the listeners sharing either address restart together.
+
+Automatic certificates require all five hostnames to point to the server and public TCP port 443 to pass TLS through to Retriever without terminating it. With manual certificates, each listener’s certificate must cover all its names. With the environment variables set, `retriever check -c examples/configs/shared-sni.yaml` validates the configuration.
+
 ### Telegram WEB
 
 The `telegramWeb` listener accepts Telegram clients that support [WEB v1](https://github.com/telegramdesktop/tproxy-server/blob/master/PROTOCOL.md) over HTTPS with a WebView. For each stream Retriever reads the data center ID from the MTProxy header and connects to that DC through `via`. The [SSH example](../../examples/configs/telegram-web.yaml) requires only OpenSSH with TCP forwarding at the exit. It works independently of a separate MTProxy, the bot and SmartDNS.
 
 In Desktop and the `retriever setup` terminal wizard, **Telegram WEB** configures a public website, TLS, transport and limits. It supports a direct connection, a new SSH upstream or existing profile upstreams. The queue on a new SSH upstream allows 512 requests. Existing pool settings are preserved. The first key defaults to the name `main`. Leaving its secret blank generates a new value.
 
-In the terminal, **Telegram WEB · доступы и QR-коды** lists keys from the draft. A running local listener matching its name, domain, address and keys also supports statistics and temporary access changes. On Linux this uses an abstract Unix socket in the same network namespace, restricted to the process owner and root. Offline drafts still provide links and QR codes. Tab toggles full-screen QR, C requests a clipboard copy via OSC 52, and Enter or Esc hides the credentials. The [bot](telegram.md#telegram-web) also provides a template and links.
+The terminal's **Telegram WEB · доступы и QR-коды** screen shows the running process's active keys, including temporary configurations. Draft changes leave that list intact. Offline drafts provide links unless a listener with the same address and domain has a different key set. Linux restricts control to the process owner and root in the same network namespace. Tab toggles full-screen QR, C requests a clipboard copy via OSC 52, and Enter or Esc hides the credentials. The [bot](telegram.md#telegram-web) also provides a template and links.
 
-`TG_WEB_DOMAIN` is a dedicated hostname without a scheme or port. Public TCP port 443 must reach a dedicated TLS listener. SmartDNS and other listeners cannot share its address and port. With `tls.mode: auto` the certificate uses `domain`. Manual TLS requires `cert` and `key`. The `site` handler serves regular visitors. The website shares the WEB origin, so `site.directory` must contain only trusted files.
+`TG_WEB_DOMAIN` is a dedicated hostname without a scheme or port. Public TCP port 443 must reach the TLS listener. Its address can be [shared with other listeners](#shared-tls-port). With `tls.mode: auto` the certificate uses `domain`. Manual TLS requires `cert` and `key`. The `site` handler serves regular visitors. The website shares the WEB origin, so `site.directory` must contain only trusted files.
 
 Each listener requires a nonempty `keys` list. Every key has a unique `name` of 1–48 characters and a unique `secret` consisting of `dd` and 32 hexadecimal digits. A listener-level `secret` is rejected. Moving the old value into a key entry preserves its link. Names are administrator labels. Anyone with the link `tg://webproxy?server=<domain>&secret=<full secret including dd>` can use the proxy. The link, secret and page URL containing the `bridge` parameter must stay out of logs.
 
@@ -188,7 +211,9 @@ retriever check -c examples/configs/telegram-web.yaml
 retriever run -c examples/configs/telegram-web.yaml
 ```
 
-Adding, renaming or rotating keys requires a YAML change and restart. Desktop, the terminal and the bot can disable and re-enable a running key. Disabling a key immediately closes its sessions and streams and invalidates its tokens. Other keys stay connected. **Blocks exist only in memory.** For permanent revocation the administrator removes the entry from the configuration and restarts Retriever. When removing the last key, remove the listener or supply a replacement key.
+New keys, renames and secret changes can be applied without restarting the process, including through temporary YAML in the bot and Desktop. The affected listener and its group restart. Changes survive restart when saved in the main configuration.
+
+Desktop, the terminal and the bot can disable and re-enable a key. Disabling it immediately closes its sessions and streams, cancels incomplete request reads and invalidates its tokens. This affects every copy of a link with the same domain and secret in the same instance, including after a change to `listen`, a rename or a temporary configuration rollback. Other links keep working. **Blocks exist only in memory** until the key is enabled again or the Retriever instance restarts. Permanent revocation requires removing the entry from the main YAML. Removing the last key requires removing the listener or adding a replacement key.
 
 Per-key statistics include WEB sessions, unique IPs at the start of active sessions, stream bytes in both directions and last use. Retransmissions do not double count traffic. Statistics reset when the process restarts.
 
@@ -426,7 +451,7 @@ upstreams:
 
 Starting with version 0.1.1, `auto` uses ECDSA P-256 keys for newly issued certificates. Renewal begins two-thirds of the way through the certificate’s lifetime. When upgrading from 0.1.0, retain the contents of the ACME directory configured in `tls.directory`. Retriever reads the existing P-384 certificate and ACME account key. After renewal, it uses the new certificate file. The old file, including its private key, remains in the same directory.
 
-The `http` listener accepts the same `tls` section. If both the HTTP proxy and the mirror use `auto`, they need separate domains. Route each domain’s TLS-ALPN-01 challenges to the corresponding listener. To share a domain, configure certificates manually. External TLS termination alone works for a shared mirror without dedicated sources and for an HTTP proxy without a website. Retriever terminates TLS for the website. For VLESS it accepts either TLS or REALITY, depending on the configuration.
+The `http` listener accepts the same `tls` section. If both the HTTP proxy and the mirror use `auto`, they need separate domains. Route each domain’s TLS-ALPN-01 challenges to the corresponding listener. A [shared TLS port](#shared-tls-port) requires distinct hostnames even with manual certificates. External TLS termination alone works for a shared mirror without dedicated sources and for an HTTP proxy without a website. Retriever terminates TLS for the website. For VLESS it accepts either TLS or REALITY, depending on the configuration.
 
 Use the canonical origin for `mirror.publicUrl`, including the scheme and no path or trailing slash. A dedicated domain without other applications or cookies is recommended. The shared address is read-only and requires a password by default. The `reader` and `admin` usernames have identical permissions. The mirror supports Basic authentication, Bearer tokens and Cargo tokens.
 

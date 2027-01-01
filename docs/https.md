@@ -10,6 +10,8 @@
 
 В обоих серверных примерах нужны домен `PROXY_DOMAIN` и пароль `UPSTREAM_PASSWORD`. Для автоматического выпуска сертификата домен должен указывать на сервер, а TCP 443 принимать TLS-ALPN-01. Для готового сертификата подойдёт `http.tls: {mode: manual, cert: /path/fullchain.pem, key: /path/key.pem}`.
 
+На [общем порту TLS](configuration.md#общий-порт-tls) имя прокси задаётся в `http.tls.domain`, например `proxy.example.org`. В режиме `manual` поле добавляется к `cert` и `key`. Клиент подключается по этому имени и передаёт его в SNI.
+
 ### Встроенная тема
 
 В примерах [proxy-theme.yaml](../examples/configs/proxy-theme.yaml) и [proxy-theme.env](../examples/configs/proxy-theme.env) выбрана керамика. Тему можно сменить в `http.site.theme` или `RETR_HTTP__SITE__THEME`. Сайт входит в бинарник и образ. Монтировать каталог со страницами не требуется.

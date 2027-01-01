@@ -1,4 +1,5 @@
 use super::*;
+use crate::controller::Listener;
 use std::net::SocketAddr;
 
 pub(super) fn protocols(kind: &str) -> impl Iterator<Item = &str> {
@@ -6,8 +7,8 @@ pub(super) fn protocols(kind: &str) -> impl Iterator<Item = &str> {
 	std::iter::once(if mixed { "http" } else { kind }).chain(mixed.then_some("socks5"))
 }
 
-pub(super) fn local(kind: &str, listen: &str) -> Option<(String, &'static [&'static str])> {
-	let mut addr = listen.parse::<SocketAddr>().ok()?;
+pub(super) fn local(kind: &str, entry: &Listener) -> Option<(String, &'static [&'static str])> {
+	let mut addr = entry.listen.parse::<SocketAddr>().ok()?;
 	if addr.ip().is_unspecified() {
 		addr.set_ip(if addr.is_ipv4() {
 			[127, 0, 0, 1].into()
@@ -17,7 +18,10 @@ pub(super) fn local(kind: &str, listen: &str) -> Option<(String, &'static [&'sta
 	}
 	match kind {
 		"socks5" => Some((format!("socks5h://{addr}"), &["ALL_PROXY"])),
-		"http" | "https" => Some((format!("{kind}://{addr}"), &["HTTP_PROXY", "HTTPS_PROXY"])),
+		"http" | "https" => {
+			let host = entry.https_address().unwrap_or_else(|| addr.to_string());
+			Some((format!("{kind}://{host}"), &["HTTP_PROXY", "HTTPS_PROXY"]))
+		}
 		_ => None,
 	}
 }
@@ -100,7 +104,7 @@ impl Desktop {
 			.iter()
 			.flat_map(|entry| protocols(&entry.kind).map(move |kind| (entry, kind)));
 		for (i, (entry, kind)) in entries.enumerate() {
-			if let Some((uri, keys)) = local(kind, &entry.listen) {
+			if let Some((uri, keys)) = local(kind, entry) {
 				let label = format!("{} · {uri}", entry.name);
 				let examples = code_snippets(&uri, keys);
 				clients = clients
@@ -186,15 +190,25 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-	use super::{local, protocols};
+	use super::{Listener, local, protocols};
 	#[test]
 	fn proxy_examples_use_loopback_for_wildcard_ports() {
-		let (uri, keys) = local("socks5", "0.0.0.0:1080").unwrap();
+		let mut entry = Listener {
+			listen: "0.0.0.0:1080".into(),
+			..Default::default()
+		};
+		let (uri, keys) = local("socks5", &entry).unwrap();
 		assert_eq!(uri, "socks5h://127.0.0.1:1080");
 		assert_eq!(keys, ["ALL_PROXY"]);
-		assert_eq!(local("http", "[::]:8080").unwrap().0, "http://[::1]:8080");
+		entry.listen = "[::]:8080".into();
+		assert_eq!(local("http", &entry).unwrap().0, "http://[::1]:8080");
 		assert!(protocols("mixed").eq(["http", "socks5"]));
 		assert!(protocols("https").eq(["https"]));
-		assert!(local("tunnel", "127.0.0.1:1").is_none());
+		assert!(local("tunnel", &entry).is_none());
+		entry.domain = Some("proxy.example.org".into());
+		assert_eq!(
+			local("https", &entry).unwrap().0,
+			"https://proxy.example.org:8080"
+		);
 	}
 }

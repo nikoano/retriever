@@ -96,6 +96,13 @@ impl Template {
 		}
 	}
 
+	#[cfg(target_os = "linux")]
+	pub(super) fn secret(&self) -> bool {
+		let key = self.fields[self.answers.len()];
+		key.contains("PASSWORD")
+			|| matches!(key, "TELEGRAM_TOKEN" | "REALITY_PRIVATE_KEY" | "VLESS_UUID")
+	}
+
 	pub(super) fn prompt(&self) -> String {
 		let step = self.answers.len();
 		let name = self.fields[step];
@@ -168,7 +175,7 @@ impl Template {
 			""
 		};
 		format!(
-			"{} · шаг {} из {}\n{label} ({name})\nВведите текст без кавычек YAML. Сообщение останется в чате Telegram.{note}",
+			"{} · шаг {} из {}\n{label} ({name})\nВведите текст без кавычек YAML. При вводе через Telegram сообщение останется в чате.{note}",
 			TEMPLATES[self.index].0,
 			step + 1,
 			self.fields.len()

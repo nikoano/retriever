@@ -208,7 +208,7 @@ curl -fsS --proxy https://proxy.example.org:443 --proxy-user proxy https://examp
 
 ### SmartDNS
 
-[SmartDNS](docs/zh-CN/smart-dns.md) 可让指定网站的流量经过 VPS。此示例需要公共 DNS A 记录、绑定空闲 TCP 端口 443 和 853 的权限以及 `./acme` 的写入权限。证书签发也需要 443 端口，因此该示例与上面的 HTTPS 代理分开运行。
+[SmartDNS](docs/zh-CN/smart-dns.md) 可让指定网站的流量经过 VPS。此示例需要公共 DNS A 记录、绑定空闲 TCP 端口 443 和 853 的权限以及 `./acme` 的写入权限。签发证书时，公网 TCP 443 必须直达 Retriever。如果 HTTPS 代理已使用此端口，两个服务可配置不同域名并在[同一个进程](docs/zh-CN/configuration.md#共用-tls-端口)中运行。
 
 `dns.yaml` 中需要替换域名、服务器公网 IP `203.0.113.10` 和客户端公网 IP `198.51.100.5`。**服务没有密码。** DNS 与按服务器名称（SNI）转发的访问权限分别设置。
 
@@ -256,6 +256,7 @@ git -c http.proxy=http://127.0.0.1:3128 ls-remote https://github.com/nikoano/ret
 | 目标 | 工作方式 |
 |---|---|
 | SOCKS5 和 HTTP 共用端口 | [`mixed` 入口](examples/configs/multi-mixed.yaml)接受两种协议并共用访问控制。通过 HTTP 访问 HTTPS 时使用 CONNECT。 |
+| 多个域名共用 TCP 443 | [五个域名的示例](examples/configs/shared-sni.yaml)包含两个 Telegram WEB 入口、HTTPS 代理、镜像服务和 SmartDNS。Retriever 根据 SNI 选择入口。 |
 | 不同端口使用不同服务器 | 在[四台 SSH 服务器示例](examples/configs/multi-ssh.yaml)中，1081–1084 端口各用一个出口。1085 端口在连接失败时尝试下一台服务器。 |
 | 访问单个 TCP 服务 | [本地转发](examples/configs/ssh-tunnel.yaml)通过本地端口访问远程服务。[反向转发](examples/configs/ssh-reverse.yaml)在 SSH 服务器上开放端口供访问本地服务。 |
 | [VLESS](docs/zh-CN/vless.md) | 客户端和服务器共用保密的 UUID，在 TCP 上使用相同的 TLS 或 REALITY 模式。启用 Vision 时两端均需设置 `flow: xtls-rprx-vision`。 |
@@ -399,7 +400,7 @@ cache:
 
 ## 管理与监控
 
-[Desktop](desktop/README.zh-CN.md#统计) 在应用中显示统计信息。Linux 上的 [`retr tui`](docs/zh-CN/install.md#终端界面)提供服务管理、日志和诊断，`retr setup` 打开 YAML 向导。表单重新生成 YAML 时会丢失注释，局部修改可使用向导中的 `$EDITOR`。
+[Desktop](desktop/README.zh-CN.md#统计) 在应用中显示统计信息。Linux 上的 [`retr tui`](docs/zh-CN/install.md#终端界面)可在无需 Telegram 的情况下管理服务、查看日志和统计并执行诊断。`retr setup` 提供 YAML 向导和带自动回滚的试运行。表单重新生成 YAML 时会丢失注释，局部修改可使用向导中的 `$EDITOR`。
 
 ### 检查配置和连接
 
@@ -436,7 +437,7 @@ metrics:
 - 图表位于 `http://127.0.0.1:9091/stats`，JSON 位于同一端口的 `/stats.json`，指标位于 `http://127.0.0.1:9090/metrics`。历史记录保存在内存中。
 - 实验性的 [Telegram WEB](docs/zh-CN/configuration.md#telegram-web) 入口在独立地址上接受 HTTPS 请求，并通过指定出口连接 Telegram 数据中心。
 - [Telegram 机器人](docs/zh-CN/telegram.md)无需入站端口。在私聊中，`/menu` 打开诊断、统计和向导。临时应用配置前，Doctor 会检查路由，可选择五分钟后自动回滚。**导出到 Telegram 的 YAML 包含所有密钥和密码。**
-- [Hub](docs/zh-CN/management.md) 通过 HTTPS 接收多个实例的报告。每个 Agent 有独立的令牌和角色，默认只允许监控。额外权限可启用 Telegram 管理命令。网页面板始终只读。与 Hub 失联时，Agent 仍会处理流量。
+- [Hub](docs/zh-CN/management.md) 通过 HTTPS 接收多个实例的报告。每个 Agent 有独立的令牌和角色，默认只允许监控。额外权限可启用 Telegram 和 Hub 终端管理命令。网页面板始终只读。与 Hub 失联时，Agent 仍会处理流量。
 
 ## Retriever 的工作原理
 

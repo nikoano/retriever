@@ -21,6 +21,7 @@ pub struct Entry {
 	pub name: String,
 	pub kind: &'static str,
 	pub listen: String,
+	pub domain: Option<String>,
 	pub via: Vec<String>,
 }
 
@@ -47,11 +48,12 @@ pub fn document(yaml: &str) -> Result<Value> {
 
 fn layout(cfg: &Config) -> Result<Layout> {
 	let mut view = Layout::default();
-	let mut add = |route: &config::Route, kind, listen| {
+	let mut add = |route: &config::Route, kind, listen, domain| {
 		view.entries.push(Entry {
 			name: route.name.clone(),
 			kind,
 			listen,
+			domain,
 			via: route.via.iter().map(|&i| cfg.names[i].clone()).collect(),
 		});
 	};
@@ -67,11 +69,16 @@ fn layout(cfg: &Config) -> Result<Layout> {
 		{
 			view.http.get_or_insert(addr);
 		}
-		add(&b.route, b.kind.label(), addr.to_string());
+		add(
+			&b.route,
+			b.kind.label(),
+			addr.to_string(),
+			b.kind.domain().map(str::to_owned),
+		);
 	}
 	if let (Some(m), Some(r)) = (&cfg.mirror, &cfg.mirror_route) {
 		view.mirror = Some(m.public_url.clone());
-		add(r, "mirror", m.addresses());
+		add(r, "mirror", m.addresses(), None);
 	}
 	if let (Some(d), Some(r)) = (&cfg.smart_dns, &cfg.dns_route) {
 		add(
@@ -82,6 +89,7 @@ fn layout(cfg: &Config) -> Result<Layout> {
 				.map(|a| a.to_string())
 				.collect::<Vec<_>>()
 				.join(", "),
+			None,
 		);
 		if !cfg.dns.system()
 			&& let Some(addr) = d.plain_addr()
@@ -101,6 +109,7 @@ fn layout(cfg: &Config) -> Result<Layout> {
 				name: name.into(),
 				kind: &name[1..],
 				listen: addr.to_string(),
+				domain: None,
 				via: vec![],
 			});
 		}
@@ -119,6 +128,7 @@ fn layout(cfg: &Config) -> Result<Layout> {
 						name: reverse_name(name, rule.listen),
 						kind: "reverse",
 						listen: rule.listen.to_string(),
+						domain: None,
 						via: vec![name.clone(), rule.target.clone()],
 					});
 				}
@@ -144,22 +154,40 @@ pub fn telegram_web_access(doc: &Value) -> Result<Vec<WebAccess>> {
 	Ok(describe(doc)?.web_inputs)
 }
 
+/// Все записи профиля для интерфейса. Занятость портов проверяется среди включённых входов.
+pub fn describe_profile(doc: &Value, disabled: &[String]) -> Result<Layout> {
+	if disabled.is_empty() {
+		return describe(doc);
+	}
+	Ok(profile(doc.clone(), disabled, false)?.0)
+}
+
 pub fn active_listeners(doc: Value, disabled: &[String]) -> Result<Option<Value>> {
 	filter_listeners(doc, disabled, false)
 }
 
 pub(crate) fn filter_listeners(
-	mut doc: Value,
+	doc: Value,
 	disabled: &[String],
 	keep_agent: bool,
 ) -> Result<Option<Value>> {
-	let layout = describe(&doc)?;
+	Ok(profile(doc, disabled, keep_agent)?.1)
+}
+
+fn profile(
+	mut doc: Value,
+	disabled: &[String],
+	keep_agent: bool,
+) -> Result<(Layout, Option<Value>)> {
 	if disabled.is_empty() {
-		return Ok(Some(doc));
+		return Ok((describe(&doc)?, Some(doc)));
 	}
+	let cfg = config::decode(&doc)?;
+	cfg.validate_entries()?;
+	let layout = layout(&cfg)?;
 	let off = |name: &str| disabled.iter().any(|id| id == name);
 	if !keep_agent && layout.entries.iter().all(|l| off(&l.name)) {
-		return Ok(None);
+		return Ok((layout, None));
 	}
 
 	for key in Config::short_form_keys() {
@@ -217,7 +245,8 @@ pub(crate) fn filter_listeners(
 	{
 		doc.remove("cache");
 	}
-	Ok(Some(doc))
+	config::parse(&doc)?;
+	Ok((layout, Some(doc)))
 }
 
 pub fn validate(value: &Value) -> Result<()> {
@@ -346,10 +375,7 @@ impl Engine {
 			Command::Configure(document)
 		};
 		let result = self.control.submit(self.generation(), command)?.await?;
-		ensure!(
-			result == Outcome::Applied,
-			"configuration change: {result:?}"
-		);
+		ensure!(result == Outcome::Applied, "{result}");
 		Ok(())
 	}
 	pub fn stats(&self) -> Option<Snapshot> {
@@ -434,6 +460,75 @@ pub async fn clear_cache(value: &Value) -> Result<usize> {
 mod tests {
 	use super::*;
 	use tokio::net::{TcpListener, TcpStream};
+
+	#[tokio::test]
+	async fn apply_reports_bind_and_recovery_without_configuration_secrets() -> Result<()> {
+		let _guard = crate::ssh::tests::PORT_REBIND.read().await;
+		let occupied = TcpListener::bind("127.0.0.1:0").await?;
+		let busy = occupied.local_addr()?;
+		let addr = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let base = document(&format!(
+			"socks: {{listen: '{addr}'}}\nupstreams: [{{type: direct}}]"
+		))?;
+		let candidate = document(&format!(
+			"http: {{listen: '{busy}', auth: {{username: u, password: SECRET}}}}\nupstreams: [{{type: direct}}]"
+		))?;
+		let engine = Engine::start(base.clone()).await?;
+		for temporary in [true, false] {
+			let error = engine
+				.apply(candidate.clone(), temporary)
+				.await
+				.unwrap_err();
+			let text = format!("{error:#}");
+			assert!(text.contains(&busy.to_string()) && text.contains("уже занят"));
+			assert!(text.contains("восстановлены") && !text.contains("SECRET"));
+			assert_eq!(engine.current().as_deref(), Some(&base));
+			TcpStream::connect(addr).await?;
+		}
+		let invalid = document("http: {listen: SECRET}")?;
+		let error = engine.apply(invalid, true).await.unwrap_err();
+		assert!(error.to_string().contains("не изменены"));
+		assert!(!format!("{error:#}").contains("SECRET"));
+		engine.stop().await
+	}
+
+	#[test]
+	fn disabled_entries_do_not_reserve_ports_or_acme_names() -> Result<()> {
+		let base = "http: {name: main, listen: '127.0.0.1:443', tls: {mode: auto, domain: shared.example.org}}
+listeners:
+  - {name: spare, type: https, listen: '127.0.0.1:443', tls: {mode: auto, domain: shared.example.org}}
+upstreams: [{type: direct}]";
+		for text in [
+			base.to_string(),
+			base.replace(
+				"type: https, listen: '127.0.0.1:443'",
+				"type: https, listen: '127.0.0.1:8443'",
+			),
+			base.replace(
+				"http: {name: main, listen: '127.0.0.1:443', tls: {mode: auto, domain: shared.example.org}}",
+				"socks: {name: main, listen: '127.0.0.1:443'}",
+			),
+		] {
+			let doc = document(&text)?;
+			assert!(describe_profile(&doc, &[]).is_err());
+			assert!(active_listeners(doc.clone(), &[]).is_err());
+			for disabled in ["main", "spare"] {
+				let off = [disabled.into()];
+				let full = describe_profile(&doc, &off)?;
+				assert_eq!(full.entries.len(), 2);
+				assert_eq!(
+					full.entries[1].domain.as_deref(),
+					Some("shared.example.org")
+				);
+				let active = active_listeners(doc.clone(), &off)?.unwrap();
+				let view = describe(&active)?;
+				assert_eq!(view.entries.len(), 1);
+				assert_ne!(view.entries[0].name, disabled);
+			}
+			assert!(active_listeners(doc, &["main".into(), "spare".into()])?.is_none());
+		}
+		Ok(())
+	}
 
 	#[test]
 	fn disabled_names_apply_to_aliases_listeners_and_individual_forwards() -> Result<()> {

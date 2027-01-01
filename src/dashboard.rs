@@ -406,14 +406,49 @@ impl Dashboard {
 		}
 	}
 	fn json(&self, query: Option<&str>) -> Reply {
-		let Some((requested, name)) = selection(query) else {
-			return error(StatusCode::BAD_REQUEST);
+		let source = Source {
+			net: &self.net,
+			hub: self.hub.as_ref(),
+			cache: self.cache.as_ref(),
+			temporary: self.temporary,
+			certificates: &self.certificates,
+			storage: &self.net.metrics.dashboard_history,
+			history: self.cfg.history,
+			interval: self.cfg.refresh_interval,
 		};
-		let range_secs = requested.min(self.cfg.history.as_secs());
+		let json = match source.json(query) {
+			Ok(data) => data,
+			Err(status) => return error(status),
+		};
+		Response::builder()
+			.header(header::CONTENT_TYPE, "application/json")
+			.header(header::CONTENT_LENGTH, json.len())
+			.body(Body::from(json))
+			.unwrap()
+	}
+}
+
+pub(crate) struct Source<'a> {
+	pub net: &'a Network,
+	pub hub: Option<&'a Arc<Hub>>,
+	pub cache: Option<&'a Weak<Cache>>,
+	pub temporary: bool,
+	pub certificates: &'a Certificates,
+	pub storage: &'a Storage,
+	pub history: Duration,
+	pub interval: Duration,
+}
+
+impl Source<'_> {
+	pub(crate) fn json(&self, query: Option<&str>) -> Result<String, StatusCode> {
+		let Some((requested, name)) = selection(query) else {
+			return Err(StatusCode::BAD_REQUEST);
+		};
+		let range_secs = requested.min(self.history.as_secs());
 		let instances = self.hub.as_ref().map(|hub| hub.instances());
 		let mut stats = Stats {
-			refresh_ms: self.cfg.refresh_interval.as_millis() as u64,
-			history_secs: self.cfg.history.as_secs(),
+			refresh_ms: self.interval.as_millis() as u64,
+			history_secs: self.history.as_secs(),
 			instances,
 			instance: name.as_deref(),
 			current: None,
@@ -425,14 +460,14 @@ impl Dashboard {
 		let certificates;
 		if let Some(name) = name.as_deref() {
 			let Some(hub) = self.hub.as_ref() else {
-				return error(StatusCode::NOT_FOUND);
+				return Err(StatusCode::NOT_FOUND);
 			};
 			if !stats
 				.instances
 				.as_ref()
 				.is_some_and(|list| list.iter().any(|i| i.name == name))
 			{
-				return error(StatusCode::NOT_FOUND);
+				return Err(StatusCode::NOT_FOUND);
 			}
 			// До первого отчёта известны только состояние и имя агента.
 			// Локальные показатели Hub не должны попадать в этот ответ.
@@ -456,14 +491,12 @@ impl Dashboard {
 				});
 			}
 		} else {
-			let (current, history) = self.net.metrics.dashboard_history.get(
+			let (current, history) = self.storage.get(
 				history::window_for(requested),
 				Duration::from_secs(range_secs),
 			);
-			metrics = crate::metrics::snapshot(
-				&self.net,
-				self.cache.as_ref().and_then(Weak::upgrade).as_deref(),
-			);
+			metrics =
+				crate::metrics::snapshot(self.net, self.cache.and_then(Weak::upgrade).as_deref());
 			certificates = self.certificates.snapshot();
 			stats.current = Some(current);
 			stats.details = Some(Details {
@@ -478,14 +511,7 @@ impl Dashboard {
 				metrics: &metrics,
 			});
 		}
-		let Ok(json) = serde_json::to_vec(&stats) else {
-			return error(StatusCode::INTERNAL_SERVER_ERROR);
-		};
-		Response::builder()
-			.header(header::CONTENT_TYPE, "application/json")
-			.header(header::CONTENT_LENGTH, json.len())
-			.body(Body::from(json))
-			.unwrap()
+		serde_json::to_string(&stats).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 	}
 }
 

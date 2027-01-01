@@ -10,6 +10,8 @@ Serving a site requires TLS and `http.auth`, even on loopback. Set exactly one o
 
 Both server examples use a domain in `PROXY_DOMAIN` and a password in `UPSTREAM_PASSWORD`. Automatic certificates require the domain to point to this server and TCP 443 to accept TLS-ALPN-01 challenges. For manual TLS, set `http.tls: {mode: manual, cert: /path/fullchain.pem, key: /path/key.pem}`.
 
+On a [shared TLS port](configuration.md#shared-tls-port), `http.tls.domain` sets the proxy hostname, for example `proxy.example.org`. In `manual` mode, this field is required alongside `cert` and `key`. Clients connect using this name and include it in SNI.
+
 ### Built-in theme
 
 The [proxy-theme.yaml](../../examples/configs/proxy-theme.yaml) and [proxy-theme.env](../../examples/configs/proxy-theme.env) examples select ceramics. Change the theme with `http.site.theme` or `RETR_HTTP__SITE__THEME`. Both the binary and the container image include the sites. No site directory mount is required.

@@ -10,7 +10,7 @@ pub mod wizard;
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
-use retriever_core::{self as core, Config, check, credentials, health};
+use retriever_core::{self as core, Config, check, credentials};
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -232,10 +232,22 @@ fn main() -> Result<()> {
 						let cfg = core::parse(&core::document(config.as_deref(), &set, false)?)?;
 						core::tun::linux(cfg, &device, listener, source, route, exclude).await
 					}
+					#[cfg(target_os = "linux")]
+					Run(s) => {
+						let path = s.config.clone().unwrap_or_else(|| "config.yaml".into());
+						core::local::run(s.document()?, &path).await
+					}
+					#[cfg(not(target_os = "linux"))]
 					Run(s) => core::run(s.document()?).await,
 					Check(s) => check(s.load()?, None).await,
 					Doctor { settings, url } => check(settings.load()?, Some(url)).await,
-					Health(s) => health(s.load()?).await,
+					#[cfg(target_os = "linux")]
+					Health(s) => {
+						let path = s.config.clone().unwrap_or_else(|| "config.yaml".into());
+						core::local::health(s.load()?, &path).await
+					}
+					#[cfg(not(target_os = "linux"))]
+					Health(s) => core::health(s.load()?).await,
 					_ => unreachable!(),
 				}
 			})?;
