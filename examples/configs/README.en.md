@@ -161,7 +161,7 @@ Use `server` and `client` to connect two Retriever instances. Use `ssh-openssh` 
 | SSH server on port 2222 for `relay` with keys from the environment | [server-content.yaml](server-content.yaml) · [.env](server-content.env) | `SSH_HOST_KEY_CONTENT`, `SSH_AUTHORIZED_KEYS_CONTENT` |
 | SSH server that allows reverse forwarding only on loopback | [server-reverse.yaml](server-reverse.yaml) · [.env](server-reverse.env) | [SSH server](#environment-variables) |
 | SSH server that allows clients to open a remote port on an external interface | [server-gateway.yaml](server-gateway.yaml) · [.env](server-gateway.env) | [SSH server](#environment-variables) |
-| SOCKS5 and HTTP through a standard OpenSSH server on port 22 | [ssh-openssh.yaml](ssh-openssh.yaml) · [.env](ssh-openssh.env) | [SSH client](#environment-variables) |
+| SOCKS5 and HTTP through a standard OpenSSH server on port 2222 | [ssh-openssh.yaml](ssh-openssh.yaml) · [.env](ssh-openssh.env) | [SSH client](#environment-variables) |
 | Local mixed proxy to OpenSSH through your HTTPS relay | [ssh-https-relay.yaml](ssh-https-relay.yaml) · [.env](ssh-https-relay.env) | [SSH client](#environment-variables), `HTTPS_RELAY_ADDRESS`, `HTTPS_RELAY_IP`, `HTTPS_RELAY_PASSWORD` |
 | SOCKS5 over SSH on port 2222 with a pinned server public key | [ssh-server-host-key.yaml](ssh-server-host-key.yaml) · [.env](ssh-server-host-key.env) | `SSH_HOST`, `SSH_USER`, `SSH_CLIENT_KEY`, `SSH_SERVER_HOST_KEY` |
 | SOCKS5 over SSH on port 2222 with `known_hosts` from the environment | [ssh-known-hosts-content.yaml](ssh-known-hosts-content.yaml) · [.env](ssh-known-hosts-content.env) | `SSH_HOST`, `SSH_USER`, `SSH_CLIENT_KEY`, `SSH_KNOWN_HOSTS_CONTENT` |
@@ -205,7 +205,7 @@ A [tunnel through TURN](../../docs/en/configuration.md#turnrelay) requires a sep
 |---|---|---|
 | VPS receiver, UDP port 56000 to the local service at `127.0.0.1:51820` | [turn-server.yaml](turn-server.yaml) · [.env](turn-server.env) | `TURN_SERVER_PRIVATE_KEY`, `TURN_CLIENT_PUBLIC_KEY` |
 | Client, `127.0.0.1:9000` to the receiver via TURN | [turn-udp.yaml](turn-udp.yaml) · [.env](turn-udp.env) | `TURN_ADDRESS`, `TURN_USERNAME`, `TURN_PASSWORD`, `TURN_PEER`, `TURN_CLIENT_PRIVATE_KEY`, `TURN_SERVER_PUBLIC_KEY` |
-| VPS receiver connecting to OpenSSH over TCP at `127.0.0.1:22` | [turn-server-tcp.yaml](turn-server-tcp.yaml) · [.env](turn-server-tcp.env) | `TURN_SERVER_PRIVATE_KEY`, `TURN_CLIENT_PUBLIC_KEY` |
+| VPS receiver connecting to OpenSSH over TCP at `127.0.0.1:2222` | [turn-server-tcp.yaml](turn-server-tcp.yaml) · [.env](turn-server-tcp.env) | `TURN_SERVER_PRIVATE_KEY`, `TURN_CLIENT_PUBLIC_KEY` |
 | Local `mixed` listener on `127.0.0.1:7890` to OpenSSH via TURN | [turn-ssh.yaml](turn-ssh.yaml) · [.env](turn-ssh.env) | [SSH client](#environment-variables), `TURN_ADDRESS`, `TURN_USERNAME`, `TURN_PASSWORD`, `TURN_PEER`, `TURN_CLIENT_PRIVATE_KEY`, `TURN_SERVER_PUBLIC_KEY` |
 | Local invitation format check for an SSH upstream, no connection | [turn-meeting.yaml](turn-meeting.yaml) · [.env](turn-meeting.env) | [SSH client](#environment-variables), `TURN_MEETING_LINK`, `TURN_PEER`, `TURN_CLIENT_PRIVATE_KEY`, `TURN_SERVER_PUBLIC_KEY` |
 
@@ -233,7 +233,7 @@ All mirror configurations support the built-in sources. Docker, Maven, npm, PyPI
 | Mirror and DNS over HTTPS through the same SOCKS5 proxy on port 1081 | [mirror-doh.yaml](mirror-doh.yaml) · [.env](mirror-doh.env) | `MIRROR_PASSWORD` |
 | Mirror through HTTP CONNECT on port 3129 | [mirror-via-http.yaml](mirror-via-http.yaml) · [.env](mirror-via-http.env) | `MIRROR_PASSWORD` |
 | Mirror through an authenticated HTTPS proxy | [mirror-via-https.yaml](mirror-via-https.yaml) · [.env](mirror-via-https.env) | `MIRROR_PASSWORD`, `UPSTREAM_ADDRESS`, `UPSTREAM_PASSWORD` |
-| Mirror through OpenSSH on port 22 without a local proxy | [mirror-via-ssh.yaml](mirror-via-ssh.yaml) · [.env](mirror-via-ssh.env) | [SSH client](#environment-variables), `MIRROR_PASSWORD` |
+| Mirror through OpenSSH on port 2222 without a local proxy | [mirror-via-ssh.yaml](mirror-via-ssh.yaml) · [.env](mirror-via-ssh.env) | [SSH client](#environment-variables), `MIRROR_PASSWORD` |
 | Primary SSH upstream on port 2222 with SOCKS5 on port 1081 as fallback | [mirror-failover.yaml](mirror-failover.yaml) · [.env](mirror-failover.env) | [SSH client](#environment-variables), `MIRROR_PASSWORD` |
 
 ## Mirror cache
@@ -248,7 +248,7 @@ In each example, the local mirror stores files in `./cache`. Without a `cache` s
 
 ## Environment variables
 
-- **SSH client with key files.** Set `SSH_HOST` to the hostname without a port, `SSH_USER` to the username, `SSH_KEY` to the path to a private key without a passphrase, and `SSH_KNOWN_HOSTS` to the path to a verified known_hosts file. The Retriever server examples require `SSH_USER=relay` and a `[host]:2222` entry in known_hosts. The OpenSSH examples use port 22.
+- **SSH client with key files.** Set `SSH_HOST` to the hostname without a port, `SSH_USER` to the username, `SSH_KEY` to the path to a private key without a passphrase, and `SSH_KNOWN_HOSTS` to the path to a verified known_hosts file. The Retriever server examples require `SSH_USER=relay` and a `[host]:2222` entry in known_hosts. The OpenSSH examples use port 2222.
 - **SSH server with key files.** Set `SSH_HOST_KEY` to the path to the server’s private key and `SSH_AUTHORIZED_KEYS` to the file listing authorized client public keys. The server listens on `0.0.0.0:2222` in all examples.
 - **Reverse tunnel.** Pair `ssh-reverse` on the client with `server-reverse` on the server. To expose a port beyond loopback, use `ssh-gateway` and `server-gateway`. Set `REVERSE_LISTEN` to the IP address and port on the server. With `0.0.0.0:18080`, anyone who can reach that server port can access the client’s local service.
 - **Proxy.** Examples with username `proxy` use the password in `PROXY_PASSWORD`. For an authenticated upstream proxy, the examples use the username `upstream` and the password in `UPSTREAM_PASSWORD`. For an HTTPS proxy, set `UPSTREAM_ADDRESS` to an address without a scheme, such as `proxy.example.org:443`. Examples that use `127.0.0.1:1081` and `127.0.0.1:3129` assume proxies are already listening on those ports.

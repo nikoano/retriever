@@ -6,6 +6,8 @@ The client supports iPhone and iPad on iOS or iPadOS 16 or later. SwiftUI provid
 
 **Updates** checks GitHub Releases manually or daily. When VPN and proxy are off, it uses the selected profile, or a direct connection if there is no profile. The app displays the new version. Installation requires a signed build through the existing distribution channel.
 
+The meeting link and Hub token are visible when editing the profile.
+
 ## Connect
 
 1. Show an upstream QR code in [Desktop](../desktop/README.en.md). Tap Add connection in the app. Use the camera on supported devices, an image with one QR code, a file up to 4 MiB or pasted text. Accepted inputs include `retriever://`, `vless://`, `socks5://` and YAML containing `upstreams`.

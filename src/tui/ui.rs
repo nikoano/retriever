@@ -402,11 +402,173 @@ impl Ui {
 		}
 	}
 
+	pub(super) fn path(
+		&mut self,
+		title: &str,
+		current: &str,
+		directory: bool,
+	) -> Result<Option<String>> {
+		let options = [
+			if directory {
+				t("Выбрать каталог", "Choose directory", "选择目录")
+			} else {
+				t("Выбрать файл", "Choose file", "选择文件")
+			},
+			t("Ввести путь", "Enter path", "输入路径"),
+		];
+		let (label, hint) = title.split_once('\n').unwrap_or((title, ""));
+		match self.detail_menu(label, hint, &options, 0)? {
+			Some(0) => self.browse(current, directory),
+			Some(_) => self.edit_input(title, current, false, true),
+			None => Ok(None),
+		}
+	}
+
+	pub(super) fn save_path(&mut self) -> Result<Option<String>> {
+		let title = t("Путь к новому файлу", "New file path", "新文件路径");
+		let choices = [
+			t("Выбрать каталог", "Choose directory", "选择目录"),
+			t("Ввести путь", "Enter path", "输入路径"),
+		];
+		let base = match self.menu(title, &choices, 0)? {
+			Some(0) => match self.browse("", true)? {
+				Some(dir) => format!("{}/", dir.trim_end_matches('/')),
+				None => return Ok(None),
+			},
+			Some(_) => String::new(),
+			None => return Ok(None),
+		};
+		self.input(title, &base, false)
+	}
+
+	fn browse(&mut self, current: &str, directory: bool) -> Result<Option<String>> {
+		let mut dir = env::current_dir()?.join(current);
+		while !dir.is_dir() && dir.pop() {}
+		let mut filter = String::new();
+		loop {
+			let mut entries = fs::read_dir(&dir)?
+				.filter_map(Result::ok)
+				.filter_map(|entry| {
+					let name = entry.file_name().into_string().ok()?;
+					if name.chars().any(char::is_control) {
+						return None;
+					}
+					let path = entry.path();
+					if path.is_dir() {
+						Some((false, name))
+					} else if !directory && path.is_file() {
+						Some((true, name))
+					} else {
+						None
+					}
+				})
+				.collect::<Vec<_>>();
+			entries.sort_unstable();
+			let mut index = 0;
+			let mut state = ListState::default();
+			let mut step = 1;
+			let names = entries
+				.into_iter()
+				.map(|(file, name)| if file { name } else { format!("{name}/") })
+				.collect::<Vec<_>>();
+			let mut filtered = vec!["../"];
+			if directory {
+				filtered.push("./");
+			}
+			let fixed = filtered.len();
+			filtered.extend(names.iter().map(String::as_str));
+			loop {
+				let title = if filter.is_empty() {
+					dir.display().to_string()
+				} else {
+					format!("{} · /{filter}", dir.display())
+				};
+				state.select(Some(index));
+				self.draw(|frame| {
+					let area = page(
+						frame,
+						&title,
+						t(
+							"↑↓ выбор   Enter открыть   Backspace вверх   / поиск   Esc назад",
+							"↑↓ select   Enter open   Backspace up   / search   Esc back",
+							"↑↓ 选择   Enter 打开   Backspace 上级   / 搜索   Esc 返回",
+						),
+					);
+					step = usize::from(area.height.saturating_sub(1).max(1));
+					let list = List::new(filtered.iter().copied().map(ListItem::new))
+						.highlight_symbol(" ❯ ")
+						.highlight_style(ratatui::style::Style::new().black().on_cyan().bold());
+					frame.render_stateful_widget(list, area, &mut state);
+				})?;
+				let Some(key) = self.key(None)? else { continue };
+				match key.code {
+					KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
+					KeyCode::Char('/') => {
+						if let Some(query) = self.input(
+							t("Поиск по имени", "Search by name", "按名称搜索"),
+							&filter,
+							false,
+						)? {
+							filter = query.to_lowercase();
+							filtered.truncate(fixed);
+							filtered.extend(
+								names
+									.iter()
+									.map(String::as_str)
+									.filter(|name| name.to_lowercase().contains(&filter)),
+							);
+							index = if !filter.is_empty() && filtered.len() > fixed {
+								fixed
+							} else {
+								0
+							};
+						}
+					}
+					KeyCode::Backspace | KeyCode::Enter
+						if key.code == KeyCode::Backspace || index == 0 =>
+					{
+						dir.pop();
+						break;
+					}
+					KeyCode::Enter => {
+						let next = dir.join(filtered[index].trim_end_matches('/'));
+						if directory && index == 1 {
+							return Ok(Some(dir.display().to_string()));
+						}
+						if next.is_dir() {
+							if let Err(e) = fs::read_dir(&next) {
+								self.error(e.into())?;
+								continue;
+							}
+							dir = next;
+							break;
+						}
+						if !directory && next.is_file() {
+							return Ok(Some(next.display().to_string()));
+						}
+					}
+					code => index = moved(code, index, filtered.len() - 1, step),
+				}
+			}
+			filter.clear();
+		}
+	}
+
 	pub(super) fn input(
 		&mut self,
 		title: &str,
 		value: &str,
-		secret: bool,
+		multiline: bool,
+	) -> Result<Option<String>> {
+		self.edit_input(title, value, multiline, false)
+	}
+
+	fn edit_input(
+		&mut self,
+		title: &str,
+		value: &str,
+		multiline: bool,
+		path: bool,
 	) -> Result<Option<String>> {
 		let mut text = value.to_owned();
 		let mut at = text.len();
@@ -427,24 +589,22 @@ impl Ui {
 					.min(area.height.saturating_sub(1) as usize);
 				let [label, field] = Layout::vertical([Length(n as u16), Min(1)]).areas(area);
 				frame.render_widget(prompt, label);
-				let display = |s: &str| {
-					if secret {
-						"•".repeat(s.chars().count())
-					} else {
-						s.to_string()
-					}
-				};
-				let left = display(&text[..at]).width();
-				let width = usize::from(field.width.saturating_sub(1));
-				let offset = left.saturating_sub(width);
+				let line = &text[..at];
+				let left = line.rsplit('\n').next().unwrap_or("").width();
+				let row = line.matches('\n').count();
+				let x = left.saturating_sub(usize::from(field.width.saturating_sub(1)));
+				let y = row.saturating_sub(usize::from(field.height.saturating_sub(1)));
 				frame.render_widget(
-					Paragraph::new(display(&text))
+					Paragraph::new(text.as_str())
 						.cyan()
-						.scroll((0, offset as u16)),
+						.scroll((y as u16, x as u16)),
 					field,
 				);
 				if !field.is_empty() {
-					frame.set_cursor_position((field.x + left.min(width) as u16, field.y));
+					frame.set_cursor_position((
+						field.x + (left - x) as u16,
+						field.y + (row - y) as u16,
+					));
 				}
 			})?;
 			let Some(event) = self.event(None)? else {
@@ -452,7 +612,16 @@ impl Ui {
 			};
 			let key = match event {
 				Event::Paste(paste) => {
-					let pasted: String = paste.chars().filter(|ch| !ch.is_control()).collect();
+					if path && let Err(e) = crate::wizard::check_path(&paste) {
+						self.error(e)?;
+						continue;
+					}
+					let pasted: String = paste
+						.replace("\r\n", "\n")
+						.replace('\r', "\n")
+						.chars()
+						.filter(|ch| !ch.is_control() || (multiline && matches!(ch, '\n' | '\t')))
+						.collect();
 					text.insert_str(at, &pasted);
 					at += pasted.len();
 					continue;
@@ -468,7 +637,41 @@ impl Ui {
 				.unwrap_or(0);
 			match key.code {
 				KeyCode::Esc => return Ok(None),
-				KeyCode::Enter => return Ok(Some(text)),
+				KeyCode::Enter => {
+					if path && let Err(e) = crate::wizard::check_path(&text) {
+						self.error(e)?;
+						continue;
+					}
+					return Ok(Some(text));
+				}
+				KeyCode::Char('n') if ctrl && multiline => {
+					text.insert(at, '\n');
+					at += 1;
+				}
+				KeyCode::Up | KeyCode::Down if multiline => {
+					let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+					let col = text[start..at].chars().count();
+					let next = if key.code == KeyCode::Up {
+						if start == 0 {
+							continue;
+						}
+						text[..start - 1].rfind('\n').map_or(0, |i| i + 1)
+					} else {
+						let Some(i) = text[at..].find('\n') else {
+							continue;
+						};
+						at + i + 1
+					};
+					at = next
+						+ text[next..]
+							.split('\n')
+							.next()
+							.unwrap()
+							.chars()
+							.take(col)
+							.map(char::len_utf8)
+							.sum::<usize>();
+				}
 				KeyCode::Char('u') if ctrl => {
 					text.clear();
 					at = 0;

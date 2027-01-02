@@ -263,7 +263,7 @@ fn known_host_keys(hosts: &str, host: &str, port: u16) -> Result<Vec<PublicKey>>
 	Ok(trusted)
 }
 
-// Первый контакт всегда заканчивается до аутентификации. Ключ закрепляет только пользователь.
+// Первый контакт заканчивается до аутентификации. Мастер сохраняет полученный ключ в черновике.
 pub async fn inspect_host(host: &str, port: u16) -> Result<(String, String)> {
 	struct Inspect(Option<tokio::sync::oneshot::Sender<PublicKey>>);
 	impl client::Handler for Inspect {
@@ -311,8 +311,8 @@ pub async fn inspect_host(host: &str, port: u16) -> Result<(String, String)> {
 	))
 }
 
-fn ssh_port() -> u16 {
-	22
+pub(crate) fn ssh_port() -> u16 {
+	2222
 }
 
 #[derive(Clone, Deserialize, Hash)]

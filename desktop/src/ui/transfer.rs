@@ -36,14 +36,8 @@ pub(super) struct Transfer {
 impl Transfer {
 	pub(super) fn new(w: &mut Window, cx: &mut Context<Desktop>) -> Self {
 		Self {
-			source: input(
-				"retriever:// · vless:// · socks5:// · https://",
-				"",
-				true,
-				w,
-				cx,
-			),
-			name: input("", "", false, w, cx),
+			source: input("retriever:// · vless:// · socks5:// · https://", "", w, cx),
+			name: input("", "", w, cx),
 			reading: false,
 			choices: vec![],
 			shown: None,

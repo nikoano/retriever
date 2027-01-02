@@ -15,12 +15,12 @@ pub struct Field {
 	pub label: &'static str,
 	pub default: String,
 	pub placeholder: &'static str,
-	pub secret: bool,
+
 	pub choices: &'static [&'static str],
 }
 
 type Labels = [&'static str; 3];
-type Values = BTreeMap<String, String>;
+pub type Values = BTreeMap<String, String>;
 
 fn text(language: &str, labels: Labels) -> &'static str {
 	match language {
@@ -153,13 +153,13 @@ pub fn fields(id: &str, lang: &str) -> Vec<Field> {
 		label: text(lang, labels),
 		default: value.to_owned(),
 		placeholder,
-		secret: spec::secret(&[id]),
+
 		choices: &[],
 	};
 	let listener = |default| {
 		f(
 			"listen",
-			["Адрес и порт", "Listen address", "监听地址"],
+			["Адрес", "Address", "地址"],
 			default,
 			"127.0.0.1:1080",
 		)
@@ -191,7 +191,11 @@ pub fn fields(id: &str, lang: &str) -> Vec<Field> {
 		f(
 			"username",
 			["Пользователь", "Username", "用户名"],
-			"",
+			if matches!(id, "ssh" | "server" | "reverse") {
+				"retr"
+			} else {
+				""
+			},
 			"user",
 		)
 	};
@@ -218,21 +222,40 @@ pub fn fields(id: &str, lang: &str) -> Vec<Field> {
 					"",
 					"ssh.example.org",
 				),
-				f("port", ["Порт", "Port", "端口"], "22", "22"),
+				f("port", ["Порт SSH", "SSH port", "SSH 端口"], "2222", "2222"),
 				user(),
 				f("keyMode", ["Вход", "Sign in with", "登录方式"], "file", "")
-					.choices(&["file", "agent"]),
+					.choices(&["file", "text", "agent"]),
 				f(
 					"privateKey",
-					["Закрытый ключ", "Private key", "私钥"],
+					["Закрытый ключ клиента", "Client private key", "客户端私钥"],
 					"",
-					"id_ed25519",
+					"client-key",
+				),
+				f(
+					"privateKeyContent",
+					["Закрытый ключ клиента", "Client private key", "客户端私钥"],
+					"",
+					"client-key",
 				),
 				f(
 					"privateKeyPassphrase",
 					["Пароль ключа", "Passphrase", "密钥密码"],
 					"",
 					opt,
+				),
+				f(
+					"trustMode",
+					["Проверка сервера", "Server verification", "服务器验证"],
+					"first",
+					"",
+				)
+				.choices(&["first", "pin", "hostsFile", "hostsText"]),
+				f(
+					"knownHostsContent",
+					["Текст known_hosts", "known_hosts text", "known_hosts 文本"],
+					"",
+					"[example.org]:2222 ssh-ed25519 …",
 				),
 				f(
 					"knownHosts",
@@ -242,7 +265,7 @@ pub fn fields(id: &str, lang: &str) -> Vec<Field> {
 				),
 				f(
 					"serverHostKey",
-					["Или ключ хоста", "Or server host key", "或服务器主机密钥"],
+					["Открытый ключ сервера", "Server public key", "服务器公钥"],
 					"",
 					"ssh-ed25519 …",
 				),
@@ -396,19 +419,53 @@ pub fn fields(id: &str, lang: &str) -> Vec<Field> {
 		]),
 		"server" => fields.extend([
 			name("server"),
-			listener("127.0.0.1:2222"),
+			listener("0.0.0.0:2222"),
 			user(),
 			f(
-				"hostKey",
-				["Закрытый ключ хоста", "Host private key", "主机私钥"],
+				"hostMode",
+				["Ключ сервера", "Server key", "服务器密钥"],
+				"file",
 				"",
-				"ssh_host_ed25519_key",
+			)
+			.choices(&["file", "text"]),
+			f(
+				"hostKey",
+				["Закрытый ключ сервера", "Server private key", "服务器私钥"],
+				"",
+				"host-key",
 			),
 			f(
+				"hostKeyContent",
+				["Закрытый ключ сервера", "Server private key", "服务器私钥"],
+				"",
+				"host-key",
+			),
+			f(
+				"clientsMode",
+				["Ключи клиентов", "Client keys", "客户端密钥"],
+				"file",
+				"",
+			)
+			.choices(&["file", "text"]),
+			f(
 				"authorizedKeys",
-				["Разрешённые ключи", "Authorized keys", "授权密钥"],
+				[
+					"Открытые ключи клиентов",
+					"Client public keys",
+					"客户端公钥",
+				],
 				"",
 				"authorized_keys",
+			),
+			f(
+				"authorizedKeysContent",
+				[
+					"Открытые ключи клиентов",
+					"Client public keys",
+					"客户端公钥",
+				],
+				"",
+				"client-key.pub",
 			),
 		]),
 		"telegramWeb" => {
@@ -422,7 +479,7 @@ pub fn fields(id: &str, lang: &str) -> Vec<Field> {
 				),
 				f(
 					"listen",
-					["Адрес и порт", "Listen address", "监听地址"],
+					["Адрес", "Address", "地址"],
 					"0.0.0.0:443",
 					"0.0.0.0:443",
 				),
@@ -510,9 +567,9 @@ pub fn fields(id: &str, lang: &str) -> Vec<Field> {
 				via(),
 			]);
 			fields.extend(
-				self::fields("ssh", lang)
-					.into_iter()
-					.filter(|v| !matches!(v.id, "name" | "socks" | "http")),
+				self::fields("ssh", lang).into_iter().filter(|v| {
+					!matches!(v.id, "name" | "socks" | "http" | "socksPort" | "httpPort")
+				}),
 			);
 			fields.push(
 				f("limitsMode", ["Лимиты", "Limits", "限制"], "default", "")
@@ -569,7 +626,156 @@ pub fn fields(id: &str, lang: &str) -> Vec<Field> {
 		]),
 		_ => (),
 	}
-	fields
+	let mut expanded = Vec::new();
+	for mut field in fields {
+		let (port, ip_label, port_label) = match field.id {
+			"listen" => (
+				"listenPort",
+				field.label,
+				text(lang, ["Порт", "Port", "端口"]),
+			),
+			"socks" => (
+				"socksPort",
+				text(lang, ["Адрес SOCKS5", "SOCKS5 address", "SOCKS5 地址"]),
+				text(lang, ["Порт SOCKS5", "SOCKS5 port", "SOCKS5 端口"]),
+			),
+			"http" => (
+				"httpPort",
+				text(lang, ["Адрес HTTP", "HTTP address", "HTTP 地址"]),
+				text(lang, ["Порт HTTP", "HTTP port", "HTTP 端口"]),
+			),
+			"sni" => (
+				"sniPort",
+				text(lang, ["Адрес SNI", "SNI address", "SNI 地址"]),
+				text(lang, ["Порт SNI", "SNI port", "SNI 端口"]),
+			),
+			_ => {
+				expanded.push(field);
+				continue;
+			}
+		};
+		let addr = field
+			.default
+			.parse::<SocketAddr>()
+			.expect("listener default");
+		field.default = addr.ip().to_string();
+		field.label = ip_label;
+		field.placeholder = "IPv4 / IPv6";
+		expanded.push(field);
+		let mut number = f(port, [port_label; 3], &addr.port().to_string(), "");
+		if matches!(port, "socksPort" | "httpPort") {
+			number.placeholder = text(lang, ["Пусто — отключить", "Blank to disable", "留空禁用"]);
+		}
+		expanded.push(number);
+	}
+	expanded
+}
+
+pub fn is_address(id: &str) -> bool {
+	matches!(id, "listen" | "sni" | "socks" | "http")
+}
+pub fn is_file(id: &str) -> bool {
+	matches!(
+		id,
+		"privateKey"
+			| "knownHosts"
+			| "hostKey"
+			| "authorizedKeys"
+			| "caFile"
+			| "cert"
+			| "key"
+			| "sourceFile"
+	)
+}
+pub fn multiline(id: &str) -> bool {
+	matches!(
+		id,
+		"privateKeyContent" | "knownHostsContent" | "hostKeyContent" | "authorizedKeysContent"
+	)
+}
+pub fn choice(id: &str) -> &str {
+	match id {
+		"file" => t("Файл", "File", "文件"),
+		"text" => t("Текст", "Text", "文本"),
+		"agent" => "SSH Agent",
+		"first" => t("Автоматически", "Automatic", "自动"),
+		"pin" => t("Открытый ключ", "Public key", "公钥"),
+		"hostsFile" => t(
+			"known_hosts · файл",
+			"known_hosts · file",
+			"known_hosts 文件",
+		),
+		"hostsText" => t(
+			"known_hosts · текст",
+			"known_hosts · text",
+			"known_hosts 文本",
+		),
+		_ => id,
+	}
+}
+
+pub fn hint(id: &str) -> &'static str {
+	match id {
+		"hostKey" | "hostKeyContent" => t(
+			"Ключ без пароля. Создайте его командой ssh-keygen -t ed25519 -N \"\" -f host-key. Файл host-key.pub передайте клиенту.",
+			"Unencrypted key. Create with ssh-keygen -t ed25519 -N \"\" -f host-key and give host-key.pub to the client.",
+			"密钥不加密。用 ssh-keygen -t ed25519 -N \"\" -f host-key 生成，并将 host-key.pub 提供给客户端。",
+		),
+		"authorizedKeys" | "authorizedKeysContent" => t(
+			"По одному открытому ключу клиента на строку, например из client-key.pub.",
+			"One client public key per line, e.g. from client-key.pub.",
+			"每行一个客户端公钥，如 client-key.pub 的内容。",
+		),
+		"privateKey" | "privateKeyContent" => t(
+			"На клиенте выполните ssh-keygen -t ed25519 -f client-key. На сервер передайте только client-key.pub.",
+			"Create on the client with ssh-keygen -t ed25519 -f client-key. Send only client-key.pub to the server.",
+			"在客户端执行 ssh-keygen -t ed25519 -f client-key。仅把 client-key.pub 发给服务器。",
+		),
+		"trustMode" => t(
+			"Автоматически — доверять первому ключу и сохранить его в профиле. При первом подключении возможна подмена.",
+			"Automatic trusts the first key and pins it in the profile. The first connection may be intercepted.",
+			"自动模式信任首次收到的密钥并将其保存到配置。首次连接可能被冒充。",
+		),
+		_ => "",
+	}
+}
+
+pub fn listen(values: &Values, id: &str) -> Result<String> {
+	let port = value(values, &format!("{id}Port"));
+	if port.is_empty() && matches!(id, "socks" | "http") {
+		return Ok(String::new());
+	}
+	let ip = value(values, id);
+	let addr = ip
+		.parse::<std::net::IpAddr>()
+		.ok()
+		.zip(port.parse::<u16>().ok().filter(|n| *n > 0))
+		.context(t(
+			"Проверьте адрес и порт",
+			"Check the address and port",
+			"请检查地址和端口",
+		))?;
+	Ok(SocketAddr::from(addr).to_string())
+}
+
+pub fn check_path(v: &str) -> Result<()> {
+	let v = v.trim();
+	let mut parts = v.split_whitespace();
+	let public = parts.next().is_some_and(|kind| {
+		matches!(kind, "ssh-ed25519" | "ssh-rsa" | "ssh-dss")
+			|| kind.starts_with("ecdsa-sha2-")
+			|| kind.starts_with("sk-ssh-")
+			|| kind.starts_with("sk-ecdsa-")
+	}) && parts.next().is_some();
+	ensure!(
+		!v.contains(['\n', '\r']) && !v.starts_with("-----BEGIN ") && !public,
+		t(
+			"В поле пути нужен файл. Для вставки ключа выберите «Текст».",
+			"Expected a file path. Select Text to paste a key.",
+			"请输入文件路径。粘贴密钥请选择文本。"
+		)
+	);
+	Ok(())
 }
 
 pub fn visible(field: &str, value: impl Fn(&str) -> String) -> bool {
@@ -586,6 +792,9 @@ pub fn visible(field: &str, value: impl Fn(&str) -> String) -> bool {
 		| "username"
 		| "keyMode"
 		| "privateKey"
+		| "privateKeyContent"
+		| "knownHostsContent"
+		| "trustMode"
 		| "privateKeyPassphrase"
 		| "knownHosts"
 		| "serverHostKey"
@@ -593,11 +802,18 @@ pub fn visible(field: &str, value: impl Fn(&str) -> String) -> bool {
 		{
 			false
 		}
-		"name" | "listen" | "target" | "reuse" => true,
+		"name" | "listen" | "listenPort" | "target" | "reuse" => true,
 		_ if value("reuse") == "existing" => false,
-		"privateKey" | "privateKeyPassphrase" => {
-			spec::upstream_field("ssh", field, value("keyMode") == "agent")
-		}
+		"hostKey" => value("hostMode") == "file",
+		"hostKeyContent" => value("hostMode") == "text",
+		"authorizedKeys" => value("clientsMode") == "file",
+		"authorizedKeysContent" => value("clientsMode") == "text",
+		"privateKey" => value("keyMode") == "file",
+		"privateKeyContent" => value("keyMode") == "text",
+		"privateKeyPassphrase" => value("keyMode") != "agent",
+		"knownHosts" => value("trustMode") == "hostsFile",
+		"knownHostsContent" => value("trustMode") == "hostsText",
+		"serverHostKey" => value("trustMode") == "pin",
 		"username" | "password" if value("protocol").is_empty() => true,
 		"username" | "password" | "uuid" | "serverName" | "caFile" => {
 			spec::upstream_field(&value("protocol"), field, false)
@@ -733,6 +949,23 @@ fn login(item: &mut Value, values: &Values) -> Result<()> {
 	Ok(())
 }
 
+fn material(item: &mut Value, v: &Values, key: &str) -> Result<()> {
+	let raw = required(v, key)?;
+	if is_file(key) {
+		check_path(raw)?;
+	}
+	item[key] = if multiline(key) {
+		json!(v[key].replace("\r\n", "\n").replace('\r', "\n"))
+	} else {
+		json!(raw)
+	};
+	Ok(())
+}
+
+pub fn auto_host(v: &Values) -> bool {
+	value(v, "trustMode") == "first" && visible("host", |key| value(v, key).to_owned())
+}
+
 fn ssh(values: &Values, name: &str) -> Result<Value> {
 	let get = |k| value(values, k);
 	let port = required(values, "port")?.parse::<u16>().context(t(
@@ -745,24 +978,22 @@ fn ssh(values: &Values, name: &str) -> Result<Value> {
 	if get("keyMode") == "agent" {
 		item["agent"] = json!(true);
 	} else {
-		item["privateKey"] = json!(required(values, "privateKey")?);
+		let key = if get("keyMode") == "text" {
+			"privateKeyContent"
+		} else {
+			"privateKey"
+		};
+		material(&mut item, values, key)?;
 		if let Some(pass) = values.get("privateKeyPassphrase").filter(|s| !s.is_empty()) {
 			item["privateKeyPassphrase"] = json!(pass);
 		}
 	}
-	ensure!(
-		get("knownHosts").is_empty() || get("serverHostKey").is_empty(),
-		t(
-			"Укажите known_hosts или ключ хоста",
-			"Specify known_hosts or a host key",
-			"请指定 known_hosts 或主机密钥"
-		)
-	);
-	for key in ["knownHosts", "serverHostKey"] {
-		if !get(key).is_empty() {
-			item[key] = json!(get(key));
-		}
-	}
+	let key = match get("trustMode") {
+		"hostsFile" => "knownHosts",
+		"hostsText" => "knownHostsContent",
+		_ => "serverHostKey",
+	};
+	material(&mut item, values, key)?;
 	Ok(item)
 }
 
@@ -1031,9 +1262,25 @@ fn configure(root: &mut Value, id: &str, v: &Values, names: &[String]) -> Result
 	let mut item = json!({"name":name,"listen":addr});
 	if id == "server" {
 		item["type"] = json!("ssh");
-		for k in ["username", "hostKey", "authorizedKeys"] {
-			item[k] = json!(req(k)?);
-		}
+		item["username"] = json!(req("username")?);
+		material(
+			&mut item,
+			v,
+			if get("hostMode") == "text" {
+				"hostKeyContent"
+			} else {
+				"hostKey"
+			},
+		)?;
+		material(
+			&mut item,
+			v,
+			if get("clientsMode") == "text" {
+				"authorizedKeysContent"
+			} else {
+				"authorizedKeys"
+			},
+		)?;
 	} else if id == "proxy" {
 		let protocol = req("protocol")?;
 		let mut upstream = json!({"name":name,"type":protocol,"address":req("address")?});
@@ -1126,7 +1373,13 @@ pub fn build_profile(
 			layout.exits.into_iter().map(|(name, _)| name).collect(),
 		)
 	};
-	configure(&mut root, id, values, &names)?;
+	let mut prepared = values.clone();
+	for key in ["listen", "socks", "http", "sni"] {
+		if values.contains_key(key) {
+			prepared.insert(key.into(), listen(values, key)?);
+		}
+	}
+	configure(&mut root, id, &prepared, &names)?;
 	let yaml = noyalib::to_string(&root)?;
 	engine::describe_profile(&engine::document(&yaml)?, disabled)?;
 	Ok(yaml)
@@ -1309,7 +1562,8 @@ fn ssh_host(home: &Path, text: &str, alias: &str) -> Result<Values> {
 		)
 	);
 	values.entry("host".into()).or_insert(alias.into());
-	values.entry("port".into()).or_insert("22".into());
+	values.entry("port".into()).or_insert("2222".into());
+	values.entry("username".into()).or_insert("retr".into());
 	Ok(values)
 }
 
@@ -1326,6 +1580,74 @@ mod tests {
 			values.insert(k.to_string(), v.to_string());
 		}
 		build(id, &values, existing)
+	}
+
+	#[test]
+	fn address_and_ssh_modes_use_only_the_active_fields() -> Result<()> {
+		for id in [
+			"ssh",
+			"reverse",
+			"server",
+			"local",
+			"dns",
+			"smartDns",
+			"tunnel",
+			"proxy",
+			"mirror",
+			"telegramWeb",
+		] {
+			let fields = fields(id, "ru");
+			for f in &fields {
+				if is_address(f.id) {
+					assert!(fields.iter().any(|v| v.id == format!("{}Port", f.id)));
+				}
+			}
+		}
+		let yaml = draft(
+			"ssh",
+			&[
+				("host", "example.org"),
+				("keyMode", "text"),
+				("privateKeyContent", "line1\r\nline2\r\n"),
+				("privateKey", "wrong"),
+				("trustMode", "hostsText"),
+				("knownHostsContent", "one\ntwo"),
+				("serverHostKey", "stale"),
+				("httpPort", ""),
+				("socks", "::1"),
+			],
+			"",
+		)?;
+		let root: Value = noyalib::from_str(&yaml)?;
+		assert_eq!(root["listeners"].as_array().unwrap().len(), 1);
+		assert_eq!(root["listeners"][0]["listen"], "[::1]:1080");
+		let ssh = &root["upstreams"][0];
+		assert_eq!(ssh["username"], "retr");
+		assert_eq!(ssh["port"], 2222);
+		assert_eq!(ssh["privateKeyContent"], "line1\nline2\n");
+		assert_eq!(ssh["knownHostsContent"], "one\ntwo");
+		assert!(ssh.get("serverHostKey").is_none() && ssh.get("privateKey").is_none());
+		let mut root = json!({});
+		let v = [
+			("name", "server"),
+			("listen", "0.0.0.0:2222"),
+			("username", "retr"),
+			("hostKey", "host"),
+			("clientsMode", "text"),
+			("authorizedKeysContent", "one\ntwo"),
+			("authorizedKeys", "wrong"),
+		]
+		.into_iter()
+		.map(|(k, v)| (k.to_owned(), v.to_owned()))
+		.collect();
+		configure(&mut root, "server", &v, &[])?;
+		assert_eq!(root["listeners"][0]["authorizedKeysContent"], "one\ntwo");
+		assert!(root["listeners"][0].get("authorizedKeys").is_none());
+		assert!(check_path("-----BEGIN OPENSSH PRIVATE KEY-----").is_err());
+		assert!(check_path("ssh-ed25519 AAAA").is_err());
+		assert!(check_path("path with spaces").is_ok());
+		assert!(draft("local", &[("listenPort", "0")], "").is_err());
+		Ok(())
 	}
 
 	#[test]
@@ -1353,7 +1675,7 @@ upstreams: [{type: direct}]";
 			"proxy",
 			&[
 				("address", "proxy.example.org:8080"),
-				("listen", "127.0.0.1:1085"),
+				("listenPort", "1085"),
 			],
 			&a,
 		)?;
@@ -1390,12 +1712,12 @@ upstreams: [{type: direct}]";
 			assert!(
 				fields
 					.iter()
-					.any(|f| f.id == "secret" && f.secret && f.default.is_empty())
+					.any(|f| f.id == "secret" && f.default.is_empty())
 			);
 			assert!(
 				fields
 					.iter()
-					.any(|f| f.id == "keyName" && !f.secret && f.default == "main")
+					.any(|f| f.id == "keyName" && f.default == "main")
 			);
 			let names = fields
 				.iter()
@@ -1424,7 +1746,8 @@ upstreams: [{type: direct}]";
 			&[
 				("name", "second"),
 				("domain", "other.example.org"),
-				("listen", "127.0.0.1:8443"),
+				("listen", "127.0.0.1"),
+				("listenPort", "8443"),
 				("route", "existing"),
 			],
 			&first,
@@ -1491,6 +1814,8 @@ upstreams: [{type: direct}]";
 				("host", "ssh.example.com"),
 				("username", "user"),
 				("keyMode", "agent"),
+				("trustMode", "hostsFile"),
+				("knownHosts", "known_hosts"),
 			],
 			saved,
 		)?;
@@ -1558,12 +1883,12 @@ upstreams: [{type: direct}]";
 	#[test]
 	fn defaults_cannot_expose_anonymous_proxy_or_dns() -> Result<()> {
 		for id in ["local", "dns"] {
-			assert!(draft(id, &[("listen", "0.0.0.0:1080")], "").is_err());
+			assert!(draft(id, &[("listen", "0.0.0.0")], "").is_err());
 		}
 		let lan = draft(
 			"local",
 			&[
-				("listen", "0.0.0.0:1080"),
+				("listen", "0.0.0.0"),
 				("username", "reader"),
 				("password", "abc"),
 			],
@@ -1583,12 +1908,18 @@ upstreams: [{type: direct}]";
 				("host", "example.org"),
 				("username", "user"),
 				("keyMode", "agent"),
+				("trustMode", "hostsFile"),
+				("knownHosts", "known_hosts"),
 			],
 			"",
 		)?;
 		let new = draft(
 			"reverse",
-			&[("reuse", "existing"), ("listen", "0.0.0.0:12345")],
+			&[
+				("reuse", "existing"),
+				("listen", "0.0.0.0"),
+				("listenPort", "12345"),
+			],
 			&ssh,
 		)?;
 		let root: Value = noyalib::from_str(&new)?;

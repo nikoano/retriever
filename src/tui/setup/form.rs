@@ -1,5 +1,6 @@
 use super::{Ui, document};
 use crate::tui::ui::column;
+use crate::wizard::Values;
 use crate::wizard::{self, Field};
 use anyhow::{Context, Result, ensure};
 use retriever_core::{
@@ -11,9 +12,7 @@ use retriever_core::{
 	tr,
 };
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, net::SocketAddr};
-
-type Values = BTreeMap<String, String>;
+use std::net::SocketAddr;
 
 fn bot_values(root: &Value, fields: &[Field]) -> Values {
 	let bot = &root["telegram"];
@@ -117,11 +116,7 @@ fn build(id: &str, values: &Values, existing: &str) -> Result<String> {
 			"{id} 部分已存在"
 		)
 	);
-	let listen = values["listen"].trim().parse::<SocketAddr>().context(t(
-		"Проверьте адрес и порт",
-		"Check the address and port",
-		"请检查地址和端口",
-	))?;
+	let listen = wizard::listen(values, "listen")?.parse::<SocketAddr>()?;
 	let user = values["username"].trim();
 	let password = &values["password"];
 	let mut section = json!({"listen": listen});
@@ -201,7 +196,6 @@ fn fields(id: &str) -> Vec<Field> {
 				default: default.into(),
 				placeholder,
 				choices,
-				secret: false,
 			});
 		}
 		fields.sort_by_key(|field| match field.id {
@@ -212,17 +206,16 @@ fn fields(id: &str) -> Vec<Field> {
 		});
 		return fields;
 	}
-	let addr = match id {
-		"dashboard" => "127.0.0.1:9091",
-		"metrics" => "127.0.0.1:9090",
+	let port = match id {
+		"dashboard" => "9091",
+		"metrics" => "9090",
 		_ => return wizard::fields(id, Language::current().code()),
 	};
 	let mut items = wizard::fields("local", Language::current().code());
-	items.retain(|f| matches!(f.id, "listen" | "username" | "password"));
+	items.retain(|f| matches!(f.id, "listen" | "listenPort" | "username" | "password"));
 	for field in &mut items {
-		if field.id == "listen" {
-			field.default = addr.into();
-			field.placeholder = addr;
+		if field.id == "listenPort" {
+			field.default = port.into();
 		}
 	}
 	items
@@ -248,20 +241,21 @@ fn import_host(ui: &mut Ui, values: &mut Values) -> Result<()> {
 		"port",
 		"privateKey",
 		"privateKeyPassphrase",
+		"privateKeyContent",
+		"knownHostsContent",
 		"knownHosts",
 		"serverHostKey",
 	] {
 		values.insert(id.into(), imported.get(id).cloned().unwrap_or_default());
 	}
-	if imported.contains_key("privateKey") {
-		values.insert("keyMode".into(), "file".into());
-	}
+	values.insert("keyMode".into(), "file".into());
+	values.insert("trustMode".into(), "first".into());
 	Ok(())
 }
 
-fn inspect_host(ui: &mut Ui, values: &mut Values) -> Result<()> {
+fn inspect_host(ui: &mut Ui, values: &mut Values, automatic: bool) -> Result<()> {
 	ensure!(
-		values["serverHostKey"].is_empty() && values["knownHosts"].is_empty(),
+		automatic || (values["serverHostKey"].is_empty() && values["trustMode"] == "pin"),
 		t(
 			"Сверка доступна при пустых полях knownHosts и serverHostKey",
 			"Clear knownHosts and serverHostKey before verifying",
@@ -285,33 +279,79 @@ fn inspect_host(ui: &mut Ui, values: &mut Values) -> Result<()> {
 		"{host}:{port}\n{digest}\nBefore confirming, verify the fingerprint with the server owner through an independent channel.",
 		"{host}:{port}\n{digest}\n确认前，请通过独立渠道与服务器所有者核对指纹。"
 	);
-	if ui.confirm(
-		t(
-			"Закрепить ключ SSH-сервера?",
-			"Pin the SSH host key?",
-			"固定 SSH 主机密钥？",
-		),
-		&warning,
-	)? {
+	if automatic
+		|| ui.confirm(
+			t(
+				"Закрепить ключ SSH-сервера?",
+				"Pin the SSH host key?",
+				"固定 SSH 主机密钥？",
+			),
+			&warning,
+		)? {
 		values.insert("serverHostKey".into(), key);
 	}
 	Ok(())
 }
 
 fn edit_field(ui: &mut Ui, field: &Field, current: &str) -> Result<Option<String>> {
+	let hint = wizard::hint(field.id);
+	let mut title = field.label.to_string();
+	if !field.placeholder.is_empty() {
+		title.push_str(" · ");
+		title.push_str(field.placeholder);
+	}
+	if !hint.is_empty() {
+		title.push('\n');
+		title.push_str(hint);
+	}
+	if wizard::is_address(field.id) {
+		let options = [
+			"127.0.0.1",
+			"0.0.0.0",
+			t("Ручной ввод", "Manual input", "手动输入"),
+		];
+		let index = options.iter().position(|v| *v == current).unwrap_or(2);
+		return match ui.menu(field.label, &options, index)? {
+			Some(2) => ui.input(&title, current, false),
+			Some(i) => Ok(Some(options[i].into())),
+			None => Ok(None),
+		};
+	}
+	if wizard::is_file(field.id) || field.id == "directory" {
+		return ui.path(&title, current, field.id == "directory");
+	}
 	if field.choices.is_empty() {
-		let title = format!("{} · {}", field.label, field.placeholder);
-		ui.input(&title, current, field.secret)
+		if wizard::multiline(field.id) {
+			title.push_str(t(
+				"\nCtrl+N — новая строка. Текст сохранится в YAML без шифрования.",
+				"\nCtrl+N inserts a line. Text will be saved in plain YAML.",
+				"\nCtrl+N 换行。文本将以明文保存到 YAML。",
+			));
+		}
+		ui.input(&title, current, wizard::multiline(field.id))
 	} else {
 		let index = field
 			.choices
 			.iter()
 			.position(|v| *v == current)
 			.unwrap_or_default();
+		let labels = field
+			.choices
+			.iter()
+			.map(|s| wizard::choice(s))
+			.collect::<Vec<_>>();
 		Ok(ui
-			.menu(field.label, field.choices, index)?
+			.detail_menu(field.label, hint, &labels, index)?
 			.map(|i| field.choices[i].into()))
 	}
+}
+
+fn finish(ui: &mut Ui, id: &str, values: &Values, existing: &str) -> Result<String> {
+	let mut draft = values.clone();
+	if wizard::auto_host(values) {
+		inspect_host(ui, &mut draft, true)?;
+	}
+	ui.block_on(async { build(id, &draft, existing) })
 }
 
 fn configure(ui: &mut Ui, id: &str, title: &str, existing: &str) -> Result<Option<String>> {
@@ -345,12 +385,12 @@ fn configure(ui: &mut Ui, id: &str, title: &str, existing: &str) -> Result<Optio
 					)
 				} else if value.is_empty() {
 					"—"
-				} else if f.secret {
-					"••••••"
+				} else if !f.choices.is_empty() {
+					wizard::choice(value)
 				} else {
 					value.as_str()
 				};
-				format!("{}  {shown}", column(f.label, 23))
+				format!("{}  {}", column(f.label, 23), shown.replace('\n', " ↵ "))
 			})
 			.collect();
 		items.push(t("Далее", "Next", "下一步").into());
@@ -372,24 +412,42 @@ fn configure(ui: &mut Ui, id: &str, title: &str, existing: &str) -> Result<Optio
 				.into(),
 			);
 		}
-		let Some(index) = ui.menu(title, &items, selected.min(items.len() - 1))? else {
+		let selected_index = selected.min(items.len() - 1);
+		let hint = if wizard::auto_host(&values) {
+			wizard::hint("trustMode")
+		} else {
+			""
+		};
+		let Some(index) = ui.detail_menu(title, hint, &items, selected_index)? else {
 			return Ok(None);
 		};
 		selected = index;
 		if let Some(field) = visible.get(index) {
-			if let Some(text) = edit_field(ui, field, &values[field.id])? {
-				values.insert(field.id.into(), text);
-				selected += 1;
+			match edit_field(ui, field, &values[field.id]) {
+				Ok(Some(text)) => {
+					values.insert(field.id.into(), text);
+					selected += 1;
+				}
+				Ok(None) => (),
+				Err(e) => ui.error(e)?,
 			}
 			continue;
 		}
 		let result = match index - visible.len() {
-			0 => match ui.block_on(async { build(id, &values, existing) }) {
+			0 => match finish(ui, id, &values, existing) {
 				Ok(yaml) => return Ok(Some(yaml)),
 				Err(e) => Err(e),
 			},
 			1 => import_host(ui, &mut values),
-			_ => inspect_host(ui, &mut values),
+			_ => {
+				let mut next = values.clone();
+				next.insert("trustMode".into(), "pin".into());
+				let result = inspect_host(ui, &mut next, false);
+				if result.is_ok() && !next["serverHostKey"].is_empty() {
+					values = next;
+				}
+				result
+			}
 		};
 		if let Err(error) = result {
 			ui.error(error)?;
@@ -539,7 +597,15 @@ pub(super) fn editor(ui: &mut Ui, yaml: &str) -> Result<Option<String>> {
 			&& let Some(mode) = mode
 		{
 			let value = match mode {
-				EntryMode::Text(secret) => ui.input(editor.title(), "", secret)?,
+				EntryMode::Text(_) => {
+					let (key, value) = editor.text_field();
+					if wizard::is_file(key) || matches!(key, "directory" | "file" | "ca" | "files")
+					{
+						ui.path(editor.title(), value, key == "directory")?
+					} else {
+						ui.input(editor.title(), value, wizard::multiline(key))?
+					}
+				}
 				EntryMode::Yaml => Some(ui.edit("")?),
 			};
 			if let Some(text) = value {
@@ -578,9 +644,9 @@ mod tests {
 	fn language_changes_labels_and_errors_without_changing_yaml() -> Result<()> {
 		let mut reference = None;
 		for (lang, address, error) in [
-			(Language::Ru, "Адрес и порт", "Проверьте адрес и порт"),
-			(Language::En, "Listen address", "Check the address and port"),
-			(Language::Zh, "监听地址", "请检查地址和端口"),
+			(Language::Ru, "Адрес", "Проверьте адрес и порт"),
+			(Language::En, "Address", "Check the address and port"),
+			(Language::Zh, "地址", "请检查地址和端口"),
 		] {
 			let yaml = lang.sync_scope(|| -> Result<_> {
 				let fields = fields("dashboard");
@@ -609,7 +675,7 @@ mod tests {
 	}
 
 	#[test]
-	fn web_draft_hides_the_generated_key_in_preview() -> Result<()> {
+	fn web_draft_shows_the_generated_key_in_preview() -> Result<()> {
 		let mut values: Values = fields("telegramWeb")
 			.into_iter()
 			.map(|f| (f.id.into(), f.default))
@@ -625,7 +691,7 @@ mod tests {
 		assert_eq!(secret.len(), 34);
 		let preview = super::super::preview(&yaml)?;
 		assert!(preview.contains("phone"));
-		assert!(!preview.contains(secret));
+		assert!(preview.contains(secret));
 		Ok(())
 	}
 
@@ -639,7 +705,8 @@ mod tests {
 				.collect();
 			let local = build(id, &values, &config)?;
 			assert!(document(&local)?[id].get("auth").is_none());
-			values.insert("listen".into(), "0.0.0.0:9092".into());
+			values.insert("listen".into(), "0.0.0.0".into());
+			values.insert("listenPort".into(), "9092".into());
 			assert!(build(id, &values, &config).is_err());
 			values.insert("username".into(), "reader".into());
 			values.insert("password".into(), "secret".into());

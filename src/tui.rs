@@ -321,7 +321,7 @@ fn instances(ui: &mut Ui, config: &mut PathBuf) -> Result<()> {
 					*config = target;
 				}
 			}
-		} else if let Some(input) = ui.input(
+		} else if let Some(input) = ui.path(
 			t("Путь к YAML", "YAML path", "YAML 路径"),
 			&config.to_string_lossy(),
 			false,

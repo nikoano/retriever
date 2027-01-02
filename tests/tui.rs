@@ -109,7 +109,7 @@ async fn locale_reaches_the_menu_environment_setup_fields_and_errors() -> Result
 			"Overview and statistics",
 			"Rollback",
 			"Local proxy",
-			"Username",
+			"Address",
 			"Enable dashboard",
 			"dashboard URL starting",
 		),
@@ -118,7 +118,7 @@ async fn locale_reaches_the_menu_environment_setup_fields_and_errors() -> Result
 			"概览与统计",
 			"回滚",
 			"本地代理",
-			"监听地址",
+			"地址",
 			"请先启用",
 			"统计面板地址",
 		),
@@ -158,7 +158,7 @@ async fn diagnostics_read_the_selected_yaml_and_reject_invalid_instance_names() 
 			("OK", "\r\x1b[Hj\r\x1b[Fk\r"),
 			("Install a named instance", "../bad\r"),
 			("Error", "\r\r\x1b[F\r"),
-			("YAML path", "\x15\x1b[200~wrong.yaml\x1b[201~\r"),
+			("YAML path", "j\r\x15\x1b[200~wrong.yaml\x1b[201~\r"),
 			("wrong.yaml", "jjjj\r\r"),
 			("Check failed", "\rq"),
 		],
@@ -196,6 +196,159 @@ async fn ssh_wizard_reports_invalid_host_and_checks_imported_port_before_connect
 	)
 	.await?;
 	assert!(!root.join("config.yaml").exists());
+	Ok(())
+}
+
+#[tokio::test]
+async fn setup_picks_files_and_preserves_a_multiline_host_key() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	fs::create_dir(root.join("keys"))?;
+	for name in ["host", "client"] {
+		ensure!(
+			std::process::Command::new("ssh-keygen")
+				.current_dir(root)
+				.args([
+					"-q",
+					"-t",
+					"ed25519",
+					"-N",
+					"",
+					"-f",
+					&format!("keys/{name}")
+				])
+				.status()?
+				.success(),
+			"ssh-keygen"
+		);
+	}
+	let key = fs::read_to_string(root.join("keys/host"))?;
+	let paste = format!("\x1b[200~{}\x1b[201~\r", key.replace('\n', "\r\n"));
+	session(
+		root,
+		"setup",
+		&[
+			("Локальный", "jjjjjjjj\r"),
+			("Ключ сервера", "jjjjj\rj\r"),
+			(
+				"Ввести путь",
+				"\x1b[200~-----BEGIN OPENSSH PRIVATE KEY-----\x1b[201~",
+			),
+			("В поле пути", "\r\x1b"),
+			("Ключ сервера", "k\rj\r\r"),
+			("Ctrl+N", &paste),
+			("BEGIN", "j\r\r"),
+			("Backspace", "/keys\r\r/client.pub\r\r"),
+			("client.pub", "\r"),
+			("Prometheus", "\r\r"),
+			("YAML?", "y"),
+			("сохранена", "\r"),
+		],
+	)
+	.await?;
+	let yaml = fs::read_to_string(root.join("config.yaml"))?;
+	let doc: serde_json::Value = noyalib::from_str(&yaml)?;
+	let server = &doc["listeners"][0];
+	assert_eq!(server["username"], "retr");
+	assert_eq!(server["listen"], "0.0.0.0:2222");
+	assert_eq!(server["hostKeyContent"], key);
+	assert_eq!(
+		server["authorizedKeys"],
+		root.join("keys/client.pub").to_string_lossy().as_ref()
+	);
+	Ok(())
+}
+
+#[tokio::test]
+async fn setup_pins_first_ssh_key_in_saved_profile() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	let ([addr], _held) = common::reserve()?;
+	for name in ["host", "client"] {
+		ensure!(
+			std::process::Command::new("ssh-keygen")
+				.current_dir(root)
+				.args(["-q", "-t", "ed25519", "-N", "", "-f", name])
+				.status()?
+				.success(),
+			"ssh-keygen"
+		);
+	}
+	fs::write(
+		root.join("server.yaml"),
+		format!(
+			"server: {{listen: '{addr}', username: retr, hostKey: host, authorizedKeys: client.pub}}"
+		),
+	)?;
+	let mut server = cli("run")
+		.current_dir(root)
+		.args(["-c", "server.yaml"])
+		.spawn()?;
+	timeout(Duration::from_secs(8), async {
+		while tokio::net::TcpStream::connect(addr).await.is_err() {
+			sleep(Duration::from_millis(25)).await;
+		}
+	})
+	.await?;
+	let fields = format!("j\r127.0.0.1\r\r\x15{}\rj\rjj\r\x1b[Fkk\r", addr.port());
+	fs::create_dir(root.join(".ssh"))?;
+	let known = root.join(".ssh/known_hosts");
+	fs::write(
+		&known,
+		format!(
+			"[127.0.0.1]:{} {}",
+			addr.port(),
+			fs::read_to_string(root.join("client.pub"))?
+		),
+	)?;
+	session(
+		root,
+		"setup",
+		&[
+			("Локальный", "j\r"),
+			("2222", &fields),
+			("known_hosts", "\rqq"),
+		],
+	)
+	.await?;
+	assert!(!root.join("config.yaml").exists());
+	fs::remove_file(known)?;
+	session(
+		root,
+		"setup",
+		&[
+			("Локальный", "j\r"),
+			("2222", &fields),
+			("Prometheus", "\r\r"),
+			("YAML?", "y"),
+			("сохранена", "\r"),
+		],
+	)
+	.await?;
+	server.kill().await?;
+	let yaml = fs::read_to_string(root.join("config.yaml"))?;
+	let doc: serde_json::Value = noyalib::from_str(&yaml)?;
+	let exit = &doc["upstreams"][0];
+	assert_eq!(exit["agent"], true);
+	let public = fs::read_to_string(root.join("host.pub"))?;
+	assert_eq!(
+		public.split_whitespace().take(2).collect::<Vec<_>>(),
+		exit["serverHostKey"]
+			.as_str()
+			.unwrap()
+			.split_whitespace()
+			.take(2)
+			.collect::<Vec<_>>()
+	);
+	assert_eq!(exit["port"], addr.port());
+	assert!(
+		cli("check")
+			.current_dir(root)
+			.args(["-c", "config.yaml"])
+			.status()
+			.await?
+			.success()
+	);
 	Ok(())
 }
 
@@ -274,7 +427,7 @@ upstreams: [{type: direct}]";
 }
 
 #[tokio::test]
-async fn setup_writes_one_named_key_and_masks_its_secret() -> Result<()> {
+async fn setup_writes_one_named_key_and_previews_its_secret() -> Result<()> {
 	let dir = tempfile::tempdir()?;
 	let path = dir.path().join("config.yaml");
 	session(
@@ -284,10 +437,10 @@ async fn setup_writes_one_named_key_and_masks_its_secret() -> Result<()> {
 			("Локальный", "\x1b[Fk\r"),
 			(
 				"https-lanes",
-				"j\rproxy.example.com\rj\r\x15phone\r\x1b[F\r",
+				"j\rproxy.example.com\rjj\r\x15phone\r\x1b[F\r",
 			),
 			("Prometheus", "\rjjjj\r"),
-			("••••••", "\r\x1b[H\r"),
+			("dd", "\r\x1b[H\r"),
 			("YAML?", "y"),
 			("сохранена", "\r"),
 		],
@@ -425,8 +578,8 @@ async fn setup_restores_original_yaml_after_adding_dashboard() -> Result<()> {
 async fn localized_docker_fields_show_shell_hint_and_preview_without_writing() -> Result<()> {
 	let dir = tempfile::tempdir()?;
 	let root = dir.path();
-	let executable = format!("{}/missing\rj\r", root.display());
-	let config = format!("{}/team's\rj\r", root.display());
+	let executable = format!("j\r{}/missing\rj\r", root.display());
+	let config = format!("j\r{}/team's\rj\r", root.display());
 	for (locale, rollback, directory, defaults, missing) in [
 		(
 			"ru",
@@ -509,7 +662,7 @@ async fn localized_hub_rejects_paths_and_requires_a_catalog_before_comparison() 
 				(rollback, "jj\r"),
 				(token, "\rhttps://hub.example.org/path\r"),
 				(invalid, "\rj\rtest\r"),
-				("••••••", "j\r"),
+				("test", "j\r"),
 				(credentials, "\rj\r"),
 				(refresh, "\rjj\r"),
 				(forget, "nqq"),
@@ -533,7 +686,7 @@ async fn docker_engine_template_uses_local_http_address() -> Result<()> {
 			("Откат", "j\r"),
 			("Docker Engine", "\rj\rj\r"),
 			("7890", "\r\x1b[F\r\r"),
-			("https-proxy", "ydaemon.json\r"),
+			("https-proxy", "yj\rdaemon.json\r"),
 			("сохранён", "\rqqq"),
 		],
 	)
@@ -649,7 +802,7 @@ upstreams: [{{name: edge, type: direct}}]"
 			("检查并保存", "\r"),
 			("编辑器异常退出", "\r\x1b[Fk\r\r"),
 			("替换草稿", "n\r\ryjjjj\r"),
-			("••••••", "\rq"),
+			("known", "\rq"),
 		],
 	)
 	.await?;

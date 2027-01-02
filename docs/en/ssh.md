@@ -4,6 +4,10 @@
 
 The client can connect to a standard OpenSSH server or to Retriever’s built-in SSH server. A single entry in `upstreams` lets the mirror, both proxies, and local TCP tunnels share one pool of SSH connections. Configure remote port forwarding on the specific SSH upstream that will host the port.
 
+The TUI and Desktop wizards suggest `retr` and port `2222`. The server listens on all IPv4 interfaces at `0.0.0.0:2222` by default. SSH upstreams without a YAML `port` now use `2222`. Set `port: 22` explicitly for an OpenSSH server listening on port 22.
+
+In Automatic mode, the wizard contacts the server when creating the profile and requests its public key without logging in. A matching host and port in `~/.ssh/known_hosts` require a matching key. Otherwise the wizard trusts the first response. **An attacker could impersonate the server on first contact.** For independent verification, supply a trusted key or `known_hosts`. The wizard pins the key in the draft's `serverHostKey`. Once saved, the profile rejects changes until the key is verified and replaced manually. The `check` command works offline.
+
 ## Keys
 
 The client can use the local SSH agent (`agent: true`). Without an agent, supply the client's private key as a file path in `privateKey` or as text in `privateKeyContent`. The Retriever server offers the same choice for its private host key (`hostKey` or `hostKeyContent`) and the list of authorized clients (`authorizedKeys` or `authorizedKeysContent`).
@@ -63,7 +67,7 @@ Each SSH upstream accepts at most one of the following sources for verifying the
 - `knownHostsContent` takes text in the same format, including the host address at the start of each entry.
 - `serverHostKey` pins **one** verified public key to this upstream, for example `ssh-ed25519 AAAA... [comment]`. Supply a line from the `.pub` file without a hostname or port. The comment is optional. A `SHA256:…` fingerprint is insufficient.
 
-If all three fields are absent, Retriever reads `~/.ssh/known_hosts` for the account running the process. The installed service runs as `retriever`. Configuration validation fails if the file is missing or has no entry for the required host and port. The client rejects connections when the presented key differs from the trusted key. An empty field is an error and does not trigger the default lookup. Retriever never learns keys on first use.
+If all three fields are absent, Retriever reads `~/.ssh/known_hosts` for the account running the process. The installed service runs as `retriever`. Configuration validation fails if the file is missing or has no entry for the required host and port. The client rejects connections when the presented key differs from the trusted key. An empty field is an error and does not trigger the default lookup. Starting Retriever with a YAML file does not write new keys to it.
 
 The following example assumes the verified public key is already on the client as `verified-host.pub`. These commands create a dedicated `known_hosts` file for a fresh installation. As with `authorized_keys` on the Retriever server, the service account must have no write access to this file or any of its parent directories. Write access to the directory would let the service replace even a file owned by `root`.
 

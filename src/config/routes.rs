@@ -725,20 +725,17 @@ listeners:
 			a,
 			key(
 				"dns: {mode: auto}",
-				", port: 22, pool: {idleTimeout: 5m}",
+				", port: 2222, pool: {idleTimeout: 5m}",
 				"one",
 				"a,b"
 			)?
 		);
 		assert_ne!(a, key("", "-rotated", "one", "a,b")?);
-		assert_ne!(a, key("", ", port: 2222", "one", "a,b")?);
+		assert_ne!(a, key("", ", port: 22", "one", "a,b")?);
 		assert_ne!(a, key("", "", "two", "a,b")?);
 		assert_ne!(a, key("", "", "one", "b,a")?);
 		assert_ne!(a, key("dns: {mode: system}", "", "one", "a,b")?);
-		assert_eq!(
-			key("", "", "one", "b")?,
-			key("", ", port: 2222", "one", "b")?
-		);
+		assert_eq!(key("", "", "one", "b")?, key("", ", port: 22", "one", "b")?);
 		Ok(())
 	}
 

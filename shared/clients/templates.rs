@@ -44,13 +44,13 @@ pub const TARGETS: [(Target, &str); 16] = [
 
 pub struct Output {
 	pub path: String,
-	pub preview: String,
+	private: bool,
 	pub content: String,
 }
 
 impl Output {
 	pub fn private(&self) -> bool {
-		self.preview != self.content
+		self.private
 	}
 	pub fn save(&self, path: &Path) -> Result<()> {
 		let mut tmp = tempfile::NamedTempFile::new_in(path.parent().context(t(
@@ -119,7 +119,7 @@ impl Target {
 			.zip(masked)
 			.map(|((path, content), (_, preview))| Output {
 				path,
-				preview,
+				private: preview != content,
 				content,
 			})
 			.collect())

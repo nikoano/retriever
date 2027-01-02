@@ -14,6 +14,8 @@ Android 10 or later, ARM64 and x86-64. The Kotlin app sends packets from Android
 
 </details>
 
+**Secrets are visible while editing.** This includes links, the Hub token and the update mirror password.
+
 ## Installation and updates
 
 **Updates** checks GitHub Releases manually or daily while the app is open and disconnected. Daily checks can be disabled. Auto uses the selected profile or connects directly when no profile exists. Profile only prevents a direct fallback. A Retriever mirror uses its HTTPS root and optional credentials. Checks use saved settings.

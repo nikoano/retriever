@@ -4,7 +4,7 @@ use std::{process::Stdio, time::Duration};
 
 enum Action {
 	Address(bool),
-	Text(&'static str, fn(&mut Form) -> &mut String, bool),
+	Text(&'static str, fn(&mut Form) -> &mut String, Option<bool>),
 	Mixed,
 	Paths(Tool),
 	Version(Tool),
@@ -42,8 +42,7 @@ impl Session<'_> {
 				let value = match &action {
 					Action::Address(true) => form.mirror.as_str(),
 					Action::Address(false) => form.proxy.as_str(),
-					Action::Text(_, field, true) => masked(field(form)),
-					Action::Text(_, field, false) => field(form).as_str(),
+					Action::Text(_, field, _) => field(form).as_str(),
 					Action::Mixed => {
 						if form.docker_mixed {
 							t("вкл.", "on", "开")
@@ -68,7 +67,7 @@ impl Session<'_> {
 								"镜像密码 · reader",
 							),
 							|f| &mut f.password,
-							true,
+							None,
 						),
 					);
 				}
@@ -80,7 +79,7 @@ impl Session<'_> {
 					Action::Text(
 						t("Пользователь прокси", "Proxy username", "代理用户名"),
 						|f| &mut f.proxy_user,
-						false,
+						None,
 					),
 				);
 				add(
@@ -88,7 +87,7 @@ impl Session<'_> {
 					Action::Text(
 						t("Пароль прокси", "Proxy password", "代理密码"),
 						|f| &mut f.proxy_password,
-						true,
+						None,
 					),
 				);
 				if !matches!(scope, Scope::Tool(t) if !t.exceptions()) {
@@ -101,7 +100,7 @@ impl Session<'_> {
 								"排除项用逗号分隔 · 仅 Docker CLI 支持 CIDR",
 							),
 							|f| &mut f.exclude,
-							false,
+							None,
 						),
 					);
 				}
@@ -125,7 +124,7 @@ impl Session<'_> {
 								"Docker 守护进程地址 · 留空表示所有守护进程",
 							),
 							|f| &mut f.daemon,
-							false,
+							None,
 						),
 					);
 				}
@@ -138,7 +137,7 @@ impl Session<'_> {
 							"绝对路径，留空则在 PATH 中查找",
 						),
 						|f| &mut f.executable,
-						false,
+						Some(false),
 					),
 				);
 				let label = if tool.directory() {
@@ -159,7 +158,7 @@ impl Session<'_> {
 							"绝对路径，留空则使用默认设置",
 						),
 						|f| &mut f.config,
-						false,
+						Some(tool.directory()),
 					),
 				);
 				add(
@@ -215,9 +214,13 @@ impl Session<'_> {
 						Err(error) => Err(error),
 					}
 				}
-				Action::Text(label, field, secret) => {
+				Action::Text(label, field, directory) => {
 					let value = field(form);
-					if let Some(new) = ui.input(label, value, secret)? {
+					let input = match directory {
+						Some(dir) => ui.path(label, value, dir)?,
+						None => ui.input(label, value, false)?,
+					};
+					if let Some(new) = input {
 						*value = new;
 					}
 					Ok(())

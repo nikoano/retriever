@@ -54,7 +54,7 @@ def fixtures(root, binary):
 	public = (root / "host.pub").read_text().strip()
 	hosts = {f"SSH_HOST_{name.upper()}": f"{name}.example.org" for name in ("de", "fi", "nl", "us")}
 	(root / "known_hosts").write_text(f"ssh.example.org {public}\n[ssh.example.org]:2222 {public}\n" +
-		"".join(f"{host} {public}\n" for host in hosts.values()))
+		"".join(f"[{host}]:2222 {public}\n" for host in hosts.values()))
 	run(root, env, "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
 		"-subj", "/CN=mirror.example.org", "-keyout", "tls.key", "-out", "tls.crt")
 	return {

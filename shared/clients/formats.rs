@@ -504,7 +504,7 @@ impl FilePlan {
 			rows.insert(
 				key.label(),
 				Setting {
-					current: Some(key.display_value(value, true)),
+					current: Some(key.display_value(value)),
 					proposed: None,
 				},
 			);

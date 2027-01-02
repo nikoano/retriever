@@ -246,7 +246,7 @@ struct Editor: View {
 				}
 				if originalMeeting != nil {
 					Section {
-						SecureField(text("Ссылка на встречу", "Meeting link", "会议链接"), text: $meeting)
+						TextField(text("Ссылка на встречу", "Meeting link", "会议链接"), text: $meeting)
 							.keyboardType(.URL)
 							.textInputAutocapitalization(.never)
 							.autocorrectionDisabled()
@@ -271,7 +271,7 @@ struct Editor: View {
 				}
 				Section {
 					TextField("https://hub.example.org", text: $draft.settings.hub).keyboardType(.URL)
-					SecureField(text("Токен", "Token", "令牌"), text: $draft.settings.token)
+					TextField(text("Токен", "Token", "令牌"), text: $draft.settings.token)
 				} header: { Text("Hub") } footer: {
 					Text(text("Только мониторинг. Оставьте оба поля пустыми для отключения.", "Monitoring only. Leave both fields blank to disable.", "仅用于监控。两项留空即可关闭。"))
 				}

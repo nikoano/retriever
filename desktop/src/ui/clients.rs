@@ -20,21 +20,15 @@ struct Fields {
 impl Fields {
 	fn new(form: &Form, w: &mut Window, cx: &mut Context<Desktop>) -> Self {
 		let fields = Self {
-			exe: input("PATH", &form.executable, false, w, cx),
-			config: input("", &form.config, false, w, cx),
-			mirror: input("https://mirror.example.com", &form.mirror, false, w, cx),
-			password: input("", &form.password, true, w, cx),
-			proxy: input("http://192.168.1.50:3128", &form.proxy, false, w, cx),
-			proxy_user: input("", &form.proxy_user, false, w, cx),
-			proxy_password: input("", &form.proxy_password, true, w, cx),
-			exclude: input(
-				"localhost,127.0.0.1,*.example.org",
-				&form.exclude,
-				false,
-				w,
-				cx,
-			),
-			daemon: input("default", &form.daemon, false, w, cx),
+			exe: input("PATH", &form.executable, w, cx),
+			config: input("", &form.config, w, cx),
+			mirror: input("https://mirror.example.com", &form.mirror, w, cx),
+			password: input("", &form.password, w, cx),
+			proxy: input("http://192.168.1.50:3128", &form.proxy, w, cx),
+			proxy_user: input("", &form.proxy_user, w, cx),
+			proxy_password: input("", &form.proxy_password, w, cx),
+			exclude: input("localhost,127.0.0.1,*.example.org", &form.exclude, w, cx),
+			daemon: input("default", &form.daemon, w, cx),
 			docker_mixed: form.docker_mixed,
 			paths: None,
 		};
@@ -128,7 +122,7 @@ impl Panel {
 			hub: hub::HubPanel::new(state, w, cx),
 			template: None,
 			source: Fields::new(&Form::default(), w, cx),
-			parameter: input("", "", false, w, cx),
+			parameter: input("", "", w, cx),
 			output: vec![],
 			tools: TOOLS
 				.iter()
@@ -987,9 +981,9 @@ impl Desktop {
 				|this, _, _| this.clients.output.clear(),
 			));
 			page=page.child(head).child(p.note(self.t(
-				"Сверьте с текущими файлами сервера. Пароли в просмотре заменены. Скопировать или сохранить можно каждый фрагмент отдельно.",
-				"Merge with existing server settings. Passwords are masked in previews. Copy or save each fragment separately.",
-				"请与服务器现有配置合并。预览中隐藏密码。可分别复制或保存每个片段。"
+				"Сверьте с текущими файлами сервера. Пароли видны в просмотре. Скопировать или сохранить можно каждый фрагмент отдельно.",
+				"Merge with existing server settings. Previews include passwords. Copy or save each fragment separately.",
+				"请与服务器现有配置合并。预览中显示密码。可分别复制或保存每个片段。"
 			)));
 			for (i, item) in panel.output.iter().enumerate() {
 				let mut actions = row().child(column().flex_1().child(title(item.path.clone())));
@@ -1017,7 +1011,7 @@ impl Desktop {
 				page = page.child(
 					p.panel()
 						.child(actions)
-						.child(div().text_size(px(13.)).child(item.preview.clone())),
+						.child(div().text_size(px(13.)).child(item.content.clone())),
 				);
 			}
 			return page;

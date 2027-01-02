@@ -144,7 +144,7 @@ async fn ssh_through_relay(use_turn: bool) -> Result<()> {
 	};
 	let known = dir.path().join("known_hosts");
 	let key = fs::read_to_string(dir.path().join("host.pub"))?;
-	fs::write(&known, format!("origin.invalid {key}"))?;
+	fs::write(&known, format!("[origin.invalid]:2222 {key}"))?;
 	let yaml = format!(
 		"upstreams:
  - type: ssh
@@ -164,7 +164,7 @@ async fn ssh_through_relay(use_turn: bool) -> Result<()> {
 	Network::pin(&mut net, &[(0, hop)])?;
 	let server = tokio::spawn(server::run(server, listener, Default::default()));
 	let bridge = async {
-		let mut outer = relay.accept("origin.invalid:22", 200).await?;
+		let mut outer = relay.accept("origin.invalid:2222", 200).await?;
 		let mut inner = TcpStream::connect(address).await?;
 		copy_bidirectional(&mut outer, &mut inner).await?;
 		anyhow::bail!("unexpected SSH connection close");

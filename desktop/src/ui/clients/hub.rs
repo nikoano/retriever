@@ -21,9 +21,9 @@ impl HubPanel {
 			.map(|s| &s.connection)
 			.cloned()
 			.unwrap_or_default();
-		let url = input("https://hub.example.org:9200", &fields.url, false, w, cx);
-		let token = input("", &fields.token, true, w, cx);
-		let ca = input("PEM", &fields.ca_file, false, w, cx);
+		let url = input("https://hub.example.org:9200", &fields.url, w, cx);
+		let token = input("", &fields.token, w, cx);
+		let ca = input("PEM", &fields.ca_file, w, cx);
 		for entry in [&url, &token, &ca] {
 			let clear = entry == &url;
 			cx.subscribe_in(entry, w, move |this, _, event: &InputEvent, w, cx| {

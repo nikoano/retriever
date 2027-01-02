@@ -113,7 +113,7 @@ class MainActivity : Activity() {
 			isSaveEnabled = false
 			importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
 			inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-				if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_FLAG_MULTI_LINE
+				if (secret) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_FLAG_MULTI_LINE
 		})
 
 	override fun onCreate(savedInstanceState: Bundle?) {

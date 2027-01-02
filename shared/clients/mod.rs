@@ -439,40 +439,23 @@ impl Change {
 	pub fn conflict(&self) -> bool {
 		self.old.is_some()
 	}
-	fn masked(&self, text: &str, old: bool) -> String {
+	fn displayed(&self, text: &str) -> String {
 		if self.secret {
-			let address = match &self.key {
-				Key::Toml(keys) => {
-					matches!(keys.join(".").as_str(), "http.proxy" | "install.registry")
-				}
-				Key::Yaml(path) => {
-					matches!(
-						path.as_str(),
-						"httpProxy"
-							| "httpsProxy"
-							| ":http_proxy"
-							| "BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/"
-					) || path.starts_with(":sources")
-				}
-				Key::Nuget(section, key) => section == "config" && key == "http_proxy",
-				_ => false,
-			};
-			if !address {
-				return "••••••".into();
-			}
+			text.to_owned()
+		} else {
+			self.key.display_value(text)
 		}
-		self.key.display_value(text, old)
 	}
 	pub fn diff(&self, undo: bool) -> String {
 		let mut lines = Vec::new();
 		if let Some(v) = &self.old {
-			lines.push(format!("− {}", self.masked(v, true)))
+			lines.push(format!("− {}", self.displayed(v)))
 		}
 		if let Some(v) = &self.new {
 			let proposed = if matches!(self.key, Key::Script) && !undo {
 				v.clone()
 			} else {
-				self.masked(v, undo)
+				self.displayed(v)
 			};
 			lines.push(format!("+ {proposed}"))
 		}
@@ -491,74 +474,15 @@ pub struct Settings {
 }
 
 impl Key {
-	fn display_value(&self, text: &str, old: bool) -> String {
+	fn display_value(&self, text: &str) -> String {
 		match self {
-			Key::Script => text
-				.lines()
-				.find_map(|line| {
-					let value = line
-						.trim()
-						.strip_prefix("repo.url = new URI('")?
-						.split_once('\'')?
-						.0;
-					Some(Self::safe_text(value, old))
-				})
-				.unwrap_or_else(|| "…".into()),
 			Key::Toml(_) => text
 				.parse::<toml_edit::Value>()
 				.ok()
-				.and_then(|value| {
-					let s = value
-						.as_str()
-						.or_else(|| value.as_inline_table()?.get("url")?.as_str())?;
-					Some(Self::safe_text(s, old))
-				})
-				.unwrap_or_else(|| "••••••".into()),
-			Key::Yaml(_) => match serde_json::from_str::<serde_json::Value>(text) {
-				Ok(serde_json::Value::String(value)) => Self::safe_text(&value, old),
-				Ok(serde_json::Value::Array(items)) => items
-					.iter()
-					.filter_map(|v| v.as_str())
-					.map(|s| Self::safe_text(s, old))
-					.collect::<Vec<_>>()
-					.join(", "),
-				Ok(serde_json::Value::Bool(value)) => value.to_string(),
-				_ => "••••••".into(),
-			},
-			Key::Docker(_, name)
-				if name == "noProxy" && recipes::validate_exclusions(text, true).is_ok() =>
-			{
-				text.into()
-			}
-			_ => Self::safe_text(text, old),
-		}
-	}
-
-	fn safe_text(text: &str, old: bool) -> String {
-		if !old && !text.contains('@') {
-			return text.to_string();
-		}
-		if let Ok(mut url) = Url::parse(text)
-			&& url.has_host()
-		{
-			let auth = url.password().is_some() || !url.username().is_empty();
-			let _ = url.set_username("");
-			let _ = url.set_password(None);
-			url.set_query(None);
-			url.set_fragment(None);
-			url.set_path("");
-			if auth {
-				return format!("{} · ••••••", url);
-			}
-			return url.to_string();
-		}
-		if text
-			.chars()
-			.all(|c| c.is_ascii_alphanumeric() || ".,|*:-_[]".contains(c))
-		{
-			text.to_string()
-		} else {
-			"••••••".into()
+				.and_then(|v| v.as_str().map(str::to_owned))
+				.unwrap_or_else(|| text.into()),
+			Key::Yaml(_) => serde_json::from_str::<String>(text).unwrap_or_else(|_| text.into()),
+			_ => text.into(),
 		}
 	}
 }

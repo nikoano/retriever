@@ -856,7 +856,7 @@ pub(super) fn run(ui: &mut Ui, config: &Path, hub: bool) -> Result<()> {
 					} else {
 						t("Пароль панели", "Dashboard password", "统计面板密码")
 					};
-					let Some(pw) = ui.input(&format!("{hint} · {url}"), "", true)? else {
+					let Some(pw) = ui.input(&format!("{hint} · {url}"), "", false)? else {
 						return Ok(());
 					};
 					auth = Some((user, pw));

@@ -161,7 +161,7 @@ environment:
 | SSH-сервер на 2222 для `relay` с ключами из окружения | [server-content.yaml](server-content.yaml) · [.env](server-content.env) | `SSH_HOST_KEY_CONTENT`, `SSH_AUTHORIZED_KEYS_CONTENT` |
 | SSH-сервер с обратными пробросами только на loopback | [server-reverse.yaml](server-reverse.yaml) · [.env](server-reverse.env) | [SSH-сервер](#значения-переменных) |
 | SSH-сервер разрешает клиенту открыть удалённый порт на внешнем интерфейсе | [server-gateway.yaml](server-gateway.yaml) · [.env](server-gateway.env) | [SSH-сервер](#значения-переменных) |
-| SOCKS5 и HTTP через обычный OpenSSH на 22 | [ssh-openssh.yaml](ssh-openssh.yaml) · [.env](ssh-openssh.env) | [SSH-клиент](#значения-переменных) |
+| SOCKS5 и HTTP через обычный OpenSSH на 2222 | [ssh-openssh.yaml](ssh-openssh.yaml) · [.env](ssh-openssh.env) | [SSH-клиент](#значения-переменных) |
 | Локальный mixed через свой HTTPS-узел к OpenSSH | [ssh-https-relay.yaml](ssh-https-relay.yaml) · [.env](ssh-https-relay.env) | [SSH-клиент](#значения-переменных), `HTTPS_RELAY_ADDRESS`, `HTTPS_RELAY_IP`, `HTTPS_RELAY_PASSWORD` |
 | SOCKS5 через SSH на 2222 с проверкой по публичному ключу сервера | [ssh-server-host-key.yaml](ssh-server-host-key.yaml) · [.env](ssh-server-host-key.env) | `SSH_HOST`, `SSH_USER`, `SSH_CLIENT_KEY`, `SSH_SERVER_HOST_KEY` |
 | SOCKS5 через SSH на 2222 с содержимым `known_hosts` из окружения | [ssh-known-hosts-content.yaml](ssh-known-hosts-content.yaml) · [.env](ssh-known-hosts-content.env) | `SSH_HOST`, `SSH_USER`, `SSH_CLIENT_KEY`, `SSH_KNOWN_HOSTS_CONTENT` |
@@ -205,7 +205,7 @@ environment:
 |---|---|---|
 | Приёмник на VPS передаёт пакеты с UDP-порта 56000 в локальную службу `127.0.0.1:51820` | [turn-server.yaml](turn-server.yaml) · [.env](turn-server.env) | `TURN_SERVER_PRIVATE_KEY`, `TURN_CLIENT_PUBLIC_KEY` |
 | Клиент пересылает пакеты с `127.0.0.1:9000` через TURN к приёмнику | [turn-udp.yaml](turn-udp.yaml) · [.env](turn-udp.env) | `TURN_ADDRESS`, `TURN_USERNAME`, `TURN_PASSWORD`, `TURN_PEER`, `TURN_CLIENT_PRIVATE_KEY`, `TURN_SERVER_PUBLIC_KEY` |
-| Приёмник на VPS подключается к OpenSSH по TCP на `127.0.0.1:22` | [turn-server-tcp.yaml](turn-server-tcp.yaml) · [.env](turn-server-tcp.env) | `TURN_SERVER_PRIVATE_KEY`, `TURN_CLIENT_PUBLIC_KEY` |
+| Приёмник на VPS подключается к OpenSSH по TCP на `127.0.0.1:2222` | [turn-server-tcp.yaml](turn-server-tcp.yaml) · [.env](turn-server-tcp.env) | `TURN_SERVER_PRIVATE_KEY`, `TURN_CLIENT_PUBLIC_KEY` |
 | Локальный `mixed` на `127.0.0.1:7890` через TURN к OpenSSH | [turn-ssh.yaml](turn-ssh.yaml) · [.env](turn-ssh.env) | [SSH-клиент](#значения-переменных), `TURN_ADDRESS`, `TURN_USERNAME`, `TURN_PASSWORD`, `TURN_PEER`, `TURN_CLIENT_PRIVATE_KEY`, `TURN_SERVER_PUBLIC_KEY` |
 | Проверка формата приглашения для выхода SSH, без подключения | [turn-meeting.yaml](turn-meeting.yaml) · [.env](turn-meeting.env) | [SSH-клиент](#значения-переменных), `TURN_MEETING_LINK`, `TURN_PEER`, `TURN_CLIENT_PRIVATE_KEY`, `TURN_SERVER_PUBLIC_KEY` |
 
@@ -233,7 +233,7 @@ environment:
 | Зеркало с DNS over HTTPS и загрузкой через один SOCKS5 на 1081 | [mirror-doh.yaml](mirror-doh.yaml) · [.env](mirror-doh.env) | `MIRROR_PASSWORD` |
 | Зеркало через HTTP CONNECT на 3129 | [mirror-via-http.yaml](mirror-via-http.yaml) · [.env](mirror-via-http.env) | `MIRROR_PASSWORD` |
 | Зеркало через HTTPS-прокси с авторизацией | [mirror-via-https.yaml](mirror-via-https.yaml) · [.env](mirror-via-https.env) | `MIRROR_PASSWORD`, `UPSTREAM_ADDRESS`, `UPSTREAM_PASSWORD` |
-| Зеркало через OpenSSH на 22 без локального прокси | [mirror-via-ssh.yaml](mirror-via-ssh.yaml) · [.env](mirror-via-ssh.env) | [SSH-клиент](#значения-переменных), `MIRROR_PASSWORD` |
+| Зеркало через OpenSSH на 2222 без локального прокси | [mirror-via-ssh.yaml](mirror-via-ssh.yaml) · [.env](mirror-via-ssh.env) | [SSH-клиент](#значения-переменных), `MIRROR_PASSWORD` |
 | Основной выход через SSH на 2222, резервный через SOCKS5 на 1081 | [mirror-failover.yaml](mirror-failover.yaml) · [.env](mirror-failover.env) | [SSH-клиент](#значения-переменных), `MIRROR_PASSWORD` |
 
 ## Кеш зеркала
@@ -248,7 +248,7 @@ environment:
 
 ## Значения переменных
 
-- **SSH-клиент с файлами** — `SSH_HOST` без порта, имя пользователя `SSH_USER`, путь к закрытому ключу без парольной фразы `SSH_KEY` и путь к проверенному файлу known_hosts `SSH_KNOWN_HOSTS`. Для подключения к серверу Retriever в этих примерах нужны `SSH_USER=relay` и запись `[хост]:2222` в known_hosts. Для OpenSSH используется порт 22.
+- **SSH-клиент с файлами** — `SSH_HOST` без порта, имя пользователя `SSH_USER`, путь к закрытому ключу без парольной фразы `SSH_KEY` и путь к проверенному файлу known_hosts `SSH_KNOWN_HOSTS`. Для подключения к серверу Retriever в этих примерах нужны `SSH_USER=relay` и запись `[хост]:2222` в known_hosts. Для OpenSSH используется порт 2222.
 - **SSH-сервер с файлами** — `SSH_HOST_KEY` задаёт путь к закрытому ключу сервера, а `SSH_AUTHORIZED_KEYS` — к списку разрешённых публичных ключей клиентов. Во всех примерах сервер слушает `0.0.0.0:2222`.
 - **Обратный туннель** — конфигурация клиента `ssh-reverse` работает в паре с `server-reverse`. Чтобы открыть порт за пределами loopback, нужны `ssh-gateway` и `server-gateway`. Переменная `REVERSE_LISTEN` задаёт IP-адрес и порт на сервере. При значении `0.0.0.0:18080` к локальному сервису клиента сможет обратиться любой, кому доступен этот порт сервера.
 - **Прокси** — в примерах с логином `proxy` вход защищён паролем `PROXY_PASSWORD`. Для подключения к внешнему прокси с авторизацией в примерах используются логин `upstream` и пароль `UPSTREAM_PASSWORD`. Для HTTPS-прокси переменная `UPSTREAM_ADDRESS` задаёт адрес без схемы, например `proxy.example.org:443`. Примеры с адресами `127.0.0.1:1081` и `127.0.0.1:3129` предполагают, что на этих портах уже работают прокси.

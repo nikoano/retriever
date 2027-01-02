@@ -309,7 +309,7 @@ retriever run -c examples/configs/turn-udp.yaml
 
 #### SSH и другие выходы через TURN
 
-Для OpenSSH возьмите те же ключи туннеля и настройки TURN. На VPS в [turn-server-tcp.yaml](../examples/configs/turn-server-tcp.yaml) приёмник слушает UDP 56000, а `protocol: tcp` и `target: 127.0.0.1:22` задают подключение к местному SSH-серверу.
+Для OpenSSH возьмите те же ключи туннеля и настройки TURN. На VPS в [turn-server-tcp.yaml](../examples/configs/turn-server-tcp.yaml) приёмник слушает UDP 56000, а `protocol: tcp` и `target: 127.0.0.1:2222` задают подключение к местному SSH-серверу.
 
 ```sh
 retriever check -c examples/configs/turn-server-tcp.yaml

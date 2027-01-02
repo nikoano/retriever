@@ -144,14 +144,6 @@ pub(super) fn run(ui: &mut Ui, config: &Path) -> Result<()> {
 	Ok(())
 }
 
-fn masked(value: &str) -> &'static str {
-	if value.is_empty() {
-		"—"
-	} else {
-		"••••••"
-	}
-}
-
 fn table(ui: &mut Ui, picks: &mut [Selection]) -> Result<bool> {
 	let mut index = 0;
 	let mut column = 1;
@@ -476,13 +468,10 @@ impl Session<'_> {
 							"{}\n\n{}\nNo commands will run or files be replaced.",
 							"{}\n\n{}\n不会执行命令或替换文件。",
 							output.path,
-							output.preview
+							output.content
 						),
-					)? && let Some(path) = ui.input(
-						t("Путь к новому файлу", "New file path", "新文件路径"),
-						"",
-						false,
-					)? {
+					)? && let Some(path) = ui.save_path()?
+					{
 						match output.save(&env::current_dir()?.join(path)) {
 							Ok(()) => {
 								ui.show(title, t("Файл сохранён", "File saved", "文件已保存"))?

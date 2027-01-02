@@ -161,7 +161,7 @@ HTTPS 代理的用户名为 `proxy`，镜像服务为 `reader`。DoH 和 SNI 的
 | SSH 服务端监听端口 2222，用户名为 `relay`，从环境变量读取密钥 | [server-content.yaml](server-content.yaml) · [.env](server-content.env) | `SSH_HOST_KEY_CONTENT`, `SSH_AUTHORIZED_KEYS_CONTENT` |
 | SSH 服务端仅允许在回环地址上进行反向转发 | [server-reverse.yaml](server-reverse.yaml) · [.env](server-reverse.env) | [SSH 服务端](#环境变量) |
 | SSH 服务端允许客户端在服务器的外部网络接口上打开端口 | [server-gateway.yaml](server-gateway.yaml) · [.env](server-gateway.env) | [SSH 服务端](#环境变量) |
-| SOCKS5 和 HTTP 代理通过端口 22 上的标准 OpenSSH 服务器出站 | [ssh-openssh.yaml](ssh-openssh.yaml) · [.env](ssh-openssh.env) | [SSH 客户端](#环境变量) |
+| SOCKS5 和 HTTP 代理通过端口 2222 上的标准 OpenSSH 服务器出站 | [ssh-openssh.yaml](ssh-openssh.yaml) · [.env](ssh-openssh.env) | [SSH 客户端](#环境变量) |
 | 通过自有 HTTPS 中继连接 OpenSSH 的本地 mixed 代理 | [ssh-https-relay.yaml](ssh-https-relay.yaml) · [.env](ssh-https-relay.env) | [SSH 客户端](#环境变量), `HTTPS_RELAY_ADDRESS`, `HTTPS_RELAY_IP`, `HTTPS_RELAY_PASSWORD` |
 | SOCKS5 代理通过端口 2222 上的 SSH 服务出站，指定受信任的服务器公钥 | [ssh-server-host-key.yaml](ssh-server-host-key.yaml) · [.env](ssh-server-host-key.env) | `SSH_HOST`, `SSH_USER`, `SSH_CLIENT_KEY`, `SSH_SERVER_HOST_KEY` |
 | SOCKS5 代理通过端口 2222 上的 SSH 服务出站，从环境变量读取 `known_hosts` | [ssh-known-hosts-content.yaml](ssh-known-hosts-content.yaml) · [.env](ssh-known-hosts-content.env) | `SSH_HOST`, `SSH_USER`, `SSH_CLIENT_KEY`, `SSH_KNOWN_HOSTS_CONTENT` |
@@ -205,7 +205,7 @@ environment:
 |---|---|---|
 | VPS 接收端，从 UDP 端口 56000 转发到本地服务 `127.0.0.1:51820` | [turn-server.yaml](turn-server.yaml) · [.env](turn-server.env) | `TURN_SERVER_PRIVATE_KEY`, `TURN_CLIENT_PUBLIC_KEY` |
 | 客户端，从 `127.0.0.1:9000` 经 TURN 转发到接收端 | [turn-udp.yaml](turn-udp.yaml) · [.env](turn-udp.env) | `TURN_ADDRESS`, `TURN_USERNAME`, `TURN_PASSWORD`, `TURN_PEER`, `TURN_CLIENT_PRIVATE_KEY`, `TURN_SERVER_PUBLIC_KEY` |
-| VPS 接收端通过 TCP 连接到 `127.0.0.1:22` 上的 OpenSSH | [turn-server-tcp.yaml](turn-server-tcp.yaml) · [.env](turn-server-tcp.env) | `TURN_SERVER_PRIVATE_KEY`, `TURN_CLIENT_PUBLIC_KEY` |
+| VPS 接收端通过 TCP 连接到 `127.0.0.1:2222` 上的 OpenSSH | [turn-server-tcp.yaml](turn-server-tcp.yaml) · [.env](turn-server-tcp.env) | `TURN_SERVER_PRIVATE_KEY`, `TURN_CLIENT_PUBLIC_KEY` |
 | 本地 `mixed` 入口从 `127.0.0.1:7890` 经 TURN 连接 OpenSSH | [turn-ssh.yaml](turn-ssh.yaml) · [.env](turn-ssh.env) | [SSH 客户端](#环境变量), `TURN_ADDRESS`, `TURN_USERNAME`, `TURN_PASSWORD`, `TURN_PEER`, `TURN_CLIENT_PRIVATE_KEY`, `TURN_SERVER_PUBLIC_KEY` |
 | 在本地检查 SSH 出口的邀请链接格式，不建立连接 | [turn-meeting.yaml](turn-meeting.yaml) · [.env](turn-meeting.env) | [SSH 客户端](#环境变量), `TURN_MEETING_LINK`, `TURN_PEER`, `TURN_CLIENT_PRIVATE_KEY`, `TURN_SERVER_PUBLIC_KEY` |
 
@@ -233,7 +233,7 @@ UDP 服务请配对使用 `turn-server` 和 `turn-udp`。OpenSSH 请配对使用
 | 镜像服务和 DNS over HTTPS 共用 1081 端口上的 SOCKS5 代理 | [mirror-doh.yaml](mirror-doh.yaml) · [.env](mirror-doh.env) | `MIRROR_PASSWORD` |
 | 镜像服务通过端口 3129 上的 HTTP CONNECT 代理出站 | [mirror-via-http.yaml](mirror-via-http.yaml) · [.env](mirror-via-http.env) | `MIRROR_PASSWORD` |
 | 镜像服务通过需要身份验证的 HTTPS 代理出站 | [mirror-via-https.yaml](mirror-via-https.yaml) · [.env](mirror-via-https.env) | `MIRROR_PASSWORD`, `UPSTREAM_ADDRESS`, `UPSTREAM_PASSWORD` |
-| 镜像服务通过端口 22 上的 OpenSSH 服务器出站，无需启动本地代理 | [mirror-via-ssh.yaml](mirror-via-ssh.yaml) · [.env](mirror-via-ssh.env) | [SSH 客户端](#环境变量), `MIRROR_PASSWORD` |
+| 镜像服务通过端口 2222 上的 OpenSSH 服务器出站，无需启动本地代理 | [mirror-via-ssh.yaml](mirror-via-ssh.yaml) · [.env](mirror-via-ssh.env) | [SSH 客户端](#环境变量), `MIRROR_PASSWORD` |
 | 主上游为端口 2222 上的 SSH 服务，备用上游为端口 1081 上的 SOCKS5 代理 | [mirror-failover.yaml](mirror-failover.yaml) · [.env](mirror-failover.env) | [SSH 客户端](#环境变量), `MIRROR_PASSWORD` |
 
 ## 镜像缓存
@@ -248,7 +248,7 @@ UDP 服务请配对使用 `turn-server` 和 `turn-udp`。OpenSSH 请配对使用
 
 ## 环境变量
 
-- **使用密钥文件的 SSH 客户端**。将 `SSH_HOST` 设为不含端口的主机名，`SSH_USER` 设为用户名，`SSH_KEY` 设为未设置口令的私钥文件路径，`SSH_KNOWN_HOSTS` 设为已核实的 known_hosts 文件路径。连接示例中的 Retriever 服务端时，需要设置 `SSH_USER=relay`，并在 known_hosts 中添加 `[host]:2222` 条目。OpenSSH 示例使用端口 22。
+- **使用密钥文件的 SSH 客户端**。将 `SSH_HOST` 设为不含端口的主机名，`SSH_USER` 设为用户名，`SSH_KEY` 设为未设置口令的私钥文件路径，`SSH_KNOWN_HOSTS` 设为已核实的 known_hosts 文件路径。连接示例中的 Retriever 服务端时，需要设置 `SSH_USER=relay`，并在 known_hosts 中添加 `[host]:2222` 条目。OpenSSH 示例使用端口 2222。
 - **使用密钥文件的 SSH 服务端**。将 `SSH_HOST_KEY` 设为服务器私钥文件的路径，`SSH_AUTHORIZED_KEYS` 设为列出已授权客户端公钥的文件路径。所有示例中的服务端均监听 `0.0.0.0:2222`。
 - **反向隧道**。客户端的 `ssh-reverse` 与服务端的 `server-reverse` 配套使用。要允许从回环接口以外的网络访问端口，请使用 `ssh-gateway` 和 `server-gateway`。将 `REVERSE_LISTEN` 设为服务端的 IP 地址和端口。若设置为 `0.0.0.0:18080`，任何能连接该服务器端口的人都可以访问客户端的本地服务。
 - **代理**。用户名为 `proxy` 的示例使用 `PROXY_PASSWORD` 中的密码。对于需要身份验证的上游代理，示例使用用户名 `upstream` 和 `UPSTREAM_PASSWORD` 中的密码。如果上游是 HTTPS 代理，请将 `UPSTREAM_ADDRESS` 设置为不含协议前缀的地址，例如 `proxy.example.org:443`。使用 `127.0.0.1:1081` 和 `127.0.0.1:3129` 的示例均假设相应端口已有代理在监听。

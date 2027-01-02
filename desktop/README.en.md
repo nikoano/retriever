@@ -47,8 +47,8 @@ Use `--version` or `-V` to print the Desktop version. Unknown, incomplete or con
 ## Your first SSH proxy
 
 1. Choose **Setup → Proxy over SSH**. An [existing OpenSSH server](../docs/en/ssh.md) works if your account permits key authentication and TCP forwarding to the required destinations.
-2. Enter the host, port and username. **Import host** reads `HostName`, `Port`, `User` and `IdentityFile` for an exact alias in `~/.ssh/config`. It skips `Include`, `Match` and external commands.
-3. Choose a private key and supply its passphrase if needed, or use SSH Agent. Verify the server using a trusted host key or a `known_hosts` entry. The default file is `~/.ssh/known_hosts`.
+2. Enter the host, port and username. **Import host** reads `HostName`, `Port`, `User` and `IdentityFile` for an exact alias in `~/.ssh/config`. It skips `Include`, `Match` and external commands. Defaults are `retr` and `2222`.
+3. Select a private key file, paste its text or use SSH Agent. Automatic mode retrieves and pins the first server key in the draft. The first connection may be intercepted. For independent verification, supply a trusted public key or provide `known_hosts` as a file or text.
 4. Keep the ports you need. The defaults are SOCKS5 at `127.0.0.1:1080` and HTTP at `127.0.0.1:3128`. Clear a field to omit that port.
 5. Choose **Review YAML**, **Validate** and **Save**. Start the profile and set the local proxy address in your client. YAML validation alone cannot confirm connectivity. Network diagnostic results appear in the activity log.
 
@@ -84,7 +84,7 @@ Open **Dev tools** and choose a tool. External URLs work without Hub, Agent or a
 4. Choose **Review changes** and verify paths and values. Opt into each replacement. Select related Java proxy fields and Maven entries together. After confirmation Desktop checks for intervening edits and replaces each file atomically. Client files may store passwords in plain text. Restrict file access.
 5. **Undo** previews the reverse changes. Encrypted Desktop settings hold form values and one latest backup per tool. Later edits are preserved and manually changed fields are skipped. Resetting Desktop deletes backups and leaves tool files in place.
 
-**Current settings** shows file paths, current connection settings and proposed values. Desktop reads the files again when the client, path or Docker daemon changes. Passwords and tokens are masked. Replacements still require selection in **Review changes**.
+**Current settings** shows file paths, current connection settings and proposed values. Desktop reads the files again when the client, path or Docker daemon changes. Passwords and tokens are visible in fields and previews. Replacements still require selection in **Review changes**.
 
 The Docker CLI **Bypass** field accepts lists such as `localhost,127.0.0.1,192.168.0.0/16,cr.yandex,*.cr.yandex`. Support for CIDR and wildcards in `NO_PROXY` depends on the program inside the container. A blank field preserves the existing `noProxy`.
 
@@ -118,7 +118,7 @@ In **Clients** or **Templates** select a compatible service. Enter the service c
 
 ### Templates
 
-Open **Dev tools → Templates**, select a target and click **Generate**. Desktop generates files locally without connecting to a cluster, applying configuration or running commands. Copy each fragment or save it to a new file. Merge it with the current configuration. Previews mask credentials. Exporting the full text with credentials requires confirmation. Restrict file access to the owner and keep these files out of Git.
+Open **Dev tools → Templates**, select a target and click **Generate**. Desktop generates files locally without connecting to a cluster, applying configuration or running commands. Copy each fragment or save it to a new file. Merge it with the current configuration. Previews include credentials. Exporting the full text with credentials requires confirmation. Restrict file access to the owner and keep these files out of Git.
 
 - For remote Docker, set build proxies in **Clients → Docker CLI**. Generate the Ubuntu daemon configuration separately in **Templates → Docker Engine**. Transparent Docker Hub mirrors may require separate authentication. BuildKit has its own template.
 - k3s uses `registries.yaml`. For containerd 2.x and k0s, use the `config_path` fragment and four separate `hosts.toml` files, one per registry. Templates also cover Podman, CRI-O, a Kubernetes Secret and a PodSpec fragment. Check [registry fallback behavior](../docs/en/containers.md) and the namespace of the Secret.

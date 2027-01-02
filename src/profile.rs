@@ -247,7 +247,10 @@ impl Exit {
 			Self::Socks5(p) => ("SOCKS5", p.address.clone()),
 			Self::Http(p) => ("HTTP", p.address.clone()),
 			Self::Https(p) => ("HTTPS", p.address.clone()),
-			Self::Ssh { host, port, .. } => ("SSH", host_port(host, port.unwrap_or(22))),
+			Self::Ssh { host, port, .. } => (
+				"SSH",
+				host_port(host, port.unwrap_or_else(crate::ssh::ssh_port)),
+			),
 			Self::Vless {
 				address, reality, ..
 			} => (

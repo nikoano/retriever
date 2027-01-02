@@ -311,7 +311,7 @@ Point the application at `127.0.0.1:9000`. The `turnUdp` listener only binds to 
 
 #### SSH and other upstreams through TURN
 
-For OpenSSH, use the same tunnel keys and TURN settings. On the VPS, the [turn-server-tcp.yaml](../../examples/configs/turn-server-tcp.yaml) receiver listens on UDP port 56000. The settings `protocol: tcp` and `target: 127.0.0.1:22` connect it to the local SSH server.
+For OpenSSH, use the same tunnel keys and TURN settings. On the VPS, the [turn-server-tcp.yaml](../../examples/configs/turn-server-tcp.yaml) receiver listens on UDP port 56000. The settings `protocol: tcp` and `target: 127.0.0.1:2222` connect it to the local SSH server.
 
 ```sh
 retriever check -c examples/configs/turn-server-tcp.yaml

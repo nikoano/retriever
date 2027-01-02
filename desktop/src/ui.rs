@@ -161,14 +161,12 @@ fn tool(
 fn input(
 	placeholder: impl Into<SharedString>,
 	value: &str,
-	secret: bool,
 	w: &mut Window,
 	cx: &mut Context<Desktop>,
 ) -> Entity<InputState> {
 	cx.new(|cx| {
 		InputState::new(w, cx)
 			.placeholder(placeholder)
-			.masked(secret)
 			.default_value(value.to_owned())
 	})
 }
@@ -338,8 +336,8 @@ impl Desktop {
 				include_bytes!("../assets/retriever.svg").to_vec(),
 			)),
 			editor: Self::editor(&state.yaml, w, cx),
-			wifi: input("SSID", &state.wifi, false, w, cx),
-			name: input("", "", false, w, cx),
+			wifi: input("SSID", &state.wifi, w, cx),
+			name: input("", "", w, cx),
 			transfer: Transfer::new(w, cx),
 			web: None,
 			preferences: Preferences::new(&state.options, w, cx),
@@ -396,7 +394,7 @@ impl Desktop {
 				let text = draft.as_ref().map(|d| d.as_str()).unwrap_or(&next.yaml);
 				self.editor = Self::editor(text, w, cx);
 				self.wizard = None;
-				self.name = input("", "", false, w, cx);
+				self.name = input("", "", w, cx);
 				self.transfer = Transfer::new(w, cx);
 				self.message.clear();
 				self.page = if draft.is_some() {
@@ -433,7 +431,7 @@ impl Desktop {
 			self.transfer = Transfer::new(w, cx);
 		}
 		if next.wifi_changed(&self.state) {
-			self.wifi = input("SSID", &next.wifi, false, w, cx);
+			self.wifi = input("SSID", &next.wifi, w, cx);
 		}
 		if next.options_changed(&self.state) {
 			self.preferences = Preferences::new(&next.options, w, cx);

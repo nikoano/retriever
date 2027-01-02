@@ -50,7 +50,7 @@ fn selected_app(path: &Path) -> Option<String> {
 	Some(value.to_owned())
 }
 
-fn lines_input(
+pub(super) fn lines_input(
 	example: &'static str,
 	value: &str,
 	w: &mut Window,
@@ -79,7 +79,7 @@ pub(super) struct Preferences {
 
 impl Preferences {
 	pub fn new(options: &Options, w: &mut Window, cx: &mut Context<Desktop>) -> Self {
-		let vpn_listener = input("", &options.vpn_listener, false, w, cx);
+		let vpn_listener = input("", &options.vpn_listener, w, cx);
 		cx.observe(&vpn_listener, |_, _, cx| cx.notify()).detach();
 		Self {
 			options: options.clone(),
@@ -113,24 +113,16 @@ impl Preferences {
 					"Wi-Fi"
 				},
 				&options.adapter,
-				false,
 				w,
 				cx,
 			),
 			mirror: input(
 				"https://mirror.example.org/retriever",
 				&options.update_mirror,
-				false,
 				w,
 				cx,
 			),
-			proxy: input(
-				"socks5h://127.0.0.1:1080",
-				&options.update_proxy,
-				true,
-				w,
-				cx,
-			),
+			proxy: input("socks5h://127.0.0.1:1080", &options.update_proxy, w, cx),
 		}
 	}
 	pub(super) fn vpn_pending(&self, current: &Options, cx: &App) -> bool {

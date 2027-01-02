@@ -19,7 +19,6 @@ use ratatui::{
 };
 use retriever_core::{
 	engine::{self, WebAccess, WebKey},
-	fields,
 	local::{Client, Reply, Request},
 };
 use retriever_core::{language::t, tr};
@@ -51,28 +50,7 @@ fn document(yaml: &str) -> Result<Value> {
 }
 
 fn preview(yaml: &str) -> Result<String> {
-	fn hide(value: &mut Value, parent: &str) {
-		match value {
-			Value::Object(entries) => {
-				for (name, field) in entries {
-					if fields::secret(&[parent, name]) {
-						*field = Value::String("••••••".into());
-					} else {
-						hide(field, name);
-					}
-				}
-			}
-			Value::Array(items) => {
-				for item in items {
-					hide(item, parent);
-				}
-			}
-			_ => (),
-		}
-	}
-	let mut root = document(yaml)?;
-	hide(&mut root, "");
-	Ok(noyalib::to_string(&root)?)
+	Ok(noyalib::to_string(&document(yaml)?)?)
 }
 
 fn summary(yaml: &str, check: bool) -> Result<String> {
@@ -702,9 +680,9 @@ pub(super) fn run(ui: &mut Ui, path: &Path, install: bool) -> Result<bool> {
 				"网页统计面板、Prometheus 和 Telegram",
 			),
 			t(
-				"Предпросмотр YAML со скрытыми секретами",
-				"Preview YAML with secrets hidden",
-				"预览已隐藏机密信息的 YAML",
+				"Предпросмотр YAML с секретами",
+				"Preview YAML including secrets",
+				"预览包含机密信息的 YAML",
 			),
 			t("Проверить конфигурацию", "Check configuration", "检查配置"),
 			t(
@@ -807,12 +785,12 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn preview_masks_nested_credentials_and_does_not_expand_environment() -> Result<()> {
+	fn preview_shows_nested_credentials_and_does_not_expand_environment() -> Result<()> {
 		let yaml = "listeners: [{name: '${NAME}', auth: {password: 'one'}, reality: {privateKey: 'two'}}, {type: telegramWeb,keys: [{name: demo,secret: 'four'}]}]\nmanagement: {hub: {readers: [{token: 'three'}]}}";
 		let text = preview(yaml)?;
 		assert!(text.contains("${NAME}"));
 		for secret in ["one", "two", "three", "four"] {
-			assert!(!text.contains(secret));
+			assert!(text.contains(secret));
 		}
 		Ok(())
 	}

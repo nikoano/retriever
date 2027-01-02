@@ -85,6 +85,9 @@ fn child(path: &[&str], name: &str) -> Value {
 	if let [.., "telegramWeb", "keys", "#", "secret"] = path {
 		spec["pattern"] = json!(r"^(dd[0-9a-fA-F]{32}|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})$");
 	}
+	if path == ["upstreams", "ssh", "port"] {
+		spec["default"] = json!(crate::ssh::ssh_port());
+	}
 	if secret(path) {
 		spec["writeOnly"] = json!(true);
 	}
@@ -275,6 +278,7 @@ mod tests {
 			.unwrap();
 		assert_eq!(ssh["properties"]["agent"]["type"], "boolean");
 		assert_eq!(ssh["properties"]["port"]["type"], "integer");
+		assert_eq!(ssh["properties"]["port"]["default"], 2222);
 		assert_eq!(ssh["properties"]["privateKeyPassphrase"]["writeOnly"], true);
 		for entry in entries {
 			let p = &entry["properties"];

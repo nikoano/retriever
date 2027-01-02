@@ -784,6 +784,22 @@ impl Editor {
 	pub fn choices(&self) -> Vec<&str> {
 		self.options().map(|(label, _)| label.as_str()).collect()
 	}
+	pub fn text_field(&self) -> (&str, &str) {
+		if let Screen::Fill(template) = &self.wizard.screen {
+			return (template.file_field(), "");
+		}
+		if !matches!(self.wizard.screen, Screen::Text) {
+			return ("", "");
+		}
+		let (value, path, _) = self.wizard.current();
+		let key = match path.as_slice() {
+			[.., "files", "#"] => "files",
+			[.., "reality", "privateKey"] => "",
+			[.., key] => *key,
+			_ => "",
+		};
+		(key, value.as_str().unwrap_or_default())
+	}
 	pub fn mode(&self) -> Option<EntryMode> {
 		match &self.wizard.screen {
 			Screen::Text => Some(EntryMode::Text(crate::fields::secret(

@@ -112,6 +112,20 @@ impl Template {
 	}
 
 	#[cfg(target_os = "linux")]
+	pub(super) fn file_field(&self) -> &'static str {
+		match self.fields[self.answers.len()] {
+			"SSH_KEY"
+			| "SSH_HOST_KEY"
+			| "SSH_KNOWN_HOSTS"
+			| "SSH_AUTHORIZED_KEYS"
+			| "TLS_CERT"
+			| "TLS_KEY" => "file",
+			"SITE_DIRECTORY" => "directory",
+			_ => "",
+		}
+	}
+
+	#[cfg(target_os = "linux")]
 	pub(super) fn secret(&self) -> bool {
 		let key = self.fields[self.answers.len()];
 		key.contains("PASSWORD")

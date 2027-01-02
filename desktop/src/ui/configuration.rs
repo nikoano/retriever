@@ -1,15 +1,44 @@
 use super::*;
-use gpui_kit::component::input::Editor;
+use gpui_kit::component::input::{Editor, InputEvent, Textarea, TextareaState};
 use std::{
 	io::{Read, Write},
 	path::Path,
 };
 
+enum Control {
+	Line(Entity<InputState>),
+	Area(Entity<TextareaState>),
+}
+
+impl Control {
+	fn value(&self, cx: &App) -> String {
+		match self {
+			Self::Line(v) => v.read(cx).value().to_string(),
+			Self::Area(v) => v.read(cx).value().to_string(),
+		}
+	}
+	fn set(&self, value: String, w: &mut Window, cx: &mut Context<Desktop>) {
+		match self {
+			Self::Line(v) => v.update(cx, |field, cx| field.set_value(value, w, cx)),
+			Self::Area(v) => v.update(cx, |field, cx| field.set_value(value, w, cx)),
+		}
+	}
+}
+
 pub(super) struct Wizard {
 	id: &'static str,
 	title: &'static str,
-	fields: Vec<(wizard::Field, Entity<InputState>)>,
+	fields: Vec<(wizard::Field, Control)>,
 	append: bool,
+}
+
+impl Wizard {
+	fn values(&self, cx: &App) -> wizard::Values {
+		self.fields
+			.iter()
+			.map(|(f, v)| (f.id.to_string(), v.value(cx)))
+			.collect()
+	}
 }
 
 pub(super) fn private_export(path: &Path, data: impl AsRef<[u8]>) -> std::io::Result<()> {
@@ -420,7 +449,23 @@ impl Desktop {
 				} else {
 					&field.default
 				};
-				let value = input(field.placeholder, initial, field.secret, w, cx);
+				let value = if wizard::multiline(field.id) {
+					Control::Area(preferences::lines_input(field.placeholder, initial, w, cx))
+				} else {
+					let input = input(field.placeholder, initial, w, cx);
+					if wizard::is_file(field.id) {
+						cx.subscribe_in(&input, w, |this, source, event: &InputEvent, _, cx| {
+							if matches!(event, InputEvent::Change)
+								&& let Err(e) = wizard::check_path(&source.read(cx).value())
+							{
+								this.message = e.to_string();
+								cx.notify();
+							}
+						})
+						.detach();
+					}
+					Control::Line(input)
+				};
 				(field, value)
 			})
 			.collect();
@@ -436,11 +481,18 @@ impl Desktop {
 		let Some(form) = self.wizard.as_ref() else {
 			return;
 		};
-		let values = form
-			.fields
-			.iter()
-			.map(|(field, value)| (field.id.to_string(), value.read(cx).value().to_string()))
-			.collect();
+		let values = form.values(cx);
+		if wizard::auto_host(&values) {
+			self.fetch_key(w, cx, Some(values));
+			return;
+		}
+		self.finish(values, w, cx);
+	}
+
+	fn finish(&mut self, values: wizard::Values, w: &mut Window, cx: &mut Context<Self>) {
+		let Some(form) = self.wizard.as_ref() else {
+			return;
+		};
 		let current = self.editor.read(cx).value();
 		let draft = if form.append {
 			wizard::build_profile(form.id, &values, &current, &self.state.disabled)
@@ -470,9 +522,11 @@ impl Desktop {
 			form.fields
 				.iter()
 				.find(|(f, _)| f.id == id)
-				.map(|(_, v)| v.read(cx).value().trim().to_owned())
+				.map(|(_, v)| v.value(cx).trim().to_owned())
 		};
-		if !read("serverHostKey")?.is_empty() || !read("knownHosts")?.is_empty() {
+		if read("trustMode")? != "first"
+			&& (read("trustMode")? != "pin" || !read("serverHostKey")?.is_empty())
+		{
 			return None;
 		}
 		Some((
@@ -493,11 +547,20 @@ impl Desktop {
 			&& let Some(form) = self.wizard.as_ref()
 			&& let Some((_, input)) = form.fields.iter().find(|(f, _)| f.id == "serverHostKey")
 		{
-			input.update(cx, |field, cx| field.set_value(key, w, cx));
+			input.set(key, w, cx);
 		}
 	}
 
 	fn inspect(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+		self.fetch_key(w, cx, None);
+	}
+
+	fn fetch_key(
+		&mut self,
+		w: &mut Window,
+		cx: &mut Context<Self>,
+		snapshot: Option<wizard::Values>,
+	) {
 		let Some((host, port)) = self
 			.host(cx)
 			.filter(|(host, port)| !host.is_empty() && *port != 0)
@@ -509,6 +572,7 @@ impl Desktop {
 			).into();
 			return;
 		};
+		let original = self.wizard.as_ref().map(|f| f.append);
 		let address = host.clone();
 		let request =
 			tokio::spawn(async move { retriever_core::engine::inspect_host(&address, port).await });
@@ -519,17 +583,26 @@ impl Desktop {
 				"正在获取服务器密钥…",
 			)
 			.into();
-		cx.spawn_in(w,async move |view,cx|{
-			let response=request.await;
-			let _=cx.update(|_,cx|view.update(cx,|this,cx|{
-				if this.page!=Page::Setup || this.question.is_some() || this.host(cx)!=Some((host.clone(),port)){return;}
+		cx.spawn_in(w, async move |view, cx| {
+			let response = request.await;
+			let _ = cx.update(|w, cx| view.update(cx, |this, cx| {
+				if this.page != Page::Setup || this.question.is_some() || this.host(cx)!=Some((host.clone(),port)){return;}
 				this.message.clear();
 				match response {
-					Ok(Ok((digest,key)))=>{
-						let tip=this.t("Сверьте отпечаток с владельцем сервера по независимому каналу. После подтверждения ключ будет добавлен в этот профиль.",
-						"Check the fingerprint independently with the server owner. Confirm to pin this key in this profile.",
-						"请通过独立渠道与管理员核对指纹，确认后密钥将固定在此配置中。");
-						this.ask(format!("{host}:{port}"),format!("{digest}\n{tip}"),Pending::Trust(host,port,key));
+					Ok(Ok((digest,key))) => {
+						if let Some(mut values) = snapshot {
+							if this.wizard.as_ref().is_some_and(|f|Some(f.append)==original && f.values(cx)==values) {
+								values.insert("serverHostKey".into(),key);
+								this.finish(values,w,cx);
+							}
+						} else {
+							let tip=this.t(
+								"Сверьте отпечаток с владельцем сервера по независимому каналу. После подтверждения ключ будет добавлен в этот профиль.",
+								"Check the fingerprint independently with the server owner. Confirm to pin this key in this profile.",
+								"请通过独立渠道与管理员核对指纹，确认后密钥将固定在此配置中。"
+							);
+							this.ask(format!("{host}:{port}"),format!("{digest}\n{tip}"),Pending::Trust(host,port,key));
+						}
 					}
 					Ok(Err(e))=>this.message=e.to_string(),
 					Err(e)=>this.message=e.to_string(),
@@ -545,18 +618,20 @@ impl Desktop {
 		let Some((_, host)) = form.fields.iter().find(|(f, _)| f.id == "host") else {
 			return;
 		};
-		match wizard::import(&host.read(cx).value()) {
+		match wizard::import(&host.value(cx)) {
 			Ok(values) => {
 				for (field, entity) in &form.fields {
 					let value = match field.id {
 						"host" | "port" | "username" | "privateKey" => {
 							values.get(field.id).map(String::as_str).unwrap_or_default()
 						}
-						"keyMode" if values.contains_key("privateKey") => "file",
+						"keyMode" => "file",
+						"trustMode" => "first",
+						"privateKeyContent" | "knownHostsContent" => "",
 						"privateKeyPassphrase" | "serverHostKey" | "knownHosts" => "",
 						_ => continue,
 					};
-					entity.update(cx, |field, cx| field.set_value(value.to_owned(), w, cx));
+					entity.set(value.to_owned(), w, cx);
 				}
 				self.message = self
 					.t(
@@ -624,7 +699,7 @@ impl Desktop {
 			form.fields
 				.iter()
 				.find(|(f, _)| f.id == id)
-				.map(|(_, v)| v.read(cx).value().to_string())
+				.map(|(_, v)| v.value(cx))
 				.unwrap_or_default()
 		};
 		if form.id == "telegramWeb" {
@@ -663,7 +738,72 @@ impl Desktop {
 					)));
 				}
 			}
-			let mut entry = row().child(div().w(px(186.)).child(field.label));
+			let mut entry = row().child(div().w(px(204.)).child(field.label));
+			let lang =
+				retriever_core::language::Language::parse(&self.preferences.options.language)
+					.unwrap_or_default();
+			let hint = lang.sync_scope(|| wizard::hint(field.id));
+			if !hint.is_empty() && (field.id != "trustMode" || read("trustMode") == "first") {
+				card = card.child(p.note(hint));
+			}
+			let Control::Line(value) = value else {
+				if let Control::Area(area) = value {
+					card = card.child(
+						entry.child(
+							div()
+								.flex_1()
+								.child(Textarea::new(area).aria_label(field.label).h(px(106.))),
+						),
+					);
+					card = card.child(p.note(self.t(
+						"Текст сохранится в YAML без шифрования.",
+						"Text will be saved in plain YAML.",
+						"文本将以明文保存到 YAML。",
+					)));
+				}
+				continue;
+			};
+			if wizard::is_address(field.id) {
+				let mut options = row().flex_wrap().flex_1();
+				for (j, ip) in ["127.0.0.1", "0.0.0.0", ""].into_iter().enumerate() {
+					let current = value.read(cx).value();
+					let manual = !matches!(current.as_ref(), "127.0.0.1" | "0.0.0.0");
+					let selected = if ip.is_empty() {
+						manual
+					} else {
+						current.as_ref() == ip
+					};
+					let control = value.clone();
+					let label = if ip.is_empty() {
+						self.t("Ручной ввод", "Manual input", "手动输入")
+					} else {
+						ip
+					};
+					options = options.child(
+						button(
+							cx,
+							format!("address-{i}-{j}"),
+							label,
+							"",
+							move |_, w, cx| {
+								if !selected {
+									control.update(cx, |field, cx| field.set_value(ip, w, cx));
+								}
+								if ip.is_empty() {
+									control.update(cx, |field, cx| field.focus(w, cx));
+								}
+							},
+						)
+						.small()
+						.when(selected, |b| b.primary()),
+					);
+				}
+				card = card.child(entry.child(options));
+				if !matches!(value.read(cx).value().as_ref(), "127.0.0.1" | "0.0.0.0") {
+					card = card.child(Input::new(value).aria_label(field.label));
+				}
+				continue;
+			}
 			if field.choices.is_empty() {
 				entry = entry.child(
 					div()
@@ -695,25 +835,25 @@ impl Desktop {
 						)),
 					);
 				}
-				if matches!(
-					field.id,
-					"privateKey"
-						| "knownHosts"
-						| "sourceFile"
-						| "hostKey"
-						| "authorizedKeys"
-						| "caFile"
-						| "cert"
-						| "key"
-				) {
+				if wizard::is_file(field.id) || field.id == "directory" {
+					let directory = field.id == "directory";
 					let value = value.clone();
 					entry = entry.child(tool(
 						cx,
 						("path", i),
-						self.t("Выбрать файл", "Choose file", "选择文件"),
+						if directory {
+							self.t("Выбрать каталог", "Choose directory", "选择目录")
+						} else {
+							self.t("Выбрать файл", "Choose file", "选择文件")
+						},
 						"folder-open",
 						move |_, w, cx| {
-							if let Some(path) = rfd::FileDialog::new().pick_file() {
+							let dialog = rfd::FileDialog::new();
+							if let Some(path) = if directory {
+								dialog.pick_folder()
+							} else {
+								dialog.pick_file()
+							} {
 								value.update(cx, |field, cx| {
 									field.set_value(path.display().to_string(), w, cx)
 								});
@@ -767,8 +907,8 @@ impl Desktop {
 								}
 								"new" => self.t("Новый", "New", "新建"),
 								"existing" => self.t("Существующий", "Existing", "现有"),
-								"file" => self.t("Файл ключа", "Private key file", "私钥文件"),
-								"agent" => "SSH Agent",
+								"file" | "text" | "agent" | "first" | "pin" | "hostsFile"
+								| "hostsText" => lang.sync_scope(|| wizard::choice(choice)),
 								"vless" => "VLESS TLS",
 								"socks5" => "SOCKS5",
 								"mixed" => "SOCKS5 + HTTP",

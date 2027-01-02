@@ -311,7 +311,7 @@ retriever run -c examples/configs/turn-udp.yaml
 
 #### 通过 TURN 使用 SSH 和其他出口
 
-OpenSSH 使用相同的隧道密钥和 TURN 设置。在 VPS 上，[turn-server-tcp.yaml](../../examples/configs/turn-server-tcp.yaml) 中的接收端监听 UDP 端口 56000，通过 `protocol: tcp` 和 `target: 127.0.0.1:22` 连接到本地 SSH 服务器。
+OpenSSH 使用相同的隧道密钥和 TURN 设置。在 VPS 上，[turn-server-tcp.yaml](../../examples/configs/turn-server-tcp.yaml) 中的接收端监听 UDP 端口 56000，通过 `protocol: tcp` 和 `target: 127.0.0.1:2222` 连接到本地 SSH 服务器。
 
 ```sh
 retriever check -c examples/configs/turn-server-tcp.yaml

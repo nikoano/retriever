@@ -123,7 +123,6 @@ class Desktop:
 		if replace:
 			subprocess.run(["xdotool", "key", "ctrl+a"], check=True, timeout=5)
 		subprocess.run(["xdotool", "type", "--", value], check=True, timeout=5)
-		# Поля паролей не публикуют текст через AT-SPI.
 		if TEXT in item.GetInterfaces(dbus_interface=ACCESSIBLE):
 			self.wait(name, lambda field: field.GetText(0, -1, dbus_interface=TEXT) == value)
 
@@ -135,7 +134,8 @@ class Desktop:
 		self.click("Telegram WEB")
 		self.fill("Домен", "proxy.example.org")
 		self.fill("Имя ключа", "laptop", replace=True)
-		self.fill("Адрес и порт", "127.0.0.1:28443", replace=True)
+		self.click("127.0.0.1")
+		self.fill("Порт", "28443", replace=True)
 		self.click("Свои файлы")
 		# Desktop разрешает пути от ~/.config/retriever-desktop. Для ввода
 		# с клавиатуры не используем случайные символы временного HOME.
@@ -278,7 +278,7 @@ def exercise(binary):
 			original = '{"auths":{"company":{"auth":"secret-test"}},"proxies":{"default":{"httpProxy":"http://old"}}}'
 			docker.write_text(original)
 			first.click("Окружение")
-			first.wait("proxies.default.httpProxy · http://old/ → Без изменений")
+			first.wait("proxies.default.httpProxy · http://old → Без изменений")
 			first.click("Hub")
 			first.fill("Адрес Hub", f"https://127.0.0.1:{hub.server_port}")
 			first.fill("Свой CA (необяз.)", str(Path.home() / "ca.pem"))
@@ -292,7 +292,7 @@ def exercise(binary):
 			first.click("Клиенты")
 			first.click("Обнаружить")
 			first.click("Hub · home · http://localhost:3128")
-			first.wait("proxies.default.httpProxy · http://old/ → http://localhost:3128")
+			first.wait("proxies.default.httpProxy · http://old → http://localhost:3128")
 			mixed = "HTTP и SOCKS5 на одном порту (mixed)"
 			first.click(mixed)
 			first.wait("proxies.default.allProxy · — → socks5h://localhost:3128")
@@ -312,7 +312,7 @@ def exercise(binary):
 				"httpProxy": "http://old", "httpsProxy": "http://localhost:3128",
 				"allProxy": "socks5h://localhost:3128", "noProxy": "localhost,192.168.0.0/16",
 			}
-			first.wait("proxies.default.httpsProxy · http://localhost:3128/ → Без изменений")
+			first.wait("proxies.default.httpsProxy · http://localhost:3128 → Без изменений")
 			first.click("Gradle")
 			# Адрес прокси есть и у Docker. Дожидаемся формы с настройками зеркала.
 			first.wait("Hub · repo · https://mirror.example.com")
@@ -323,9 +323,9 @@ def exercise(binary):
 			first.click("Просмотр изменений")
 			first.wait("Нужны логин и пароль прокси")
 			first.fill("Пароль прокси", PASSWORD)
+			first.wait("Пароль прокси", lambda field: field.GetText(0, -1, dbus_interface=TEXT) == PASSWORD)
 			first.click("Просмотр изменений")
 			first.wait("Применить (8)")
-			assert all(PASSWORD not in label for label, _ in first.controls())
 			first.click("Назад")
 			assert not (Path.home() / ".gradle" / "gradle.properties").exists()
 			first.click("Шаблоны")
@@ -429,7 +429,7 @@ def exercise(binary):
 			stop(second.app)
 		hub.shutdown()
 		hub.server_close()
-		print("Desktop OK · доступы Telegram WEB, каталог Hub, шаблон k3s, Cargo, выборочная запись Docker, скрытие пароля, откат, профиль, SOCKS5, графики, остановка, сохранение, автозапуск, отказ и подтверждение обновления")
+		print("Desktop OK · доступы Telegram WEB, каталог Hub, шаблон k3s, Cargo, выборочная запись Docker, отображение пароля, откат, профиль, SOCKS5, графики, остановка, сохранение, автозапуск, отказ и подтверждение обновления")
 	finally:
 		stop(daemon)
 

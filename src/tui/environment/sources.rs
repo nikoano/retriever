@@ -29,7 +29,7 @@ impl Sources<'_> {
 					"Токен чтения    {}",
 					"Read token      {}",
 					"读取令牌        {}",
-					masked(&connection.token)
+					connection.token
 				),
 				tr!(
 					"Свой CA · PEM   {}",
@@ -83,7 +83,12 @@ impl Sources<'_> {
 							&mut connection.ca_file,
 						),
 					};
-					if let Some(new) = ui.input(label, field, i == 1)?
+					let entered = if i == 2 {
+						ui.path(label, field, false)?
+					} else {
+						ui.input(label, field, false)?
+					};
+					if let Some(new) = entered
 						&& new != *field
 					{
 						if i == 0 && !new.is_empty() && !valid_url(&new) {

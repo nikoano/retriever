@@ -23,7 +23,7 @@ fn docker_preserves_json_selected_fields_and_later_edits() -> Result<()> {
 	assert_eq!(review.count(), 1);
 	assert_eq!(fs::read_to_string(&path)?, original);
 	let first = &mut review.files[0].changes[0];
-	assert!(first.conflict() && !first.diff(false).contains("password"));
+	assert!(first.conflict() && first.diff(false).contains("password"));
 	first.selected = true;
 	let plan = review.approve()?;
 	plan.write()?;
@@ -121,7 +121,10 @@ fn npm_and_git_comments_sections_crlf_and_undo() -> Result<()> {
 		}
 		let mut review = settings.preview(tool)?;
 		for change in &mut review.files[0].changes {
-			assert!(!change.diff(false).contains("token-123"));
+			assert_eq!(
+				change.diff(false).contains("token-123"),
+				change.new.as_ref().is_some_and(|s| s.contains("token-123"))
+			);
 			change.selected = true;
 		}
 		let plan = review.approve()?;
@@ -158,7 +161,7 @@ fn maven_preserves_other_servers_and_escapes_values() -> Result<()> {
 		review.files[0]
 			.changes
 			.iter()
-			.all(|c| !c.diff(false).contains("secret"))
+			.any(|c| c.diff(false).contains("secret"))
 	);
 	let plan = review.approve()?;
 	plan.write()?;
@@ -289,23 +292,23 @@ fn existing_maven_routes_require_explicit_switch() -> Result<()> {
 }
 
 #[test]
-fn proxy_auth_is_not_exposed_in_any_review() -> Result<()> {
+fn proxy_auth_is_visible_in_both_reviews() -> Result<()> {
 	let dir = tempfile::tempdir()?;
 	for tool in TOOLS.into_iter().filter(|t| t.proxy()) {
 		let mut settings = form(&dir.path().join(tool.name()));
 		settings.proxy_user = "test".into();
 		settings.proxy_password = "supersecret".into();
 		let preview = settings.preview(tool)?;
-		let hidden = |r: &Review| {
+		let shown = |r: &Review| {
 			r.files
 				.iter()
 				.flat_map(|f| &f.changes)
-				.all(|c| !c.diff(r.form.is_none()).contains("supersecret"))
+				.any(|c| c.diff(r.form.is_none()).contains("supersecret"))
 		};
-		assert!(hidden(&preview));
+		assert!(shown(&preview));
 		let plan = preview.approve()?;
 		plan.write()?;
-		assert!(hidden(&Review::undo(tool, &plan.backup)?));
+		assert!(shown(&Review::undo(tool, &plan.backup)?));
 	}
 	Ok(())
 }
@@ -386,7 +389,12 @@ fn package_settings_preserve_existing_content_and_undo() -> Result<()> {
 		assert!(!review.files.is_empty(), "{}", tool.name());
 		let mut review = review;
 		for ch in review.files.iter_mut().flat_map(|f| &mut f.changes) {
-			assert!(!ch.diff(false).contains("authtest"), "{}", tool.name());
+			assert_eq!(
+				ch.diff(false).contains("authtest"),
+				ch.new.as_ref().is_some_and(|s| s.contains("authtest")),
+				"{}",
+				tool.name()
+			);
 			ch.selected = true;
 		}
 		let plan = review.approve().context(tool.name())?;
@@ -478,8 +486,8 @@ fn all_templates_parse_without_revealing_credentials() -> Result<()> {
 			"{name}"
 		);
 		for item in generated {
-			for secret in ["secret&test", "proxy-password", &encoded] {
-				assert!(!item.preview.contains(secret), "{name}");
+			if item.content.contains(&encoded) || item.content.contains("proxy-password") {
+				assert!(item.private(), "{name}");
 			}
 			let file = &item.path;
 			let body = &item.content;
@@ -595,7 +603,7 @@ fn docker_cidr_mixed_preview_and_undo() -> Result<()> {
 		.current
 		.as_deref()
 		.unwrap();
-	assert!(old.contains("old:3128") && !old.contains("oldpass"));
+	assert!(old.contains("old:3128") && old.contains("oldpass"));
 	assert_eq!(
 		rows["proxies.default.noProxy"].current.as_deref(),
 		Some("localhost,192.168.0.0/16")
@@ -619,7 +627,7 @@ fn docker_cidr_mixed_preview_and_undo() -> Result<()> {
 			.proposed
 			.as_deref()
 			.unwrap()
-			.contains("socks5h://[::1]:7890")
+			.contains("socks5h://reader:newpass%401@[::1]:7890")
 	);
 	assert_eq!(
 		rows["proxies.default.noProxy"].proposed.as_ref(),
@@ -628,13 +636,15 @@ fn docker_cidr_mixed_preview_and_undo() -> Result<()> {
 	assert!(
 		rows.values()
 			.flat_map(|s| s.current.iter().chain(&s.proposed))
-			.all(|v| !v.contains("pass"))
+			.any(|v| v.contains("newpass%401"))
 	);
 	assert_eq!(fs::read_to_string(&path)?, original);
 	let mut review = f.preview(Tool::Docker)?;
 	assert_eq!(review.count(), 2);
 	for change in &mut review.files[0].changes {
-		assert!(!change.diff(false).contains("pass"));
+		if change.secret {
+			assert!(change.diff(false).contains("pass"));
+		}
 		change.selected = true;
 	}
 	let plan = review.approve()?;

@@ -256,7 +256,7 @@ impl Form {
 					BTreeMap::from([(
 						Key::Script.label(),
 						Setting {
-							current: Some(Key::Script.display_value(text, true)),
+							current: Some(Key::Script.display_value(text)),
 							proposed: None,
 						},
 					)]),
@@ -275,8 +275,8 @@ impl Form {
 						rows.insert(
 							change.label(),
 							Setting {
-								current: change.old.as_deref().map(|v| change.masked(v, true)),
-								proposed: change.new.as_deref().map(|v| change.masked(v, false)),
+								current: change.old.as_deref().map(|v| change.displayed(v)),
+								proposed: change.new.as_deref().map(|v| change.displayed(v)),
 							},
 						);
 					}

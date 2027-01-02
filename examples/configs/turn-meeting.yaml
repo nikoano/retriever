@@ -7,7 +7,7 @@ upstreams:
   - name: vps
     type: ssh
     host: ${SSH_HOST}
-    port: 22
+    port: 2222
     username: ${SSH_USER}
     privateKey: ${SSH_KEY}
     knownHosts: ${SSH_KNOWN_HOSTS}
