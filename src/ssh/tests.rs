@@ -45,6 +45,20 @@ fn pool_durations() -> Result<()> {
 // Тесты с повторным bind идут параллельно, но не одновременно со spawn внешних утилит.
 pub(crate) static PORT_REBIND: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
 
+// В Linux bind без listen резервирует порт и не принимает соединений.
+// SO_REUSEADDR позволяет слушателю Tokio занять адрес, пока резерв жив.
+pub(crate) fn reserve_tcp() -> Result<(SocketAddr, Option<tokio::net::TcpSocket>)> {
+	let socket = tokio::net::TcpSocket::new_v4()?;
+	if cfg!(target_os = "linux") {
+		socket.set_reuseaddr(true)?;
+	}
+	socket.bind("127.0.0.1:0".parse()?)?;
+	Ok((
+		socket.local_addr()?,
+		cfg!(target_os = "linux").then_some(socket),
+	))
+}
+
 pub(crate) fn keypair(path: &Path) -> Result<()> {
 	let key = PrivateKey::random(&mut rand::rng(), keys::Algorithm::Ed25519)?;
 	key.write_openssh_file(path, keys::ssh_key::LineEnding::LF)?;
@@ -111,7 +125,7 @@ async fn ssh_through_relay(use_turn: bool) -> Result<()> {
 	let (dir, _, server, listener) = setup().await?;
 	let relay = Relay::new(dir.path()).await?;
 	let target = TcpListener::bind("127.0.0.1:0").await?;
-	let published = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+	let (published, _reserved) = reserve_tcp()?;
 	let address = listener.local_addr()?;
 	let turn = if use_turn {
 		Some(crate::turn::tests::Fixture::new("tcp", address).await?)
@@ -240,7 +254,7 @@ async fn releasing_reverse_channel_wakes_waiting_user() -> Result<()> {
 	let _guard = PORT_REBIND.read().await;
 	let (_dir, mut cfg, server, listener) = setup().await?;
 	let target = TcpListener::bind("127.0.0.1:0").await?;
-	let published = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+	let (published, _reserved) = reserve_tcp()?;
 	cfg.reverse.push(Reverse {
 		listen: published,
 		target: target.local_addr()?.to_string(),
@@ -314,7 +328,7 @@ async fn openssh_default_reverse_uses_requested_localhost() -> Result<()> {
 	let spawn = PORT_REBIND.write().await;
 	let (dir, cfg, server, listener) = setup().await?;
 	let target = TcpListener::bind("127.0.0.1:0").await?;
-	let remote = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+	let (remote, _reserved) = reserve_tcp()?;
 	let server = tokio::spawn(server::run(server, listener, Default::default()));
 	let mut child = tokio::process::Command::new("ssh")
 		.env_clear()

@@ -695,18 +695,15 @@ async fn temporary_config_replaces_services_and_recovers_without_persisting() ->
 	use tokio::net::{TcpListener, TcpStream};
 	let dir = tempfile::tempdir()?;
 	let path = dir.path().join("startup.yaml");
-	let primary = TcpListener::bind("127.0.0.1:0").await?;
-	let alternate = TcpListener::bind("127.0.0.1:0").await?;
+	let (a, _primary) = crate::ssh::tests::reserve_tcp()?;
+	let (b, _alternate) = crate::ssh::tests::reserve_tcp()?;
 	let busy = TcpListener::bind("127.0.0.1:0").await?;
-	let a = primary.local_addr()?;
-	let b = alternate.local_addr()?;
 	let input = format!(
 		"telegram: {{token: '123:SECRET', admins: [17,18]}}\nsocks: {{listen: '{a}'}}\nupstreams: [{{type: direct}}]\n"
 	);
 	std::fs::write(&path, &input)?;
 	let original = config::document(Some(&path), &["telegram.instanceName=cli".into()], false)?;
 	let address = crate::reverse_health::address(&config::parse(&original)?)?;
-	drop(primary);
 	let (control, server) = Supervisor::new(original.clone(), address.clone()).await?;
 	let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
 	let worker = tokio::spawn(server.run(async { rx.await.unwrap_or(false) }));
@@ -740,7 +737,6 @@ async fn temporary_config_replaces_services_and_recovers_without_persisting() ->
 	wait_message(&mock, "Применить черновик?").await?;
 	let apply = last_button(&mock);
 	assert!(!control.current().unwrap().temporary);
-	drop(alternate);
 	bot.update(&callback(17, &apply), &mut dialogs).await?;
 	wait_message(&mock, "Службы запущены").await?;
 	assert!(last_text(&mock).starts_with("⚠️ Работает временная"));
@@ -805,9 +801,7 @@ async fn exports_are_complete_confirmed_and_private() -> Result<()> {
 	let _guard = PORT_REBIND.read().await;
 	use crate::runtime::Supervisor;
 	let (mut bot, mock) = setup()?;
-	let addr = tokio::net::TcpListener::bind("127.0.0.1:0")
-		.await?
-		.local_addr()?;
+	let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 	let long = format!("SECRET\n{}\nend\n", "word\n".repeat(900));
 	let mut base = wizard::parse(&FIXTURE.replace("127.0.0.1:8000", &addr.to_string()))?;
 	base["mirror"]["auth"]["password"] = noyalib::Value::String(long.clone());
@@ -878,9 +872,7 @@ async fn web_access_lifecycle_is_private_and_bound_to_the_current_key() -> Resul
 	let key = dir.path().join("key.pem");
 	std::fs::write(&cert, tls.cert.pem())?;
 	std::fs::write(&key, tls.signing_key.serialize_pem())?;
-	let address = tokio::net::TcpListener::bind("127.0.0.1:0")
-		.await?
-		.local_addr()?;
+	let (address, _reserved) = crate::ssh::tests::reserve_tcp()?;
 	let secret = "dd000102030405060708090a0b0c0d0e0f";
 	let base = wizard::parse(&format!(
 		"
@@ -1044,9 +1036,7 @@ upstreams: [{{type: direct}}]",
 async fn qr_only_exports_one_confirmed_upstream_from_the_same_private_draft() -> Result<()> {
 	let _guard = PORT_REBIND.read().await;
 	let (mut bot, mock) = setup()?;
-	let addr = tokio::net::TcpListener::bind("127.0.0.1:0")
-		.await?
-		.local_addr()?;
+	let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 	let base = wizard::parse(&FIXTURE.replace("127.0.0.1:8000", &addr.to_string()))?;
 	let (control, server) = crate::runtime::Supervisor::new(base, None).await?;
 	bot.control = Some(control);
@@ -1129,7 +1119,7 @@ async fn restart_reacquires_cache_and_only_the_bot_survives_double_failure() -> 
 	use tokio::net::TcpListener;
 	let dir = tempfile::tempdir()?;
 	let rebind = PORT_REBIND.read().await;
-	let addr = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+	let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 	let value = wizard::parse(&format!(
 		"{}\ncache:\n  enabled: true\n  maxSize: 1MiB\n  directory: {}\n",
 		FIXTURE.replace("127.0.0.1:8000", &addr.to_string()),
@@ -1261,9 +1251,7 @@ async fn resume_interrupts_poll_and_backoff_without_resetting_bot_or_temporary_c
 	}
 
 	let _guard = PORT_REBIND.read().await;
-	let addr = tokio::net::TcpListener::bind("127.0.0.1:0")
-		.await?
-		.local_addr()?;
+	let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 	let doc = wizard::parse(&format!(
 		"telegram: {{token: '123:SECRET', admins: [17]}}\nsocks: {{listen: '{addr}'}}\nupstreams: [{{type: direct}}]"
 	))?;
@@ -1321,9 +1309,7 @@ async fn hub_menu_is_read_only_scoped_to_admin_and_configuration() -> Result<()>
 			.any(|(_, key)| key == "instances")
 	);
 	assert!(bot.instances("").text.contains("выключен"));
-	let addr = tokio::net::TcpListener::bind("127.0.0.1:0")
-		.await?
-		.local_addr()?;
+	let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 	let doc = |name: &str| {
 		wizard::parse(&format!(
 			r#"
@@ -1610,9 +1596,7 @@ fn management_draft_warns_about_statistics_without_leaking_address_or_token() ->
 async fn input_follows_the_replacement_panel_and_failed_prompts_release_the_dialog() -> Result<()> {
 	let _guard = PORT_REBIND.read().await;
 	let (mut bot, mock) = setup()?;
-	let addr = tokio::net::TcpListener::bind("127.0.0.1:0")
-		.await?
-		.local_addr()?;
+	let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 	let base = wizard::parse(&FIXTURE.replace("127.0.0.1:8000", &addr.to_string()))?;
 	let (control, server) = crate::runtime::Supervisor::new(base, None).await?;
 	bot.control = Some(control);

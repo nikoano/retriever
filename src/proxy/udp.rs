@@ -897,7 +897,7 @@ mod tests {
 	#[tokio::test]
 	async fn turn_socks_keeps_associations_separate_and_never_bypasses_the_relay() -> Result<()> {
 		let origin = TcpListener::bind("127.0.0.1:0").await?;
-		let addr = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 		let config_yaml = format!(
 			"socks: {{listen: '{addr}', udp: true, auth: {{username: alice, password: secret}}}}\nupstreams: [{{type: direct}}]"
 		);

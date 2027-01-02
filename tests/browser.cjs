@@ -34,7 +34,11 @@ async function calculators(page) {
 		const [values, result] = cases[name];
 		await page.goto('https://' + listen + '/en/tool/');
 		for (const lang of Object.keys(languages)) {
-			if (lang !== 'en') await page.click('a[hreflang="' + lang + '"]');
+			if (lang !== 'en') {
+				await page.click('a[hreflang="' + lang + '"]');
+				// Язык виден уже в HTML, а первое значение вычисляет отложенный tool.js.
+				await page.waitForLoadState();
+			}
 			assert.equal(await page.getAttribute('html', 'lang'), lang);
 			const initial = await page.textContent('output');
 			assert.notEqual(initial, '—');

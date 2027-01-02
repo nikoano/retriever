@@ -636,13 +636,16 @@ impl Supervisor {
 
 	async fn rollback(&mut self, trial: Trial) -> Outcome {
 		self.cancel_timer();
+		// Только инициатор в Telegram получает результат неудачного автоотката.
+		// Для TUI (-1) и Hub (0) закрываем пробные входы и повторяем возврат.
+		let retry_on_failure = trial.admin <= 0;
 		let outcome = self
 			.replace_with(
 				trial.before.clone(),
 				trial.was_temporary,
 				None,
 				trial.previous_overlay.clone(),
-				trial.admin != 0,
+				!retry_on_failure,
 			)
 			.await;
 		let (cause, mut rollback) = match outcome {
@@ -655,7 +658,7 @@ impl Supervisor {
 			&& let Some(base) = self.control.base()
 		{
 			match self
-				.replace_with(base, false, None, None, trial.admin != 0)
+				.replace_with(base, false, None, None, !retry_on_failure)
 				.await
 			{
 				Outcome::Applied => return Outcome::StartupRestored(cause),
@@ -665,13 +668,11 @@ impl Supervisor {
 				_ => unreachable!(),
 			}
 		}
-		// Нельзя возвращать неподтверждённую удалённую пробу после истечения её таймера.
-		// Если прежний порт занят, ждём его освобождения с закрытыми входами.
-		if trial.admin == 0 {
+		if retry_on_failure {
 			let _ = self.worker.stop(false).await;
 			self.state.send_replace(None);
 			if self.recovery.is_none() {
-				tracing::error!(reason = %cause,"remote trial rollback failed, listeners stopped, retrying in background");
+				tracing::error!(reason = %cause, "trial rollback failed, listeners stopped, retrying in background");
 			}
 			self.recovery = Some((tokio::time::Instant::now() + Duration::from_secs(5), trial));
 			return Outcome::Stopped(cause, rollback);
@@ -824,7 +825,7 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::ssh::tests::PORT_REBIND;
+	use crate::ssh::tests::{PORT_REBIND, reserve_tcp};
 	use tokio::{
 		io::{AsyncReadExt, AsyncWriteExt},
 		net::{TcpListener, TcpStream},
@@ -865,7 +866,7 @@ mod tests {
 	async fn stop_with_channel(during: During) -> Result<()> {
 		let _guard = PORT_REBIND.read().await;
 		let target = TcpListener::bind("127.0.0.1:0").await?;
-		let local = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let (local, _reserved) = reserve_tcp()?;
 		let doc = crate::engine::document(&format!(
 			"shutdownTimeout: 4s\ntelegram: {{token: '123:fixture', admins: [17], transport: direct}}\nupstreams: [{{type: direct}}]\ntunnels: [{{listen: '{local}', target: '{}'}}]",
 			target.local_addr()?
@@ -941,7 +942,7 @@ mod tests {
 	async fn managed_health_tracks_listener_replacement() -> Result<()> {
 		let _guard = PORT_REBIND.read().await;
 		let dir = tempfile::tempdir()?;
-		let local = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let (local, _reserved) = reserve_tcp()?;
 		let base = crate::engine::document(&format!(
 			r#"
 telegram: {{token: "123:fixture", admins: [17], transport: direct}}

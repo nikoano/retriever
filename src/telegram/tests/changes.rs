@@ -21,7 +21,7 @@ struct Running {
 impl Running {
 	async fn start() -> Result<Self> {
 		let rebind = PORT_REBIND.read().await;
-		let addr = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 		let doc = wizard::parse(&format!(
 			"telegram: {{token: '123:SECRET', admins: [17,18], transport: direct}}\nsocks: {{listen: '{addr}'}}\nupstreams: [{{type: direct}}]\n"
 		))?;

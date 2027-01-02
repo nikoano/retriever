@@ -466,7 +466,7 @@ mod tests {
 		let _guard = crate::ssh::tests::PORT_REBIND.read().await;
 		let occupied = TcpListener::bind("127.0.0.1:0").await?;
 		let busy = occupied.local_addr()?;
-		let addr = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 		let base = document(&format!(
 			"socks: {{listen: '{addr}'}}\nupstreams: [{{type: direct}}]"
 		))?;
@@ -586,7 +586,7 @@ upstreams:
 		};
 		let crt = pem("chain.pem", "CERTIFICATE", cert.der().as_ref())?;
 		let key = pem("priv.pem", "PRIVATE KEY", &secret.serialize_der())?;
-		let addr = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 		let config = document(&format!(
 			"listeners: [{{name: local, type: https, listen: '{addr}', tls: {{mode: manual, cert: '{crt}', key: '{key}'}}}}]\nupstreams: [{{type: direct}}]"
 		))?;
@@ -617,9 +617,9 @@ upstreams:
 
 	#[tokio::test]
 	async fn managed_instance_can_reconfigure_without_a_bot() -> Result<()> {
-		let first = TcpListener::bind("127.0.0.1:0").await?;
-		let second = TcpListener::bind("127.0.0.1:0").await?;
-		let (a, b) = (first.local_addr()?, second.local_addr()?);
+		let (a, _first) = crate::ssh::tests::reserve_tcp()?;
+		let (b, _second) = crate::ssh::tests::reserve_tcp()?;
+		let busy = TcpListener::bind(b).await?;
 		let config = |listen| {
 			document(&format!(
 				"http: {{listen: '{listen}'}}\nupstreams: [{{type: direct}}]"
@@ -631,13 +631,12 @@ upstreams:
 		assert_eq!(layout.http, Some(a));
 		assert_eq!(layout.entries[0].via, vec!["1"]);
 		assert_eq!(layout.exits[0].1, "direct");
-		drop(first);
 		let engine = Engine::start(base.clone()).await?;
 		let version = engine.generation().unwrap();
 		assert!(!engine.is_finished());
 		assert!(engine.apply(config(b)?, true).await.is_err());
 		assert!(TcpStream::connect(a).await.is_ok());
-		drop(second);
+		drop(busy);
 		engine.apply(config(b)?, true).await?;
 		assert!(engine.temporary());
 		assert!(TcpStream::connect(b).await.is_ok());
@@ -687,7 +686,7 @@ upstreams:
 		let _guard = crate::ssh::tests::PORT_REBIND.read().await;
 		let first = TcpListener::bind("127.0.0.1:0").await?;
 		let second = TcpListener::bind("127.0.0.1:0").await?;
-		let local = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let (local, _reserved) = crate::ssh::tests::reserve_tcp()?;
 		let cfg = |addr| {
 			document(&format!(
 				"telegram: {{token: '123:fixture', admins: [17], via: [relay]}}\nupstreams: [{{type: http, name: relay,address: '{addr}'}}]\nsocks: {{listen: '{local}'}}"
@@ -714,7 +713,7 @@ upstreams:
 	async fn trial_started_before_base_is_running() -> Result<()> {
 		use tokio::io::{AsyncReadExt, AsyncWriteExt};
 		let _guard = crate::ssh::tests::PORT_REBIND.read().await;
-		let port = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let (port, _reserved) = crate::ssh::tests::reserve_tcp()?;
 		let trial = document(&format!("dashboard: {{listen: '{port}'}}"))?;
 		let base = document(&format!(
 			"socks: {{listen: '{port}'}}\nupstreams: [{{type: direct}}]"

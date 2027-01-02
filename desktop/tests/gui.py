@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Linux UI smoke в отдельной сети. Нужны Xvfb, AT-SPI, python3-dbus и GNOME Keyring."""
+"""Linux UI smoke в отдельной сети. Нужны Xvfb, xdotool, AT-SPI, python3-dbus и GNOME Keyring."""
 
 import argparse
-import ctypes
 import json
 import os
 import socket
@@ -19,6 +18,8 @@ import dbus
 
 
 ACCESSIBLE = "org.a11y.atspi.Accessible"
+TEXT = "org.a11y.atspi.Text"
+FOCUSED = 1 << 12  # ATSPI_STATE_FOCUSED
 PROPS = "org.freedesktop.DBus.Properties"
 ADDRESS = ("127.0.0.1", 1080)
 USER = "reader"
@@ -84,20 +85,20 @@ class Desktop:
 					for item in self.children(window):
 						yield str(item.Get(ACCESSIBLE, "Name", dbus_interface=PROPS, timeout=1)), item
 
-	def wait(self, name):
+	def wait(self, name, ready=None):
 		deadline = time.monotonic() + 15
 		while time.monotonic() < deadline:
 			if self.app.poll() is not None:
 				raise RuntimeError(f"Приложение завершилось в ожидании элемента {name}")
 			try:
 				for label, obj in self.controls():
-					if label == name:
+					if label == name and (ready is None or ready(obj)):
 						return obj
 			except dbus.DBusException:
 				# При смене страницы прежние узлы дерева доступности удаляются.
 				pass
 			time.sleep(.1)
-		raise TimeoutError(f"Не появился элемент {name}")
+		raise TimeoutError(f"Элемент не готов · {name}")
 
 	def click(self, name):
 		# После сохранения кнопка может уже появиться в дереве, пока контроллер ещё занят.
@@ -114,30 +115,17 @@ class Desktop:
 
 	def fill(self, name, value, replace=False):
 		item = self.wait(name)
+		# В Xvfb без оконного менеджера GrabFocus не активирует окно X11.
+		subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Retriever Desktop$",
+			"windowfocus", "--sync"], check=True, timeout=5)
 		assert item.GrabFocus(dbus_interface="org.a11y.atspi.Component")
-		time.sleep(.2)
-		x11 = ctypes.CDLL("libX11.so.6")
-		xt = ctypes.CDLL("libXtst.so.6")
-		x11.XOpenDisplay.restype = ctypes.c_void_p
-		display = ctypes.c_void_p(x11.XOpenDisplay(None))
-		assert display
-		try:
-			if replace:
-				for symbol, down in [(0xffe3, 1), (ord("a"), 1), (ord("a"), 0), (0xffe3, 0)]:
-					assert xt.XTestFakeKeyEvent(display, x11.XKeysymToKeycode(display, symbol), down, 0)
-			for char in value:
-				code = x11.XKeysymToKeycode(display, ord(char))
-				assert code
-				if char in ":_":
-					assert xt.XTestFakeKeyEvent(display, x11.XKeysymToKeycode(display, 0xffe1), 1, 0)
-				for press in (1, 0):
-					assert xt.XTestFakeKeyEvent(display, code, press, 0)
-				if char in ":_":
-					assert xt.XTestFakeKeyEvent(display, x11.XKeysymToKeycode(display, 0xffe1), 0, 0)
-			x11.XSync(display, 0)
-		finally:
-			x11.XCloseDisplay(display)
-		time.sleep(.2)
+		item = self.wait(name, lambda field: field.GetState(dbus_interface=ACCESSIBLE)[0] & FOCUSED)
+		if replace:
+			subprocess.run(["xdotool", "key", "ctrl+a"], check=True, timeout=5)
+		subprocess.run(["xdotool", "type", "--", value], check=True, timeout=5)
+		# Поля паролей не публикуют текст через AT-SPI.
+		if TEXT in item.GetInterfaces(dbus_interface=ACCESSIBLE):
+			self.wait(name, lambda field: field.GetText(0, -1, dbus_interface=TEXT) == value)
 
 	def trial(self):
 		self.click("Пробный запуск")
@@ -236,6 +224,7 @@ class Desktop:
 		self.fill("Пароль", PASSWORD)
 		self.click("Открыть в редакторе")
 		with socket.socket() as busy:
+			busy.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 			busy.bind(ADDRESS)
 			busy.listen()
 			self.trial()
@@ -325,6 +314,8 @@ def exercise(binary):
 			}
 			first.wait("proxies.default.httpsProxy · http://localhost:3128/ → Без изменений")
 			first.click("Gradle")
+			# Адрес прокси есть и у Docker. Дожидаемся формы с настройками зеркала.
+			first.wait("Hub · repo · https://mirror.example.com")
 			first.fill("Адрес прокси", "http://localhost:312")
 			first.fill("Логин прокси", USER)
 			first.fill("Пароль прокси", PASSWORD)

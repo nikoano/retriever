@@ -296,7 +296,7 @@ management:
 
 #[tokio::test]
 async fn agent_starts_a_new_session_when_hub_credentials_or_role_change() -> Result<()> {
-	let port = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+	let (port, _reserved) = crate::ssh::tests::reserve_tcp()?;
 	let doc = |token: &str, role: &str| {
 		document(&format!(
 			"upstreams: [{{type: direct}}]\nmanagement:\n  agent: {{url: 'https://{port}', token: '{token}', role: {role}}}"
@@ -335,7 +335,7 @@ async fn agent_starts_a_new_session_when_hub_credentials_or_role_change() -> Res
 
 #[tokio::test]
 async fn hub_state_survives_reload_but_not_credential_rotation() -> Result<()> {
-	let addr = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+	let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 	let doc = |token: &str| {
 		document(&format!(
 			"management: {{hub: {{listen: '{addr}', clients: [{{name: test, token: {token}}}]}}}}"
@@ -382,9 +382,9 @@ fn certificate(root: &tempfile::TempDir) -> Result<(String, String)> {
 async fn embedded_agent_sends_over_tls_and_stops_cleanly() -> Result<()> {
 	let root = tempfile::tempdir()?;
 	let (crt, private) = certificate(&root)?;
-	let hub_socket = TcpListener::bind("127.0.0.1:0").await?;
-	let agent_socket = TcpListener::bind("127.0.0.1:0").await?;
-	let (server_addr, port) = (hub_socket.local_addr()?, agent_socket.local_addr()?);
+	let (server_addr, _hub) = crate::ssh::tests::reserve_tcp()?;
+	let (port, _agent) = crate::ssh::tests::reserve_tcp()?;
+	let hub_socket = TcpListener::bind(server_addr).await?;
 	let doc = document(&format!(
 		r#"
 management:
@@ -402,7 +402,6 @@ management:
   agent: {{url: 'https://{server_addr}', token: '{KEY}', via: [out], caFile: '{crt}', interval: 1s, idleInterval: 3s}}
 "#
 	))?;
-	drop(agent_socket);
 	let agent = Engine::start(agent_doc).await?;
 	// Первое соединение не может выполнить TLS. Рабочий SOCKS должен остаться доступен.
 	sleep(Duration::from_millis(150)).await;
@@ -609,16 +608,11 @@ async fn control_over_tls_preserves_client_authority_and_rolls_back_without_hub(
 	use tokio::net::TcpStream;
 	let root = tempfile::tempdir()?;
 	let (ca, key) = certificate(&root)?;
-	let server = TcpListener::bind("127.0.0.1:0").await?;
-	let one = TcpListener::bind("127.0.0.1:0").await?;
-	let two = TcpListener::bind("127.0.0.1:0").await?;
+	let (addr, _server) = crate::ssh::tests::reserve_tcp()?;
+	let (a, _first) = crate::ssh::tests::reserve_tcp()?;
+	let (b, _second) = crate::ssh::tests::reserve_tcp()?;
 	let busy = TcpListener::bind("127.0.0.1:0").await?;
-	let (addr, a, b, occupied) = (
-		server.local_addr()?,
-		one.local_addr()?,
-		two.local_addr()?,
-		busy.local_addr()?,
-	);
+	let occupied = busy.local_addr()?;
 	let doc = document(&format!(
 		r#"
 management:
@@ -650,7 +644,6 @@ management:
         socks: {{listen: '{occupied}'}}
 "#
 	))?;
-	drop((server, one, two));
 	let (control, server) = Supervisor::new(doc, None).await?;
 	let (tx, rx) = tokio::sync::oneshot::channel();
 	let task = tokio::spawn(server.run(async { rx.await.unwrap_or(false) }));
@@ -744,15 +737,13 @@ async fn failed_remote_rollback_stops_unconfirmed_profile_until_previous_port_is
 {
 	use crate::runtime::Command;
 	use tokio::net::TcpStream;
-	let first = TcpListener::bind("127.0.0.1:0").await?;
-	let second = TcpListener::bind("127.0.0.1:0").await?;
-	let (a, b) = (first.local_addr()?, second.local_addr()?);
+	let (a, _first) = crate::ssh::tests::reserve_tcp()?;
+	let (b, _second) = crate::ssh::tests::reserve_tcp()?;
 	let config = |port| {
 		document(&format!(
 			"socks: {{listen: '{port}'}}\nupstreams: [{{type: direct}}]"
 		))
 	};
-	drop((first, second));
 	let (ctrl, server) = Supervisor::new(config(a)?, None).await?;
 	let counters = ctrl.current().unwrap().net.metrics.clone();
 	let (tx, rx) = tokio::sync::oneshot::channel();

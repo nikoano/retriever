@@ -4,7 +4,6 @@ use crate::{
 	net::doctor::Probe,
 	runtime::{Command, Failure, Outcome, Supervisor},
 };
-use std::net::SocketAddr;
 use tokio::{
 	io::{AsyncReadExt, AsyncWriteExt},
 	net::{TcpListener, TcpStream},
@@ -32,12 +31,11 @@ async fn exercise() -> Result<()> {
 	}
 	let key = std::fs::read_to_string(dir.path().join("host.pub"))?;
 	let path = dir.path().display();
-	let mut held = Vec::new();
-	for _ in 0..5 {
-		held.push(TcpListener::bind("127.0.0.1:0").await?);
-	}
-	let [a, b, c, ssh, dash]: [SocketAddr; 5] =
-		std::array::from_fn(|i| held[i].local_addr().unwrap());
+	let (a, _stable) = crate::ssh::tests::reserve_tcp()?;
+	let (b, _initial) = crate::ssh::tests::reserve_tcp()?;
+	let (c, _replacement) = crate::ssh::tests::reserve_tcp()?;
+	let (ssh, _ssh) = crate::ssh::tests::reserve_tcp()?;
+	let (dash, _dashboard) = crate::ssh::tests::reserve_tcp()?;
 	let busy = TcpListener::bind("127.0.0.1:0").await?;
 	let target = TcpListener::bind("127.0.0.1:0").await?;
 	let doc = |addr| {
@@ -59,7 +57,6 @@ dashboard: {{listen: "{dash}"}}
 	};
 	let initial = doc(b)?;
 	let health = crate::reverse_health::address(&config::parse(&initial)?)?;
-	drop(held);
 	let (control, server) = Supervisor::new(initial.clone(), health).await?;
 	let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
 	let worker = tokio::spawn(server.run(async { rx.await.unwrap_or(false) }));
@@ -177,7 +174,7 @@ async fn explicit_defaults_keep_live_socks_but_route_changes_disconnect() -> Res
 	let _guard = PORT_REBIND.read().await;
 	timeout(Duration::from_secs(10), async {
 		let target = TcpListener::bind("127.0.0.1:0").await?;
-		let addr = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+		let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 		let document = |extra| {
 			wizard::parse(&format!(
 				"telegram: {{token: '12:fixture', admins: [17]}}\nupstreams: [{{type: direct, name: a}}, {{type: direct, name: b}}]\nsocks: {{listen: '{addr}'{extra}}}"
@@ -206,7 +203,7 @@ async fn explicit_defaults_keep_live_socks_but_route_changes_disconnect() -> Res
 #[tokio::test]
 async fn temporary_bot_cannot_access_another_profiles_base() -> Result<()> {
 	let _guard = PORT_REBIND.read().await;
-	let local = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+	let (local, _reserved) = crate::ssh::tests::reserve_tcp()?;
 	let doc = |admin| {
 		wizard::parse(&format!(
 			"telegram: {{token: '123:fixture', admins: [{admin}], transport: direct}}\nupstreams: [{{type: direct}}]\nsocks: {{listen: '{local}'}}"

@@ -44,7 +44,7 @@ fn bot_values(root: &Value, fields: &[Field]) -> Values {
 fn bot(values: &Values, existing: &str) -> Result<String> {
 	let mut root = document(existing)?;
 	let original = bot_values(&root, &fields("telegram"));
-	let adding = root.get("telegram").is_none();
+	let adding = root["telegram"].is_null();
 	if adding {
 		root["telegram"] = json!({});
 	}
@@ -488,7 +488,9 @@ mod tests {
 		] {
 			values.insert(key.into(), value.into());
 		}
+		let empty = format!("{yaml}\ntelegram: null");
 		let yaml = bot(&values, yaml)?;
+		assert_eq!(bot(&values, &empty)?, yaml);
 		let doc = document(&yaml)?;
 		assert_eq!(doc["telegram"]["admins"], json!([17, 18]));
 		assert_eq!(doc["telegram"]["via"], json!(["out"]));

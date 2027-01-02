@@ -301,6 +301,7 @@ impl Session {
 				.base()
 				.as_ref()
 				.and_then(|base| base.get("telegram"))
+				.filter(|bot| !bot.is_null())
 				.map(noyalib::from_value::<crate::telegram::Config>)
 				.transpose()?;
 			let (url, delay) = match bot {
@@ -671,12 +672,9 @@ mod tests {
 	use crate::{
 		management::{Capabilities, Report, Switch},
 		runtime::Supervisor,
+		ssh::tests::reserve_tcp,
 	};
-	use tokio::net::TcpListener;
-
-	async fn addr() -> Result<std::net::SocketAddr> {
-		Ok(TcpListener::bind("127.0.0.1:0").await?.local_addr()?)
-	}
+	use tokio::net::{TcpListener, TcpStream};
 
 	fn session(control: Control) -> Session {
 		Session::new(Arc::new(Settings {
@@ -688,12 +686,12 @@ mod tests {
 	#[tokio::test]
 	async fn hub_rechecks_revision_role_and_single_use_selection() -> Result<()> {
 		let _guard = crate::ssh::tests::PORT_REBIND.read().await;
+		let (addr, _reserved) = reserve_tcp()?;
 		let yaml = format!(
 			"management:
   hub:
-    listen: '{}'
-    clients: [{{name: branch, token: '0123456789abcdef0123456789abcdef'}}]",
-			addr().await?
+    listen: '{addr}'
+    clients: [{{name: branch, token: '0123456789abcdef0123456789abcdef'}}]"
 		);
 		let (control, _service) = Supervisor::new(noyalib::from_str(&yaml)?, None).await?;
 		let hub = control.current().unwrap().hub.clone().unwrap();
@@ -774,20 +772,19 @@ mod tests {
 	#[tokio::test]
 	async fn abandoned_trial_rolls_back_without_bot_and_rejects_expired_approval() -> Result<()> {
 		let _guard = crate::ssh::tests::PORT_REBIND.read().await;
+		let (a, _original) = reserve_tcp()?;
+		let (b, _temporary) = reserve_tcp()?;
 		let doc = noyalib::from_str(&format!(
-			"metrics: {{listen: '{}'}}
-telegram: {{token: '123:fixture',admins: [42],transport: direct,rollbackTimeout: 1s}}",
-			addr().await?
+			"metrics: {{listen: '{a}'}}
+telegram: {{token: '123:fixture',admins: [42],transport: direct,rollbackTimeout: 1s}}"
 		))?;
 		let (control, server) = Supervisor::new(doc, None).await?;
 		let base = control.base().unwrap();
 		let (tx, rx) = tokio::sync::oneshot::channel();
 		let task = tokio::spawn(server.run(async { rx.await.unwrap_or(false) }));
 		let mut s = session(control.clone());
-		let req = format!(
-			"metrics: {{listen: '{}'}}\ntelegram: {{token: '123:another',admins: [1]}}",
-			addr().await?
-		);
+		let req =
+			format!("metrics: {{listen: '{b}'}}\ntelegram: {{token: '123:another',admins: [1]}}");
 		let Reply::Checked {
 			allowed,
 			seconds,
@@ -814,6 +811,59 @@ telegram: {{token: '123:fixture',admins: [42],transport: direct,rollbackTimeout:
 		})
 		.await?;
 		assert_eq!(control.current().unwrap().document, base);
+		tx.send(true).unwrap();
+		task.await??;
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn null_telegram_uses_default_doctor_settings() -> Result<()> {
+		let (port, _reserved) = reserve_tcp()?;
+		let yaml = format!("metrics: {{listen: '{port}'}}");
+		let base = noyalib::from_str(&format!("{yaml}\ntelegram: null"))?;
+		let (control, _server) = Supervisor::new(base, None).await?;
+		let Reply::Checked {
+			allowed, seconds, ..
+		} = session(control).execute(Request::Check(yaml)).await?
+		else {
+			panic!()
+		};
+		assert!(allowed);
+		assert_eq!(seconds, crate::telegram::DEFAULT_ROLLBACK.as_secs());
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn expired_local_trial_stops_until_previous_port_is_free() -> Result<()> {
+		let _guard = crate::ssh::tests::PORT_REBIND.read().await;
+		let (a, _original) = reserve_tcp()?;
+		let (b, _temporary) = reserve_tcp()?;
+		let base = noyalib::from_str(&format!("metrics: {{listen: '{a}'}}"))?;
+		let (control, server) = Supervisor::new(base, None).await?;
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		let task = tokio::spawn(server.run(async { rx.await.unwrap_or(false) }));
+		let mut s = session(control.clone());
+		s.execute(Request::Check(format!("metrics: {{listen: '{b}'}}")))
+			.await?;
+		s.execute(Request::Apply { timed: true }).await?;
+		drop(s);
+		let trial = control.trial().unwrap();
+		assert!(TcpStream::connect(b).await.is_ok());
+		let busy = TcpListener::bind(a).await?;
+		let mut changes = control.changes();
+		tokio::time::pause();
+		tokio::time::advance(trial.until.saturating_duration_since(Instant::now())).await;
+		tokio::time::resume();
+		timeout(Duration::from_secs(3), changes.wait_for(Option::is_none)).await??;
+		assert!(TcpStream::connect(b).await.is_err());
+		drop(busy);
+		tokio::time::pause();
+		tokio::time::advance(Duration::from_secs(6)).await;
+		tokio::time::resume();
+		timeout(Duration::from_secs(3), changes.wait_for(Option::is_some)).await??;
+		assert!(!control.current().unwrap().temporary);
+		assert!(TcpStream::connect(a).await.is_ok());
+		assert!(TcpStream::connect(b).await.is_err());
 		tx.send(true).unwrap();
 		task.await??;
 		Ok(())

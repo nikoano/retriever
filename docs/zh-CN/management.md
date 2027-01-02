@@ -73,6 +73,8 @@ management:
 
 [YAML 示例](../../examples/configs/management-agent.yaml)和 [ENV 示例](../../examples/configs/management-agent.env)在本地启动 SOCKS5 并直接上报。如需复用现有配置，只需添加 `management.agent`，并在 `via` 中指定已有出口的名称。省略 `via` 时按声明顺序尝试全部已配置出口。至少需要一个出口。客户端无需为上报开放入站端口。
 
+通过桌面向导或 `retr setup` 添加出口时，Agent 的原路由保持不变。如果未设置 `management.agent.via`，向导会按原顺序填入已有出口的名称。已明确指定的列表保持不变。
+
 在项目根目录中使用各示例所需的环境变量检查配置。在服务器和客户端上分别将对应命令中的 `check` 换为 `run` 启动服务。检查配置不会注册客户端。请在面板或 Telegram 机器人的 **Экземпляры**（实例）中查看第一份报告。
 
 ```sh

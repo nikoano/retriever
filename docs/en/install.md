@@ -81,6 +81,8 @@ On Linux, `retr tui -c ./config.yaml` in an SSH session with a TTY controls the 
 - **Конфигурация Retriever** opens the file draft. It supports templates, nested field editing, adding and changing bot settings and QR export of one compatible upstream. The main menu generates UUIDs and REALITY keys. Copies of startup or temporary settings include secrets and expanded environment values.
 - **Временно применить · Doctor и откат** checks the draft in the running process environment and working directory. Bot settings and routing stay unchanged. Successful checks allow 90 seconds to confirm. Timed trials revert to the previous working configuration after `telegram.rollbackTimeout` (default 5 minutes), even after an SSH disconnect. Local controls can cancel the timer, roll back immediately or restore startup settings. Untimed changes last until restart or replacement. Saving YAML to disk is a separate action.
 
+If a TUI trial cannot roll back, for example because a port is busy, Retriever closes the unconfirmed listeners and retries every 5 seconds. If the previous configuration was temporary, Retriever also tries the startup configuration when the previous one fails.
+
 ## Managing the service
 
 ```sh

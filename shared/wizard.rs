@@ -652,7 +652,7 @@ fn add_upstream(root: &mut Value, names: &[String], entry: Value) -> Result<()> 
 	if !names.is_empty() {
 		let names = yaml_names(root, names);
 		let pin = |v: &mut Value| {
-			if v.is_object() && v.get("via").is_none() {
+			if v.is_object() && v["via"].is_null() {
 				v["via"] = json!(names)
 			}
 		};
@@ -677,6 +677,9 @@ fn add_upstream(root: &mut Value, names: &[String], entry: Value) -> Result<()> 
 			&& bot["transport"] != "direct"
 		{
 			pin(bot);
+		}
+		if let Some(agent) = root.pointer_mut("/management/agent") {
+			pin(agent);
 		}
 	}
 	append(root, "upstreams", entry)
@@ -764,10 +767,7 @@ fn add_bot(root: &mut Value, names: &[String], v: &Values) -> Result<()> {
 		!names.is_empty() || root.get("server").is_some() || root.get("listeners").is_some(),
 		"Сначала настройте вход или туннель"
 	);
-	ensure!(
-		root.get("telegram").is_none(),
-		"В этом профиле уже есть бот"
-	);
+	ensure!(root["telegram"].is_null(), "В этом профиле уже есть бот");
 	let admins = list(required(v, "admins")?)
 		.into_iter()
 		.map(str::parse::<i64>)
@@ -1452,11 +1452,37 @@ upstreams: [{type: direct}]";
 		let names = ["expanded-name".to_owned()];
 		let mut root = json!({
 			"upstreams": [{"name": "${EXIT_NAME}", "type": "direct"}],
+			"management": {"agent": {}},
 			"socks": {"listen": "127.0.0.1:1080"}
 		});
 		assert_eq!(routes(&mut root, &names, "")?, ["${EXIT_NAME}"]);
 		add_upstream(&mut root, &names, json!({"name":"next", "type":"direct"}))?;
 		assert_eq!(root["socks"]["via"], json!(["${EXIT_NAME}"]));
+		assert_eq!(root["management"]["agent"]["via"], json!(["${EXIT_NAME}"]));
+		Ok(())
+	}
+
+	#[test]
+	fn new_direct_listener_preserves_implicit_and_explicit_agent_routes() -> Result<()> {
+		let cfg = "socks: {listen: '127.0.0.1:1081'}
+upstreams:
+  - {name: relay, type: http, address: '127.0.0.1:8080'}
+  - {name: backup, type: socks5, address: '127.0.0.1:8081'}
+management:
+  agent:
+    url: 'https://hub.example.org'
+    token: 'test-agent-token-1234'";
+		for (via, expected) in [
+			("", json!(["relay", "backup"])),
+			("via: null", json!(["relay", "backup"])),
+			("via: [backup]", json!(["backup"])),
+		] {
+			let original = format!("{cfg}\n    {via}");
+			let yaml = draft("local", &[("via", "direct")], &original)?;
+			let root: Value = noyalib::from_str(&yaml)?;
+			assert_eq!(root["management"]["agent"]["via"], expected);
+			assert_eq!(root["listeners"][0]["via"], json!(["direct"]));
+		}
 		Ok(())
 	}
 
@@ -1467,6 +1493,14 @@ upstreams: [{type: direct}]";
 		let root: Value = noyalib::from_str(&result)?;
 		assert_eq!(root["socks"]["via"], json!(["1"]));
 		assert_eq!(root["telegram"]["via"], json!(["1"]));
+		let base = "socks: {listen: '127.0.0.1:1081'}\nupstreams: [{type: direct}]\ntelegram: null";
+		let bot = draft(
+			"telegram",
+			&[("token", "123:fixture"), ("admins", "42")],
+			base,
+		)?;
+		let doc: Value = noyalib::from_str(&bot)?;
+		assert_eq!(doc["telegram"]["admins"], json!([42]));
 		Ok(())
 	}
 

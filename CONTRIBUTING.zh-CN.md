@@ -9,7 +9,7 @@
 所有命令均在仓库根目录下执行。
 
 ## 在哪里修改代码
-Cargo 工作区根目录包含 `retriever_core` 库（`src/lib.rs`）和 Linux CLI（`src/main.rs`）。`src/engine.rs` 可在不启用 Telegram 的情况下管理入口、出口、统计数据和临时配置。Cargo 默认构建服务器包。[桌面应用](desktop/README.zh-CN.md)单独构建。各平台依赖及打包命令见[工作流](.github/workflows/build.yml)。Rust 覆盖率任务统计服务器和共享库，桌面应用另有独立测试和 Linux amd64 上的 Xvfb 界面测试。
+Cargo 工作区根目录包含 `retriever_core` 库（`src/lib.rs`）和 Linux CLI（`src/main.rs`）。`src/engine.rs` 可在不启用 Telegram 的情况下管理入口、出口、统计数据和临时配置。Cargo 默认构建服务器包。[桌面应用](desktop/README.zh-CN.md)单独构建。各平台依赖及打包命令见[工作流](.github/workflows/build.yml)。Rust 覆盖率任务统计服务器和共享库，桌面应用另有独立测试和 Linux amd64 上的 Xvfb 界面测试。界面测试使用 `xdotool` 激活窗口并模拟键盘输入，通过 AT-SPI 检查焦点和未遮蔽字段的内容。
 
 [Android](android/README.zh-CN.md#构建) 的 Kotlin 服务通过 `android/native` 中的 JNI 调用 Rust。[Mac VPN](desktop/README.zh-CN.md#构建-vpn-版本) 的系统扩展及激活代码位于 `desktop/apple`。启用 `build_macos` 将单独检查扩展。未提供描述文件时，DMG 不包含扩展。
 

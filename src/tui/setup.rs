@@ -81,7 +81,7 @@ fn summary(yaml: &str, check: bool) -> Result<String> {
 	for (name, kind) in layout.exits {
 		lines.push(format!("Выход · {name} · {kind}"));
 	}
-	if value.get("telegram").is_some() {
+	if value.get("telegram").is_some_and(|bot| !bot.is_null()) {
 		lines.push("Администраторы бота Telegram получат управление и доступ к секретам.".into());
 	}
 	Ok(lines.join("\n"))
@@ -613,6 +613,7 @@ mod tests {
 	fn review_identifies_network_exposure_and_rejects_open_proxy() -> Result<()> {
 		let yaml = "upstreams: [{type: direct}]\nsocks: {listen: '0.0.0.0:1080', auth: {username: reader,password: secret}}";
 		let text = summary(yaml, false)?;
+		assert_eq!(summary(&format!("{yaml}\ntelegram: null"), false)?, text);
 		assert!(text.contains("Доступны из сети"));
 		assert!(!text.contains("secret"));
 		assert!(

@@ -9,7 +9,7 @@ Building on Linux requires Rust, a C compiler, and CMake. The repository pins Ru
 Run all commands from the repository root.
 
 ## Where to make changes
-The workspace root contains the `retriever_core` library (`src/lib.rs`) and Linux CLI (`src/main.rs`). The `src/engine.rs` module manages listeners, upstreams, statistics and temporary configurations with or without Telegram. Cargo builds the server package by default. Build the [native desktop app](desktop/README.en.md) separately. See the [workflow](.github/workflows/build.yml) for platform dependencies and packaging commands. The Rust coverage job measures the server and shared library. Desktop runs separate tests and a GUI smoke test under Xvfb on Linux amd64.
+The workspace root contains the `retriever_core` library (`src/lib.rs`) and Linux CLI (`src/main.rs`). The `src/engine.rs` module manages listeners, upstreams, statistics and temporary configurations with or without Telegram. Cargo builds the server package by default. Build the [native desktop app](desktop/README.en.md) separately. See the [workflow](.github/workflows/build.yml) for platform dependencies and packaging commands. The Rust coverage job measures the server and shared library. Desktop runs separate tests and a GUI smoke test under Xvfb on Linux amd64. The GUI test uses `xdotool` to focus the window and type into fields. It uses AT-SPI to check focus and the contents of unmasked fields.
 
 On [Android](android/README.en.md#build) the Kotlin service calls Rust through JNI in `android/native`. The [Mac VPN](desktop/README.en.md#building-with-vpn) system extension and its activation code live in `desktop/apple`. The `build_macos` option checks the extension separately. Without provisioning profiles the DMG omits it.
 

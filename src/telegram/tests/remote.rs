@@ -34,9 +34,7 @@ fn permissions(role: Role) -> Capabilities {
 
 impl Chat {
 	async fn start(role: Role) -> Result<Self> {
-		let addr = tokio::net::TcpListener::bind("127.0.0.1:0")
-			.await?
-			.local_addr()?;
+		let (addr, _reserved) = crate::ssh::tests::reserve_tcp()?;
 		let doc = wizard::parse(&format!(
 			r#"
 telegram: {{token: '123:SECRET', admins: [17, 18], transport: direct}}

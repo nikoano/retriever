@@ -73,6 +73,8 @@ management:
 
 The [YAML](../../examples/configs/management-agent.yaml) and [ENV](../../examples/configs/management-agent.env) examples start local SOCKS5 and report directly. To reuse an existing profile, add `management.agent` and list the profile's upstream names in `via`. With no `via`, all configured upstreams are tried in order. At least one upstream is required. Reporting opens no client listener.
 
+Adding an upstream through the Desktop wizard or `retr setup` preserves the Agent route. If `management.agent.via` is missing, the wizard fills it with the original upstream names in their original order. An explicit list stays unchanged.
+
 From the project root, check the configurations with the variables for each example. On the server and client start the corresponding configuration separately by replacing `check` with `run`. Checking a configuration does not register the client. Look for its first report on the dashboard or under **Экземпляры** (Instances) in the Telegram bot.
 
 ```sh
