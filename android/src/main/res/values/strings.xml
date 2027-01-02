@@ -51,4 +51,26 @@
 	<string name="errors">Errors</string>
 	<string name="stop_first">Disconnect to edit profiles</string>
 	<string name="name">Profile name</string>
+	<string name="updates">Updates</string>
+	<string name="update_daily">Check daily</string>
+	<string name="update_direct">Direct</string>
+	<string name="update_mirror">Retriever mirror · leave blank for GitHub</string>
+	<string name="update_user">Mirror username</string>
+	<string name="update_password">Mirror password</string>
+	<string name="update_check">Check for updates</string>
+	<string name="update_saved">Checks use saved settings.</string>
+	<string name="update_disconnect">Disconnect before updating</string>
+	<string name="update_wait">Checking release…</string>
+	<string name="update_error">Update check failed</string>
+	<string name="update_available">Update available · %1$s</string>
+	<string name="update_current">Up to date</string>
+	<string name="update_prompt">Download the APK and open the system installer?\n%1$s → %2$s</string>
+	<string name="update_install">Download</string>
+	<string name="update_permission">Allow installs from Retriever, then retry.</string>
+	<string name="update_auto">Auto</string>
+	<string name="update_profile">Profile only</string>
+	<string name="update_hint">Auto uses the selected profile, or connects directly if there is no profile.</string>
+	<string name="update_settings_error">Check the HTTPS mirror URL, credentials and profile selection.</string>
+	<string name="update_download_error">Could not download or verify the APK.</string>
+	<string name="update_rejected">Incompatible APK. Check the version and signing key.</string>
 </resources>

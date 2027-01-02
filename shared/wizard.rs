@@ -678,6 +678,11 @@ fn add_upstream(root: &mut Value, names: &[String], entry: Value) -> Result<()> 
 		{
 			pin(bot);
 		}
+		if let Some(updates) = root.get_mut("updates")
+			&& updates["transport"] != "direct"
+		{
+			pin(updates);
+		}
 		if let Some(agent) = root.pointer_mut("/management/agent") {
 			pin(agent);
 		}
@@ -1453,12 +1458,14 @@ upstreams: [{type: direct}]";
 		let mut root = json!({
 			"upstreams": [{"name": "${EXIT_NAME}", "type": "direct"}],
 			"management": {"agent": {}},
+			"updates": {"transport":"upstreams"},
 			"socks": {"listen": "127.0.0.1:1080"}
 		});
 		assert_eq!(routes(&mut root, &names, "")?, ["${EXIT_NAME}"]);
 		add_upstream(&mut root, &names, json!({"name":"next", "type":"direct"}))?;
 		assert_eq!(root["socks"]["via"], json!(["${EXIT_NAME}"]));
 		assert_eq!(root["management"]["agent"]["via"], json!(["${EXIT_NAME}"]));
+		assert_eq!(root["updates"]["via"], json!(["${EXIT_NAME}"]));
 		Ok(())
 	}
 

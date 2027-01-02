@@ -14,6 +14,7 @@ const text={
 	partial:['Partial report. The agent reached its detail limit.','Неполный отчёт. Агент достиг лимита детализации.','报告不完整。代理端已达到详细数据上限。'],
 	previous:['Showing the last report. Readings may be out of date.','Показан последний отчёт. Данные могут быть устаревшими.','正在显示上次报告，数据可能已过时。'],
 	missing:['Agent unavailable. Choose a different instance.','Агент недоступен. Выберите другой экземпляр.','代理端不可用，请选择其他实例。'],
+	update:['Retriever update available','Доступно обновление Retriever','Retriever 有新版本'],
 	readonly:['Read only','Только чтение','只读'],
 	theme:['Switch theme','Сменить тему','切换主题'],
 	trial:['Temporary configuration in use','Работает временная конфигурация','当前使用临时配置'],
@@ -254,6 +255,8 @@ function render(){
 	renderFleet();
 	el('content').hidden=!stats?.current;
 	el('trial').hidden=!stats?.temporary;
+	el('update').hidden=!hub?.availableUpdate||!!instance;
+	el('nextVersion').textContent=hub?.availableUpdate?'v'+hub.availableUpdate:'';
 	el('version').textContent=el('smallVersion').textContent=hub?.version?'v'+hub.version:'';
 	el('uptime').textContent=stats?.current?tr('uptime')+' · '+duration(stats.uptimeSecs):'';
 	const stale=instance&&agents?.some(a=>a.name===instance&&['stale','offline'].includes(a.state));
@@ -417,7 +420,7 @@ async function reload(){
 		const data=await response.json();
 		if(pending!==token)return;
 		if((data.instance||'')!==instance||instance&&!data.instances?.some(a=>a.name===instance))throw Error();
-		if(!instance)hub={name:'',state:'online',os:data.os,arch:data.arch,version:data.version};
+		if(!instance)hub={name:'',state:'online',os:data.os,arch:data.arch,version:data.version,availableUpdate:data.availableUpdate};
 		agents=data.instances;
 		stats=data;
 		missing=false;failed=false;updatedAt=Date.now();

@@ -4,7 +4,8 @@ use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader};
 use tokio::io::AsyncWriteExt;
 
-const REPOSITORY: &str = "nikoano/retriever";
+pub(super) use releases::version;
+use retriever_core::updates::{self as releases, REPOSITORY};
 const CHECKSUMS: &str = "SHA256SUMS";
 const BUNDLE: &str = "SHA256SUMS.sigstore.json";
 const MANIFEST_LIMIT: u64 = 1024 * 1024;
@@ -44,6 +45,7 @@ struct Source {
 	base: Url,
 	pinned: Option<Version>,
 	github: bool,
+	index: Option<Url>,
 }
 
 impl Source {
@@ -80,8 +82,19 @@ impl Source {
 			base,
 			pinned,
 			github,
+			index: None,
 		})
 	}
+	fn retriever(mirror: &str) -> Result<Self> {
+		let root = releases::mirror_base(mirror)?.join(&format!("{REPOSITORY}/releases/"))?;
+		Ok(Self {
+			base: root.join("download/")?,
+			index: Some(root.join("latest/download/latest.txt")?),
+			github: false,
+			pinned: None,
+		})
+	}
+
 	fn release(&self, desired: &Version) -> Result<Url> {
 		ensure!(
 			self.pinned.as_ref().is_none_or(|v| v == desired),
@@ -124,7 +137,11 @@ impl Source {
 				.as_str()
 				.context("GitHub не вернул тег релиза")?)?
 		} else {
-			let (data, _) = get(self.base.join("latest.txt")?, MANIFEST_LIMIT).await?;
+			let (data, _) = get(
+				self.index.clone().unwrap_or(self.base.join("latest.txt")?),
+				MANIFEST_LIMIT,
+			)
+			.await?;
 			tag(std::str::from_utf8(&data)?.trim())?
 		};
 		if &candidate <= current {
@@ -144,22 +161,85 @@ fn tag(text: &str) -> Result<Version> {
 	version(text.strip_prefix('v').context("Ожидается тег vX.Y.Z")?)
 }
 
-pub(super) fn version(text: &str) -> Result<Version> {
-	let v = Version::parse(text).context("Ожидается стабильная версия X.Y.Z")?;
-	ensure!(
-		v.pre.is_empty() && v.build.is_empty(),
-		"Ожидается стабильная версия X.Y.Z"
-	);
-	Ok(v)
+// Весь сеанс, включая запрос Cosign к Sigstore, использует выбранный маршрут.
+struct Session {
+	source: Source,
+	client: Client,
+	proxy: String,
+	_route: releases::Client,
 }
 
-fn client(proxy: &str) -> Result<Client> {
+impl Session {
+	async fn open(
+		options: &crate::controller::Options,
+		yaml: &str,
+		automatic: bool,
+	) -> Result<Option<Self>> {
+		let mut cfg = if yaml.trim().is_empty() {
+			Default::default()
+		} else {
+			releases::Client::config(&retriever_core::engine::document(yaml)?)?
+		};
+		if automatic && !cfg.updates.enabled {
+			return Ok(None);
+		}
+		if options.update_direct || !options.update_proxy.is_empty() {
+			cfg.updates.transport = releases::Transport::Direct;
+			cfg.updates.via = None;
+		}
+		let route = releases::Client::new(cfg)?;
+		let (source, auth) = if !options.update_mirror.trim().is_empty() {
+			let url = &options.update_mirror;
+			let source = if options.retriever_mirror {
+				Source::retriever(url)?
+			} else {
+				Source::new(url)?
+			};
+			(source, None)
+		} else if let Some(url) = &route.options.mirror {
+			(
+				Source::retriever(url)?,
+				route
+					.options
+					.auth
+					.as_ref()
+					.map(|a| (&*a.username, &*a.password)),
+			)
+		} else {
+			(Source::new("")?, None)
+		};
+		let proxy = route
+			.proxy()
+			.await?
+			.unwrap_or_else(|| options.update_proxy.clone());
+		let client = client(&proxy, auth)?;
+		Ok(Some(Self {
+			source,
+			client,
+			proxy,
+			_route: route,
+		}))
+	}
+}
+
+fn client(proxy: &str, auth: Option<(&str, &str)>) -> Result<Client> {
 	let mut builder = Client::builder()
 		.user_agent(concat!("RetrieverDesktop/", env!("CARGO_PKG_VERSION")))
 		.no_proxy()
 		.https_only(true)
 		.connect_timeout(Duration::from_secs(20))
 		.timeout(Duration::from_secs(600));
+	if let Some((user, password)) = auth {
+		use base64::Engine;
+		let value = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{password}"));
+		let mut header = reqwest::header::HeaderValue::from_str(&format!("Basic {value}"))?;
+		header.set_sensitive(true);
+		let mut headers = reqwest::header::HeaderMap::new();
+		headers.insert(reqwest::header::AUTHORIZATION, header);
+		builder = builder
+			.default_headers(headers)
+			.redirect(reqwest::redirect::Policy::none());
+	}
 	if !proxy.trim().is_empty() {
 		builder = builder.proxy(
 			Proxy::all(proxy.trim())
@@ -300,6 +380,16 @@ fn verifier(
 	] {
 		cmd.env_remove(name);
 	}
+	for key in [
+		"HTTP_PROXY",
+		"HTTPS_PROXY",
+		"http_proxy",
+		"https_proxy",
+		"NO_PROXY",
+		"no_proxy",
+	] {
+		cmd.env_remove(key);
+	}
 	match trust {
 		Trust::Online(proxy) if !proxy.is_empty() => {
 			cmd.env("HTTPS_PROXY", proxy).env("NO_PROXY", "");
@@ -357,9 +447,16 @@ pub(super) fn validate(dir: &Path, asset: &str) -> Result<()> {
 	Ok(())
 }
 
-pub async fn check(mirror: &str, proxy: &str) -> Result<Option<String>> {
-	let source = Source::new(mirror)?;
-	let client = client(proxy)?;
+pub async fn check(
+	options: &crate::controller::Options,
+	yaml: &str,
+	automatic: bool,
+) -> Result<Option<String>> {
+	let Some(session) = Session::open(options, yaml, automatic).await? else {
+		return Ok(None);
+	};
+	let source = &session.source;
+	let client = &session.client;
 	#[cfg(target_os = "macos")]
 	let dmg = Some(Format::Dmg.asset()?);
 	#[cfg(not(target_os = "macos"))]
@@ -367,7 +464,7 @@ pub async fn check(mirror: &str, proxy: &str) -> Result<Option<String>> {
 	let latest = tokio::time::timeout(
 		Duration::from_secs(30),
 		source.update(&version(VERSION)?, dmg.as_deref(), |url, limit| {
-			metadata(&client, url, limit)
+			metadata(client, url, limit)
 		}),
 	)
 	.await
@@ -398,7 +495,11 @@ impl Prepared {
 	}
 }
 
-pub async fn prepare_update(desired: &str, mirror: &str, proxy: &str) -> Result<Prepared> {
+pub async fn prepare_update(
+	desired: &str,
+	options: &crate::controller::Options,
+	yaml: &str,
+) -> Result<Prepared> {
 	let v = version(desired)?;
 	ensure!(
 		v > version(VERSION)?,
@@ -406,8 +507,12 @@ pub async fn prepare_update(desired: &str, mirror: &str, proxy: &str) -> Result<
 	);
 	let format = platform::format()?;
 	let asset = format.asset()?;
-	let url = Source::new(mirror)?.release(&v)?;
-	let client = client(proxy)?;
+	let session = Session::open(options, yaml, false)
+		.await?
+		.context("Нет маршрута обновления")?;
+	let url = session.source.release(&v)?;
+	let client = &session.client;
+	let proxy = &session.proxy;
 	let guard = tokio::task::spawn_blocking(operation_lock).await??;
 	cosign()?;
 	let dir = stage()?;
@@ -643,8 +748,46 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn retriever_mirror_uses_release_assets_and_the_profile_route() -> Result<()> {
+		let options = crate::controller::Options::default();
+		let yaml = "updates: {mirror: https://mirror.example.org, via: [relay], auth: {username: user, password: secret}}\nupstreams: [{name: relay, type: http, address: '127.0.0.1:1'}]";
+		let session = Session::open(&options, yaml, false).await?.unwrap();
+		assert!(session.proxy.starts_with("http://update:"));
+		let found = session
+			.source
+			.update(&version("1.0.0")?, None, async |url: Url, _| {
+				assert_eq!(
+					url.as_str(),
+					"https://mirror.example.org/nikoano/retriever/releases/latest/download/latest.txt"
+				);
+				Ok((b"v1.2.0\n".to_vec(), false))
+			})
+			.await?
+			.unwrap();
+		assert_eq!(
+			session.source.release(&found)?.as_str(),
+			"https://mirror.example.org/nikoano/retriever/releases/download/v1.2.0/"
+		);
+		assert!(
+			Session::open(&options, "updates: {enabled: false}", true)
+				.await?
+				.is_none()
+		);
+		assert!(
+			Session::open(&options, "updates: {transport: upstreams}", false)
+				.await
+				.is_err()
+		);
+		Ok(())
+	}
+
+	#[tokio::test]
 	async fn other_platforms_keep_latest_and_offline_pins() -> Result<()> {
-		assert_eq!(check("https://example.invalid/v0.0.1", "").await?, None);
+		let options = crate::controller::Options {
+			update_mirror: "https://example.invalid/v0.0.1".into(),
+			..Default::default()
+		};
+		assert_eq!(check(&options, "", false).await?, None);
 		let current = version("1.0.0")?;
 		let pinned = Source::new("https://example.invalid/v2.0.0")?;
 		assert_eq!(

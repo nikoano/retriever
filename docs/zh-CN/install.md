@@ -130,6 +130,7 @@ sudo retr restart --instance office
 ## 更新与卸载
 
 ```sh
+retr update --check
 sudo retr update
 ```
 
@@ -137,11 +138,19 @@ sudo retr update
 
 更新时，安装程序会用新的二进制文件验证所有运行中服务的配置，再以原子操作替换旧的二进制文件，并且只重启正在运行的服务。重启后，安装程序会立即检查服务状态。如果发现有服务未运行，安装程序会恢复上一个版本的二进制文件，并尝试用它重启这些服务。
 
+### 检查稳定版
+
+`retr update --check` 只检查版本，不下载软件包、不替换文件，也不重启服务。`retr tui` 中的更新项会先检查版本，再请求确认更新全部实例。执行 `sudo retr update` 即表示确认。常规更新跳过相同或更早的版本。如果确认后版本发生变化，需要重新检查。通过本地通道检测到正在限时试用的实例时，安装将停止。
+
+检查需要 GitHub 或镜像。安装需要 `PATH` 中的 Cosign 3 以及对 Sigstore 的访问。程序会验证 SHA-256、二进制文件签名和发行标签，在锁定后再次核对已安装版本。下载在停止服务之前完成。路由设置依次来自 `-c`、`RETR_CONFIG` 或已安装的 `/etc/retriever/config.yaml`。例如 `sudo retr update --check -c /etc/retriever/office.yaml` 选择 office 的路由，所有实例仍共用一个二进制文件。密钥相对路径以当前工作目录为准。
+
+`retr run` 在启动一分钟后及此后每天使用启动配置检查一次。发现新版本时，日志（包括容器日志）、Telegram 主菜单和本地网页面板会显示版本号。Telegram 和 Hub 不执行安装。Docker 或 Kubernetes 按常规流程替换容器并保留卷。发布通知不代表镜像标签 `latest` 已经更新。
+
 ### 选择更新来源
 
 `update` 需要 util-linux 或 BusyBox 提供的 `flock`。更新或回滚过程中再次执行 `update` 会报错。安装程序退出时会自动释放锁。
 
-`update` 默认使用 GitHub 上的最新版本。从 0.8.0 开始，可以选择以下两种其他来源之一。更新旧版本时，可以下载并验证 0.8.0 或更高版本的 `install.sh`，然后将相同参数传给 `sudo sh install.sh update`。
+未配置 `updates.mirror` 时，默认来源为 GitHub 上的最新稳定版。从 0.8.0 开始，可以选择以下两种其他来源之一。更新旧版本时，可以下载并验证 0.8.0 或更高版本的 `install.sh`，然后将相同参数传给 `sudo sh install.sh update`。
 
 离线更新时，请使用与本机架构匹配且来源可信的本地二进制文件。以下 amd64 示例假设已验证文件的真实性。使用 `--from` 时，安装程序会跳过校验和文件与签名的下载。它只复制普通文件，拒绝符号链接。即使所有实例都已停止，也会以服务用户身份运行版本检查。
 

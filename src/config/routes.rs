@@ -8,6 +8,7 @@ use std::{
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Raw {
+	updates: crate::updates::Config,
 	telegram: Option<crate::telegram::Config>,
 	management: Option<crate::management::Config>,
 	#[serde(with = "awhile::serde")]
@@ -320,6 +321,7 @@ impl TryFrom<Raw> for Config {
 		}
 		let short = SHORT_FORMS.map(|(name, kind, take)| (name, kind, take(&mut raw)));
 		let mut cfg = Config {
+			updates: raw.updates,
 			telegram: raw.telegram,
 			management: raw.management.unwrap_or_default(),
 			shutdown_timeout: raw.shutdown_timeout,

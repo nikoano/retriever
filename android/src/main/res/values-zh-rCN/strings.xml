@@ -51,4 +51,26 @@
 	<string name="errors">错误</string>
 	<string name="stop_first">断开后可编辑配置</string>
 	<string name="name">配置名称</string>
+	<string name="updates">更新</string>
+	<string name="update_daily">每天检查</string>
+	<string name="update_direct">直连</string>
+	<string name="update_mirror">Retriever 镜像 · 留空使用 GitHub</string>
+	<string name="update_user">镜像用户名</string>
+	<string name="update_password">镜像密码</string>
+	<string name="update_check">检查更新</string>
+	<string name="update_saved">检查使用已保存的设置。</string>
+	<string name="update_disconnect">更新前请先断开连接</string>
+	<string name="update_wait">正在检查版本…</string>
+	<string name="update_error">检查更新失败</string>
+	<string name="update_available">有新版本 %1$s</string>
+	<string name="update_current">已是最新版本</string>
+	<string name="update_prompt">下载 APK 并打开系统安装程序？\n%1$s → %2$s</string>
+	<string name="update_install">下载</string>
+	<string name="update_permission">请允许 Retriever 安装应用后重试。</string>
+	<string name="update_auto">自动</string>
+	<string name="update_profile">仅使用配置</string>
+	<string name="update_hint">自动模式使用所选配置，无配置时直连。</string>
+	<string name="update_settings_error">请检查 HTTPS 镜像地址、凭据和所选配置。</string>
+	<string name="update_download_error">无法下载或校验 APK。</string>
+	<string name="update_rejected">APK 不兼容，请检查版本和签名密钥。</string>
 </resources>

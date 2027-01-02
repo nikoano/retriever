@@ -6,6 +6,10 @@ Android 10 or later, ARM64 and x86-64. The Kotlin app sends packets from Android
 
 ## Installation and updates
 
+**Updates** checks GitHub Releases manually or daily while the app is open and disconnected. Daily checks can be disabled. Auto uses the selected profile or connects directly when no profile exists. Profile only prevents a direct fallback. A Retriever mirror uses its HTTPS root and optional credentials. Checks use saved settings.
+
+After confirmation, the app downloads the APK for the selected release and checks SHA-256, package identity, version and signing certificate before opening the system installer. Android may request permission to install apps from Retriever. A signature mismatch leaves the installed app and its profiles untouched.
+
 Starting with version 1.0.0, the **Assets** section of each [GitHub release](https://github.com/nikoano/retriever/releases) provides one `retriever-android.apk` for `arm64-v8a` and `x86_64`. For [Cosign verification](../SECURITY.en.md#verifying-a-release), the inputs are the selected release tag and `asset=retriever-android.apk`.
 
 **When the release notes mention a temporary key, the next build requires a reinstall.** [Android compares signing certificates](https://developer.android.com/studio/publish/app-signing#considerations) during updates. Switching keys, including moving from a temporary to a persistent key, requires uninstalling the previous app. Uninstalling erases local profiles. The original connection links, settings and Hub token need a separate, secure backup before removal.

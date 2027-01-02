@@ -40,6 +40,30 @@ private struct Home: View {
 	@State private var importing = false
 	@State private var editing: Profile?
 	@State private var removing: Profile?
+	@AppStorage("checkUpdates") private var checkUpdates = true
+	@AppStorage("lastUpdateCheck") private var lastUpdateCheck = 0.0
+	@AppStorage("availableUpdate") private var availableUpdate = ""
+	@State private var checking = false
+
+	private func checkRelease(manual: Bool) async {
+		guard model.loaded, !checking, !model.running else { return }
+		let now = Date().timeIntervalSince1970
+		guard manual || (checkUpdates && now - lastUpdateCheck >= 86400) else { return }
+		checking = true
+		defer { checking = false }
+		lastUpdateCheck = now
+		let link = model.library.current?.settings.link ?? ""
+		guard let data = await Task.detached(operation: {
+			try? Core.call("updates", Data(link.utf8))
+		}).value, let version = String(data: data, encoding: .utf8) else {
+			if manual { model.notice = text("Ошибка проверки обновлений", "Update check failed", "检查更新失败") }
+			return
+		}
+		availableUpdate = version
+		if manual && version.isEmpty {
+			model.notice = text("Новых версий нет", "Up to date", "已是最新版本")
+		}
+	}
 
 	var body: some View {
 		NavigationStack {
@@ -58,6 +82,12 @@ private struct Home: View {
 				}
 			}
 			.navigationTitle("Retriever")
+			.task(id: model.loaded && !model.running && checkUpdates) {
+				while !Task.isCancelled {
+					await checkRelease(manual: false)
+					try? await Task.sleep(nanoseconds: 3600_000_000_000)
+				}
+			}
 			.toolbar {
 				ToolbarItem(placement: .primaryAction) {
 					if model.busy { ProgressView() }
@@ -83,6 +113,16 @@ private struct Home: View {
 	}
 
 	@ViewBuilder private var profiles: some View {
+		Section(text("Обновления", "Updates", "更新")) {
+			Toggle(text("Проверять ежедневно", "Check daily", "每天检查"), isOn: $checkUpdates)
+			if let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+				availableUpdate.compare(installed, options: .numeric) == .orderedDescending {
+				Text(text("Доступна версия ", "Version available ", "新版本 ") + availableUpdate)
+			}
+			Button(text("Проверить обновления", "Check for updates", "检查更新")) {
+				Task { await checkRelease(manual: true) }
+			}.disabled(!model.loaded || model.running || checking)
+		}
 		Section(text("Профили", "Profiles", "配置")) {
 			ForEach(model.library.profiles) { profile in
 				Button {

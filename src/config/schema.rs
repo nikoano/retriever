@@ -222,6 +222,13 @@ fn object(path: &[&str]) -> Value {
 			spec["dependentSchemas"] =
 				json!({"profiles":{"required":["role"],"properties":{"role":{"const":"admin"}}}});
 		}
+		["updates", "auth"] => required.extend(["username", "password"]),
+		["updates"] => {
+			spec["dependentRequired"] = json!({"auth":["mirror"]});
+			spec["properties"]["via"]["minItems"] = json!(1);
+			spec["properties"]["via"]["uniqueItems"] = json!(true);
+			spec["not"] = json!({"required":["transport","via"],"properties":{"transport":{"const":"direct"}}});
+		}
 		["telegram"] => required.extend(["token", "admins"]),
 		["cache"] => {
 			spec["if"] = json!({"required":["enabled"],"properties":{"enabled":{"const":true}}});

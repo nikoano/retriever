@@ -101,6 +101,13 @@ fn run<D: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin + 'static>
 fn execute(action: &str, data: &str, flow: *mut c_void) -> Result<String> {
 	let ok = || Ok("{}".to_owned());
 	match action {
+		"updates" => {
+			let client = retriever_core::updates::Client::mobile(data, Default::default())?;
+			return Ok(RUNTIME
+				.block_on(client.available())?
+				.map(|v| v.to_string())
+				.unwrap_or_default());
+		}
 		"import" => return profile::mobile_connections(data),
 		"connectionAvailable" => return Ok(profile::connection_available(data)?.to_string()),
 		"meetingLink" => return profile::meeting_link(data)?.context("no meeting settings"),

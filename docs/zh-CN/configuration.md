@@ -362,6 +362,32 @@ retriever check -c examples/configs/turn-meeting.yaml
 
 如果 0.27–0.29 版配置中包含 `credentials`，请将此配置块替换为 `auth`，并填写自有 TURN 服务器的用户名和密码。
 
+## Retriever 更新
+
+`updates.enabled` 默认为 `true`，控制后台检查。关闭后仍可手动检查。默认来源是 GitHub Releases。使用其他 Retriever 镜像时，`mirror` 为 HTTPS 根地址，例如 `https://mirror.example.org`。URL 不能包含凭据、查询参数或片段。私有镜像可用 `auth` 配置凭据。
+
+`transport: auto` 按声明顺序使用出口，未配置出口时直连。`upstreams` 要求至少有一个出口。`via` 限制可用出口并指定顺序。除非选中了 `type: direct`，所有出口失败时不会回退到直连。`transport: direct` 不允许 `via`。示例假定已配置 `fi` 和 `de`。
+
+```yaml
+updates:
+  enabled: true
+  transport: auto
+  via: [fi, de]
+  mirror: https://mirror.example.org
+  auth: {username: reader, password: "${MIRROR_PASSWORD}"}
+```
+
+```sh
+RETR_UPDATES__ENABLED=true
+RETR_UPDATES__TRANSPORT=auto
+RETR_UPDATES__VIA='[fi, de]'
+RETR_UPDATES__MIRROR=https://mirror.example.org
+RETR_UPDATES__AUTH__USERNAME=reader
+RETR_UPDATES__AUTH__PASSWORD="${MIRROR_PASSWORD}"
+```
+
+镜像从 `/nikoano/retriever/releases/latest/download/latest.txt` 提供标签，文件取自指定版本的 `/nikoano/retriever/releases/download/vX.Y.Z/`。缺少 `latest.txt` 的发行版无法通过这种方式发现。镜像失败时不会改用 GitHub。Cosign 可能需要通过同一路由访问 Sigstore。详见[安装说明](install.md)。
+
 ## DNS
 
 顶层 `dns` 配置段控制出站连接的域名解析。要接收设备发来的 DNS 查询，请单独配置 [SmartDNS](smart-dns.md)。

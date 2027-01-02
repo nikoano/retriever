@@ -72,11 +72,9 @@ struct Launch {
 	#[cfg(windows)]
 	#[arg(long, exclusive = true, help = "Удалить службу Windows")]
 	remove_service: bool,
-	#[cfg(not(windows))]
 	#[arg(long, exclusive = true, hide = true, num_args = 2, action = clap::ArgAction::Set, value_names = ["ACTION", "STAGE"])]
 	desktop_maintenance: Vec<String>,
-	#[cfg_attr(not(windows), arg(long, exclusive = true, hide = true))]
-	#[cfg_attr(windows, arg(skip))]
+	#[arg(long, exclusive = true, hide = true, value_parser=install::stage_name)]
 	desktop_restarted: Option<String>,
 }
 
@@ -109,7 +107,6 @@ fn run(launch: &Launch) -> Result<()> {
 	if service::dispatch(launch)? {
 		return Ok(());
 	}
-	#[cfg(not(windows))]
 	if install::startup(launch)? {
 		return Ok(());
 	}

@@ -195,7 +195,22 @@ for init in systemd openrc; do
 	if sh /install.sh update; then exit 1; fi
 	cmp /signed /usr/local/bin/retriever
 	rm /bad-signature
+	# Тот же релиз и более старый кандидат оставляют прежний бинарник и службу на месте.
+	: > /log
 	sh /install.sh update
+	cmp /signed /usr/local/bin/retriever
+	sed -i 's/retriever 1.2.3/retriever 1.2.2/' /artifact
+	rm /bin/cosign
+	sh /install.sh update
+	cmp /signed /usr/local/bin/retriever
+	if grep -q restart /log; then exit 1; fi
+	sh /install.sh update --from /artifact
+	cp /artifact /saved-update
+	ln -s fake /bin/cosign
+	sed -i 's/retriever 1.2.2/retriever 1.2.3/' /artifact
+	reject_update --from /artifact --expected 1.2.1 1.2.3
+	reject_update --from /artifact --expected 1.2.2 1.2.4
+	sh /install.sh update --from /artifact --expected 1.2.2 1.2.3
 	cmp /artifact /usr/local/bin/retriever
 	# Собственный маршрут GitHub Releases. Ожидается исходная identity workflow.
 	mirror=https://mirror.example.org/nikoano/retriever/releases/download/v1.2.3
@@ -362,8 +377,9 @@ for init in systemd openrc; do
 	sh /install.sh stop --instance test
 	test ! -e "/run/$named"
 	# Предыдущие версии устанавливали службу без контрольной суммы бинарника.
+	sed 's/retriever 1.2.3/retriever 1.1.12/' /artifact > /old
+	sh /install.sh update --from /old
 	rm /etc/retriever/.binary-sha256
-	cp /artifact /old
 	chmod 600 /etc/retriever/config.yaml
 	if sh /install.sh update; then exit 1; fi
 	chmod 640 /etc/retriever/config.yaml
@@ -409,7 +425,7 @@ for init in systemd openrc; do
 		touch /etc/conf.d/retriever
 	fi
 	touch /expect-env
-	RETR_MIRROR__AUTH__PASSWORD=custom sh /install.sh update
+	RETR_MIRROR__AUTH__PASSWORD=custom sh /install.sh update --from /artifact
 	if [ "$init" = systemd ]; then rmdir "$unit.d"; else rm /etc/conf.d/retriever; fi
 	rm /expect-env
 

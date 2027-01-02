@@ -252,13 +252,17 @@ bash desktop/packaging/macos.sh target/release/retriever-desktop arm64 dist
 
 ## 更新
 
+启用启动时检查后，桌面版每天再次检查。已保存的配置支持[通用配置](../docs/zh-CN/configuration.md)中的 `updates`。`auto` 模式使用当前配置的出口，无需启动本地端口。`updates.enabled: false` 时仍可手动检查。可在设置中选择直连。显式更新代理优先于配置中的路由。
+
+使用 Retriever 的 GitHub Releases 镜像时，启用相应开关并填写 HTTPS 根地址，例如 `https://mirror.example.org`。地址留空时使用 YAML 中的 `updates.mirror` 和 `updates.auth`。配置中的凭据不会发送给其他地址。
+
 可在**设置**中手动检查 GitHub 发行版，也可启用启动时检查。安装更新需要确认。内置更新程序需要 `PATH` 中的 Cosign 3 验证已签名的 `SHA256SUMS`。签名和校验和都通过验证后才能更新。
 
 在 macOS 上，应用会在 GitHub 上查找包含对应架构 DMG 的最新稳定版。使用 HTTPS 镜像时，应用只检查 URL 或 `latest.txt` 指定的版本。只有该版本高于已安装版本且 `SHA256SUMS` 列出了对应架构的 DMG 时，应用才会提示更新。
 
 如使用 HTTPS 镜像，可以指定版本目录 `https://mirror.example.org/v0.15.1`，也可指定镜像根目录，其中的 `latest.txt` 需包含版本标签 `v0.15.1`。每个版本目录需提供以原文件名保存的安装包、`SHA256SUMS` 和 `SHA256SUMS.sigstore.json`。通过已启动的入口下载时，可将更新代理设为 `socks5h://127.0.0.1:1080`。检查更新前请先保存设置。
 
-在 Windows 上，已安装的客户端会停止连接，恢复网络设置，再将经过验证的 MSI 交给 Windows Installer。安装包保留在 `%LOCALAPPDATA%\Retriever\Updates`。安装完成后通过快捷方式打开应用。手动更新时，请先从托盘退出再运行新版 MSI。便携版 EXE 需要手动更新。
+在 Windows 上，已安装的客户端会停止连接，恢复网络设置，再将经过验证的 MSI 交给 Windows Installer。安装包保留在 `%LOCALAPPDATA%\Retriever\Updates`。安装完成后通过快捷方式打开应用。手动更新时，请先从托盘退出再运行新版 MSI。便携版需要应用目录的写入权限。辅助进程在程序退出后替换 EXE，启动失败时会尝试恢复旧文件。Windows 服务单独更新。
 
 更新 AppImage 或 `Retriever.app` 需要对应用目录具有写入权限。新版启动失败或启用自动连接时所选配置启动失败，更新程序会尝试恢复旧版。对于 DEB 和 RPM，应用通过 `xdg-open` 将已验证的包交给系统处理，同时保留在数据目录的 `updates` 子目录中。
 

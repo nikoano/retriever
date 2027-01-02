@@ -508,6 +508,30 @@ async fn control_without_bot_or_dashboard_binds_approval_to_session_and_generati
 }
 
 #[tokio::test]
+async fn update_check_rejects_an_insecure_mirror_without_replacing_files() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let path = dir.path().join("config.yaml");
+	let original = "updates: {mirror: 'http://example.invalid'}";
+	fs::write(&path, original)?;
+	session(
+		dir.path(),
+		"tui",
+		&[("Обновление", "\x1b[Fkk\r"), ("HTTPS", "\rq")],
+	)
+	.await?;
+	let output = cli("update")
+		.arg("--check")
+		.arg("-c")
+		.arg(&path)
+		.output()
+		.await?;
+	assert!(!output.status.success());
+	assert!(String::from_utf8_lossy(&output.stderr).contains("HTTPS"));
+	assert_eq!(fs::read_to_string(path)?, original);
+	Ok(())
+}
+
+#[tokio::test]
 async fn local_menus_use_active_process_and_leave_disk_unchanged() -> Result<()> {
 	let dir = tempfile::tempdir()?;
 	let root = dir.path();

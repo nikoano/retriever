@@ -252,13 +252,17 @@ Reconnecting does not overwrite operating system settings. Normal profile select
 
 ## Updates
 
+With startup checks enabled, Desktop checks again once a day. The `updates` section in the selected [profile](../docs/en/configuration.md) can route downloads through its upstreams before listeners start. With `updates.enabled: false`, checks are manual. Settings can select a direct connection. An explicit update proxy takes priority.
+
+For a Retriever GitHub Releases mirror, enable the corresponding switch and enter its HTTPS root, such as `https://mirror.example.org`. Leave the address blank to use `updates.mirror` and `updates.auth` from YAML. The profile credentials never follow a different address.
+
 **Settings** can check for GitHub releases on demand or at startup. Installation requires confirmation. Built-in updates require Cosign 3 in `PATH` to verify the signed `SHA256SUMS`. Both signature and checksum must pass.
 
 On macOS, the app looks for the newest stable GitHub release with a DMG for your architecture. For an HTTPS mirror it checks only the version in the URL or `latest.txt`. It offers that version if it is newer than the installed one and `SHA256SUMS` lists the matching DMG.
 
 For an HTTPS mirror, specify a version directory like `https://mirror.example.org/v0.15.1` or a root containing `latest.txt` with the release tag `v0.15.1`. Each version directory must contain the original package name, `SHA256SUMS` and `SHA256SUMS.sigstore.json`. To download through a running listener, set an update proxy such as `socks5h://127.0.0.1:1080`. Save the settings before checking.
 
-On Windows, the installed client stops connections, restores network settings and passes the verified MSI to Windows Installer. The package stays in `%LOCALAPPDATA%\Retriever\Updates`. Open the app from its shortcut after installation. To update manually, quit from the tray and run the new MSI. Update the portable EXE manually.
+On Windows, the installed client stops connections, restores network settings and passes the verified MSI to Windows Installer. The package stays in `%LOCALAPPDATA%\Retriever\Updates`. Open the app from its shortcut after installation. To update manually, quit from the tray and run the new MSI. Portable updates require a writable application directory. A helper replaces the EXE after exit and attempts to restore the previous file if startup fails. The Windows service is updated separately.
 
 AppImage and `Retriever.app` updates need write access to the application directory. The updater attempts to restore the previous version if startup fails, including failure to start the selected profile when auto-connect is enabled. For DEB and RPM, the verified package is passed to the system handler via `xdg-open` and retained under `updates` in the data directory.
 

@@ -51,6 +51,7 @@ pub async fn run(document: Value) -> Result<()> {
 
 pub(crate) async fn run_with(document: Value, local: Option<&std::path::Path>) -> Result<()> {
 	let mut cfg = config::parse(&document)?;
+	let updates = cfg.updates.enabled.then(|| document.clone());
 	#[cfg(target_os = "linux")]
 	let reverse = reverse_health::address(&cfg)?;
 	#[cfg(not(target_os = "linux"))]
@@ -72,6 +73,7 @@ pub(crate) async fn run_with(document: Value, local: Option<&std::path::Path>) -
 	if local.is_none() && cfg.telegram.is_none() && !cfg.management.controlled() {
 		let net = crate::prepare_for(&mut cfg, true)?;
 		drop(document);
+		let _monitor = updates.map(|doc| crate::updates::monitor(doc, net.metrics.clone()));
 		let mut worker = Worker::default();
 		tokio::pin!(shutdown);
 		tokio::select! {
@@ -96,6 +98,9 @@ pub(crate) async fn run_with(document: Value, local: Option<&std::path::Path>) -
 		_ = &mut shutdown => return Ok(()),
 		result=Supervisor::new(document, reverse)=>result?,
 	};
+	let _monitor = updates.map(|doc| {
+		crate::updates::monitor(doc, server.control.current().unwrap().net.metrics.clone())
+	});
 	if let Some(bot) = bot {
 		server.attach(bot);
 	}

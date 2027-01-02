@@ -58,14 +58,36 @@ pub fn installed() -> bool {
 }
 
 pub(super) fn format() -> Result<Format> {
-	ensure!(installed(), "Для переносного режима скачайте новый EXE");
-	Ok(Format::Msi)
+	Ok(if installed() {
+		Format::Msi
+	} else {
+		Format::Portable
+	})
 }
 
 pub(super) fn publish(dir: TempDir, format: Format, version: &Version) -> Result<bool> {
 	let asset = format.asset()?;
 	download::verify_offline(dir.path(), version)?;
 	download::validate(dir.path(), &asset)?;
+	if format == Format::Portable {
+		let original = env::current_exe()?;
+		tempfile::tempfile_in(original.parent().context("Нет каталога EXE")?)?;
+		// Windows удерживает запущенный EXE. Храним одну копию вне временного
+		// каталога выпуска, чтобы его можно было удалить сразу после проверки запуска.
+		let helper = updates()?.join("portable-worker.exe");
+		let staged = dir.path().join("worker.exe");
+		fs::copy(&original, &staged)?;
+		fs::rename(staged, &helper)?;
+		Command::new(helper)
+			.env("RETRIEVER_PORTABLE_TARGET", &original)
+			.arg(WORKER)
+			.arg(format!("v{version}"))
+			.arg(dir.path().file_name().unwrap())
+			.spawn()
+			.context("Не удалось запустить обновление EXE")?;
+		let _ = dir.keep();
+		return Ok(true);
+	}
 	// Windows Installer читает пакет после выхода клиента.
 	let msi = updates()?.join(&asset);
 	fs::rename(dir.path().join(asset), &msi)?;
@@ -75,6 +97,39 @@ pub(super) fn publish(dir: TempDir, format: Format, version: &Version) -> Result
 		.spawn()
 		.context("Не удалось запустить Windows Installer")?;
 	Ok(true)
+}
+
+// Выполняется копией текущего клиента вне каталога назначения.
+// Аргументы процесса не дают права на замену произвольного EXE.
+pub(super) fn validate_worker() -> Result<()> {
+	ensure!(
+		env::current_exe()?.canonicalize()?
+			== updates()?.join("portable-worker.exe").canonicalize()?,
+		"Неизвестный процесс обновления"
+	);
+	Ok(())
+}
+
+pub(super) fn apply(dir: &Path, source: &Path, _: &Version) -> Result<()> {
+	let target =
+		PathBuf::from(env::var_os("RETRIEVER_PORTABLE_TARGET").context("Неизвестный путь EXE")?);
+	ensure!(
+		target.is_absolute()
+			&& target
+				.extension()
+				.is_some_and(|s| s.eq_ignore_ascii_case("exe"))
+			&& target.symlink_metadata()?.file_type().is_file()
+			&& download::checksum(&target)? == download::checksum(&env::current_exe()?)?,
+		"Переносной EXE изменился"
+	);
+	let folder = tempfile::tempdir_in(target.parent().context("Нет каталога EXE")?)?;
+	let next = folder.path().join(Format::Portable.asset()?);
+	fs::copy(source, &next)?;
+	ensure!(
+		download::checksum(&next)? == download::checksum(source)?,
+		"Ошибка копирования EXE"
+	);
+	replace(&next, &target, || start(&target, dir), || Ok(()))
 }
 
 #[cfg(test)]
@@ -89,7 +144,14 @@ mod tests {
 		let app = "retriever.exe";
 		assert!(Launch::try_parse_from([app, "--portable"])?.portable);
 		assert!(Launch::try_parse_from([app, "--uninstall"]).is_err());
-		assert!(Launch::try_parse_from([app, WORKER, "install", "stage"]).is_err());
+		assert_eq!(
+			Format::Portable.asset()?,
+			"retriever-desktop-windows-amd64-portable.exe"
+		);
+		assert!(
+			Launch::try_parse_from([app, WORKER, "v2.0.0", "stage-0123456789ABCDEFGHIJKLMN"])
+				.is_ok()
+		);
 		assert!(Launch::try_parse_from([app, RESTART, "stage"]).is_err());
 		assert_eq!(Format::Msi.asset()?, "retriever-desktop-windows-amd64.msi");
 		assert!(Launch::try_parse_from([app, "--service"])?.service);

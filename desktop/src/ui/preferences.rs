@@ -718,58 +718,70 @@ impl Desktop {
 			.child(self.preference(
 				cx,
 				self.t(
-					"Проверять при запуске",
-					"Check on startup",
-					"启动时检查更新",
+					"Проверять при запуске и ежедневно",
+					"Check on startup and daily",
+					"启动时及每天检查更新",
 				),
 				o.check_updates,
 				|o, v| o.check_updates = v,
 			))
+			.child(self.preference(
+				cx,
+				self.t(
+					"Напрямую без выходов профиля",
+					"Connect without profile upstreams",
+					"不使用配置中的出口",
+				),
+				o.update_direct,
+				|o, v| o.update_direct = v,
+			))
+			.child(self.preference(
+				cx,
+				self.t(
+					"Зеркало GitHub Releases в Retriever",
+					"Retriever mirror for GitHub Releases",
+					"使用 Retriever 镜像获取 GitHub 版本",
+				),
+				o.retriever_mirror,
+				|o, v| o.retriever_mirror = v,
+			))
 			.child(p.note(self.t(
-				"Зеркало релизов HTTPS. По умолчанию используется GitHub.",
-				"HTTPS release mirror. Leave blank for GitHub.",
-				"HTTPS 发行镜像地址，留空则使用 GitHub。",
+				"HTTPS-зеркало. Пусто — источник из профиля или GitHub.",
+				"HTTPS mirror. Leave blank for the profile source or GitHub.",
+				"HTTPS 镜像地址，留空则使用配置中的来源或 GitHub。",
 			)))
 			.child(Input::new(&pref.mirror))
 			.child(p.note(self.t(
-				"Прокси для обновлений. Сохраните изменения перед проверкой.",
-				"Update proxy. Save changes before checking.",
-				"更新代理。请先保存设置再检查更新。",
+				"Прокси имеет приоритет над маршрутом профиля. Сохраните изменения перед проверкой.",
+				"A proxy overrides the profile route. Save changes before checking.",
+				"代理优先于配置中的路由。请先保存再检查更新。",
 			)))
 			.child(Input::new(&pref.proxy));
 		if let Some(version) = &self.state.available {
 			let name = format!("Retriever Desktop   {version}");
-			if self.state.portable {
-				updates = updates.child(title(name)).child(p.note(self.t(
-					"Скачайте новый переносной EXE со страницы выпуска.",
-					"Download the new portable EXE from the release page.",
-					"请从发布页下载新版便携 EXE。",
-				)));
-			} else {
-				updates = updates.child(
-					p.line().child(title(name.clone())).child(space()).child(
-						button(
-							cx,
-							"download-update",
-							self.t("Обновить", "Update", "更新"),
-							"arrow-down",
-							move |this, _, _| {
-								this.ask(
-									name.clone(),
-									this.t(
-										"Установить обновление? Сетевые подключения могут прерваться.",
-										"Install the update? Active connections may be interrupted.",
-										"要安装更新吗？活跃连接可能会中断。",
-									),
-									Pending::Run(Command::Update),
-								);
-							},
-						)
-						.primary()
-						.disabled(busy || self.state.updating),
-					),
-				);
-			}
+			updates = updates.child(
+				p.line().child(title(name.clone())).child(space()).child(
+					button(
+						cx,
+						"download-update",
+						self.t("Обновить", "Update", "更新"),
+						"arrow-down",
+						move |this, _, _| {
+							this.ask(
+								name.clone(),
+								this.t(
+									"Установить обновление? Сетевые подключения могут прерваться.",
+									"Install the update? Active connections may be interrupted.",
+									"要安装更新吗？活跃连接可能会中断。",
+								),
+								Pending::Run(Command::Update),
+							);
+						},
+					)
+					.primary()
+					.disabled(busy || self.state.updating),
+				),
+			);
 		}
 		let panel = p
 			.panel()

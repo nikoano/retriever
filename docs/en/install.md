@@ -130,6 +130,7 @@ The service name is `retriever@office.service` on systemd and `retriever.office`
 ## Updates and removal
 
 ```sh
+retr update --check
 sudo retr update
 ```
 
@@ -137,11 +138,19 @@ The `update` command replaces the binary shared by all instances. Uninstalling a
 
 During an update, the installer uses the new binary to validate the configurations of running services, then atomically replaces the old binary and restarts only the active services. If a service is down immediately after the restart, the installer restores the previous binary and tries to restart the services with it.
 
+### Check the stable release
+
+`retr update --check` reports availability without downloading a package, replacing files or restarting services. In `retr tui` the update action asks for confirmation covering all instances. Running `sudo retr update` is explicit confirmation. Normal updates skip equal or older versions and reject a release change after TUI confirmation. A timed trial reported by a reachable local instance blocks installation.
+
+The default update path needs GitHub or a mirror. Installation requires Cosign 3 in `PATH` and access to Sigstore. Retriever verifies SHA-256, the binary signature and release tag, then rechecks the installed version under a lock. Downloads finish before services stop. The route configuration comes from `-c`, `RETR_CONFIG` or the installed `/etc/retriever/config.yaml`. For example, `sudo retr update --check -c /etc/retriever/office.yaml` selects the office route. The binary remains shared. Relative key paths use the command’s working directory.
+
+`retr run` checks one minute after startup and daily thereafter using the startup settings. A new release appears in the log (including container logs), the main Telegram menu and the local web dashboard. Telegram and Hub do not install updates. Docker and Kubernetes replace containers using the existing volumes. A release notification does not confirm that the image tag `latest` has moved.
+
 ### Choosing an update source
 
 The `update` command requires `flock` from util-linux or BusyBox. A second update fails while another update or rollback is in progress. The lock is released automatically when the installer exits.
 
-By default, `update` uses the latest GitHub release. Starting with 0.8.0, you can choose one of two other sources. To upgrade an older installation, download and verify `install.sh` from 0.8.0 or later, then pass the same options to `sudo sh install.sh update`.
+Without `updates.mirror` the default source is the latest stable GitHub release. Starting with 0.8.0, you can choose one of two other sources. To upgrade an older installation, download and verify `install.sh` from 0.8.0 or later, then pass the same options to `sudo sh install.sh update`.
 
 For an offline update, use a trusted local binary for your architecture. The amd64 example assumes you have already verified the file’s authenticity. With `--from`, the installer skips checksum and signature downloads. It copies a regular file, rejects symlinks and runs the version check as the service user even if all instances are stopped.
 

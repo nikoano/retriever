@@ -263,6 +263,16 @@ pub(crate) async fn listener_with_accept(
 	let socket = TcpListener::bind(addr)
 		.await
 		.context(crate::runtime::Bind("TCP", addr))?;
+	serve_listener(socket, accept, app, net).await
+}
+
+pub(crate) async fn serve_listener(
+	socket: TcpListener,
+	accept: Accept,
+	app: App,
+	net: Arc<Network>,
+) -> Result<()> {
+	let addr = socket.local_addr()?;
 	// Неудачный bind второго экземпляра не должен подменять управление первым.
 	if let App::TelegramWeb(web) = &app {
 		web.register(&net);

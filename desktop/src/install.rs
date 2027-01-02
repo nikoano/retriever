@@ -11,7 +11,6 @@ mod platform;
 
 use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
-#[cfg(not(windows))]
 use std::io;
 use std::{
 	env,
@@ -25,17 +24,14 @@ use tempfile::TempDir;
 
 pub use download::{Prepared, check, prepare_update};
 #[cfg(windows)]
-pub use platform::{autostart, autostart_enabled, installed};
+pub use platform::{autostart, autostart_enabled};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-#[cfg(any(not(windows), test))]
 const WORKER: &str = "--desktop-maintenance";
-#[cfg(any(not(windows), test))]
 const RESTART: &str = "--desktop-restarted";
 const PREFIX: &str = "stage-";
 const RANDOM: usize = 24;
 // Запуск служб может занимать до 180 секунд, в том числе при получении сертификата.
-#[cfg(not(windows))]
 const START_LIMIT: Duration = Duration::from_secs(210);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,6 +46,8 @@ enum Format {
 	Dmg,
 	#[cfg(windows)]
 	Msi,
+	#[cfg(windows)]
+	Portable,
 }
 impl Format {
 	fn asset(self) -> Result<String> {
@@ -69,6 +67,8 @@ impl Format {
 			Self::Dmg => ("macos", "dmg"),
 			#[cfg(windows)]
 			Self::Msi => ("windows", "msi"),
+			#[cfg(windows)]
+			Self::Portable => return Ok(format!("retriever-desktop-windows-{arch}-portable.exe")),
 		};
 		Ok(format!("retriever-desktop-{os}-{arch}.{extension}"))
 	}
@@ -102,12 +102,19 @@ fn stage() -> Result<TempDir> {
 		.tempdir_in(base)?)
 }
 
+pub(crate) fn stage_name(name: &str) -> Result<String, String> {
+	if name
+		.strip_prefix(PREFIX)
+		.is_some_and(|s| s.len() == RANDOM && s.bytes().all(|c| c.is_ascii_alphanumeric()))
+	{
+		Ok(name.to_owned())
+	} else {
+		Err("Неверный идентификатор обновления".into())
+	}
+}
+
 fn stage_path(name: &str) -> Result<PathBuf> {
-	ensure!(
-		name.strip_prefix(PREFIX)
-			.is_some_and(|s| s.len() == RANDOM && s.bytes().all(|c| c.is_ascii_alphanumeric())),
-		"Неверный идентификатор обновления"
-	);
+	stage_name(name).map_err(anyhow::Error::msg)?;
 	let dir = updates()?.join(name);
 	ensure!(
 		dir.symlink_metadata()?.file_type().is_dir(),
@@ -162,7 +169,6 @@ fn delegate(dir: TempDir, action: &str) -> Result<()> {
 	Ok(())
 }
 
-#[cfg(not(windows))]
 fn maintain(action: &str, dir: &Path) -> Result<()> {
 	let _guard = operation_lock()?;
 	let data = crate::store::directory()?;
@@ -180,10 +186,11 @@ fn maintain(action: &str, dir: &Path) -> Result<()> {
 	platform::apply(dir, &dir.join(asset), &v)
 }
 
-#[cfg(not(windows))]
 pub fn startup(launch: &crate::Launch) -> Result<bool> {
 	if let [action, name] = launch.desktop_maintenance.as_slice() {
 		let dir = stage_path(name)?;
+		#[cfg(windows)]
+		platform::validate_worker()?;
 		let result = maintain(action, &dir);
 		let _ = fs::remove_dir_all(&dir);
 		return result.map(|_| true);
@@ -212,7 +219,6 @@ pub fn failed(restart: Option<&str>) -> Result<bool> {
 	signal(restart, "failed")
 }
 
-#[cfg(not(windows))]
 fn start(exe: &Path, work: &Path) -> Result<()> {
 	let ready = work.join("ready");
 	let failed = work.join("failed");
@@ -246,7 +252,6 @@ fn start(exe: &Path, work: &Path) -> Result<()> {
 }
 
 // Старый и новый файлы лежат на одном томе. Метаданные откатываются только после файлов.
-#[cfg(not(windows))]
 fn replace(
 	staged: &Path,
 	destination: &Path,
@@ -262,6 +267,23 @@ fn replace(
 			!destination.symlink_metadata()?.file_type().is_symlink(),
 			"Ссылка вместо установленного приложения"
 		);
+		#[cfg(windows)]
+		{
+			// После освобождения профиля прежний процесс ещё может удерживать EXE.
+			let until = Instant::now() + Duration::from_secs(10);
+			loop {
+				match fs::rename(destination, &saved) {
+					Ok(()) => break,
+					Err(e)
+						if matches!(e.raw_os_error(), Some(5 | 32)) && Instant::now() < until =>
+					{
+						thread::sleep(Duration::from_millis(100))
+					}
+					Err(e) => return Err(e.into()),
+				}
+			}
+		}
+		#[cfg(not(windows))]
 		fs::rename(destination, &saved)?;
 	}
 	let installed = fs::rename(staged, destination);

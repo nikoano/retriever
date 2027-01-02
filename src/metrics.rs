@@ -83,6 +83,7 @@ struct Shared {
 
 #[derive(Default)]
 pub struct Metrics {
+	pub(crate) available_update: Arc<Mutex<Option<String>>>,
 	pub enabled: bool,
 	shared: Arc<Shared>,
 	input: Option<Arc<Input>>,
@@ -377,6 +378,7 @@ impl Metrics {
 			entry
 		};
 		Arc::new(Self {
+			available_update: self.available_update.clone(),
 			shared: self.shared.clone(),
 			input: Some(input),
 			enabled: self.enabled,

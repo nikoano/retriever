@@ -709,6 +709,12 @@ async fn temporary_config_replaces_services_and_recovers_without_persisting() ->
 	let worker = tokio::spawn(server.run(async { rx.await.unwrap_or(false) }));
 	let (mut bot, mock) = setup()?;
 	bot.control = Some(control.clone());
+	let metrics = control.current().unwrap().net.metrics.clone();
+	let before = bot.menu();
+	*metrics.available_update.lock().unwrap() = Some("2.0.0".into());
+	let after = bot.menu();
+	assert!(after.text.contains("Доступна новая версия Retriever 2.0.0"));
+	assert_eq!(before.rows, after.rows);
 	let bot = Arc::new(bot);
 	let mut dialogs = HashMap::new();
 	let mut stream = TcpStream::connect(a).await?;

@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -21,7 +22,10 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.widget.*
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
+import java.io.File
+import java.util.UUID
 import androidx.core.view.WindowInsetsCompat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
@@ -43,6 +47,9 @@ class MainActivity : Activity() {
 	private lateinit var totals: TextView
 	private lateinit var connect: Button
 	private var connectionWarning: Int? = null
+	private val checks by lazy { getSharedPreferences("updateChecks", MODE_PRIVATE) }
+	private var checking = false
+	private var updatesButton: Button? = null
 	private val editors = mutableListOf<View>()
 	private val mint = Color.rgb(75, 216, 198)
 	private val amber = Color.rgb(255, 195, 106)
@@ -54,6 +61,9 @@ class MainActivity : Activity() {
 	private val refresh = object : Runnable {
 		override fun run() {
 			update()
+			if (::profiles.isInitialized && profiles.updates.optBoolean("enabled", true) &&
+				System.currentTimeMillis() - checks.getLong("last", 0) >= 86_400_000L &&
+				!TunnelService.state.active && !checking) checkUpdates(false)
 			page.postDelayed(this, 1000)
 		}
 	}
@@ -180,6 +190,7 @@ class MainActivity : Activity() {
 		if (profile == null) {
 			card.label(getString(R.string.empty), 18, Color.WHITE)
 			page.button(R.string.add, true) { add() }
+			addUpdates()
 			return
 		}
 		status = card.label("", 22)
@@ -219,7 +230,148 @@ class MainActivity : Activity() {
 					}
 				}.show()
 		}
+		addUpdates()
 		update()
+	}
+
+	private fun addUpdates() {
+		updatesButton = page.button(R.string.updates) { updateSettings() }
+		showUpdate()
+	}
+
+	private fun showUpdate() {
+		val version = if (checks.getString("installed", null) == installed()) checks.getString("available", "") else ""
+		updatesButton?.apply {
+			isEnabled = !checking
+			text = when {
+				checking -> getString(R.string.update_wait)
+				!version.isNullOrEmpty() -> getString(R.string.update_available, version)
+				else -> getString(R.string.updates)
+			}
+		}
+	}
+
+	private fun installed() = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+
+	private fun updateSettings() {
+		val form = column()
+		val options = profiles.updates
+		form.label("Retriever " + installed(), 18, Color.WHITE)
+		val auto = form.place(Switch(this)).apply {
+			setText(R.string.update_daily)
+			isChecked = options.optBoolean("enabled", true)
+			minHeight = dp(48)
+		}
+		val routes = listOf("auto", "upstreams", "direct")
+		val transport = form.place(Spinner(this)).apply {
+			adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+				listOf(R.string.update_auto, R.string.update_profile, R.string.update_direct).map { getString(it) })
+			setSelection(routes.indexOf(options.optString("transport", "auto")))
+		}
+		form.label(getString(R.string.update_hint), 13)
+		form.label(getString(R.string.update_mirror))
+		val mirror = form.input(options.optString("mirror"), "https://mirror.example.org").apply { setSingleLine() }
+		val auth = options.optJSONObject("auth")
+		val user = form.input(auth?.optString("username").orEmpty(), getString(R.string.update_user)).apply { setSingleLine() }
+		val password = form.input(auth?.optString("password").orEmpty(), getString(R.string.update_password), true)
+		form.button(R.string.update_check) { checkUpdates(true) }
+		form.label(getString(R.string.update_saved), 13)
+		dialog(R.string.updates, form, R.string.save) {
+			val url = mirror.text.toString().trim()
+			val name = user.text.toString().trim()
+			val pass = password.text.toString()
+			val route = routes[transport.selectedItemPosition]
+			val uri = Uri.parse(url)
+			if ((route == "upstreams" && profiles.current == null) ||
+				(url.isNotEmpty() && (uri.scheme != "https" || uri.host.isNullOrEmpty() ||
+					uri.userInfo != null || uri.query != null || uri.fragment != null)) ||
+				(name.isEmpty() != pass.isEmpty()) || (name.isNotEmpty() && (url.isEmpty() || ':' in name))) {
+				toast(R.string.update_settings_error)
+				false
+			} else save {
+				val next = JSONObject().put("enabled", auto.isChecked).put("transport", route)
+				if (url.isNotEmpty()) next.put("mirror", url)
+				if (name.isNotEmpty()) next.put("auth", JSONObject().put("username", name).put("password", pass))
+				profiles.updates = next
+				checks.edit().clear().apply()
+			}
+		}
+	}
+
+	private fun updateQuery() = JSONObject().put("options", profiles.updates)
+		.put("link", profiles.current?.getString("link").orEmpty()).toString()
+
+	private fun checkUpdates(manual: Boolean) {
+		if (checking) return
+		if (TunnelService.state.active) return toast(R.string.update_disconnect)
+		val query = updateQuery()
+		checking = true
+		checks.edit().putLong("last", System.currentTimeMillis()).apply()
+		showUpdate()
+		if (manual) toast(R.string.update_wait)
+		work.execute {
+			val version = Native.call("updates", query)
+			runOnUiThread {
+				if (isDestroyed || isFinishing) return@runOnUiThread
+				checking = false
+				if (profiles.stale || query != updateQuery()) {
+					showUpdate()
+					return@runOnUiThread
+				}
+				if (version != null) checks.edit().putString("available", version).putString("installed", installed()).apply()
+				showUpdate()
+				if (!manual) return@runOnUiThread
+				if (version == null) return@runOnUiThread toast(R.string.update_error)
+				if (version.isEmpty()) return@runOnUiThread toast(R.string.update_current)
+				AlertDialog.Builder(this).setTitle(getString(R.string.update_available, version))
+					.setMessage(getString(R.string.update_prompt, installed(), version))
+					.setNegativeButton(android.R.string.cancel, null)
+					.setPositiveButton(R.string.update_install) { _, _ -> download(query, version) }.show()
+			}
+		}
+	}
+
+	private fun download(query: String, version: String) {
+		if (checking) return
+		if (TunnelService.state.active) return toast(R.string.update_disconnect)
+		if (!packageManager.canRequestPackageInstalls()) {
+			toast(R.string.update_permission)
+			runCatching { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
+				.onFailure { toast(R.string.update_error) }
+			return
+		}
+		checking = true
+		showUpdate()
+		toast(R.string.update_wait)
+		work.execute {
+			val folder = File(cacheDir, "updates")
+			folder.mkdirs()
+			folder.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86_400_000L }?.forEach { it.delete() }
+			val apk = File(folder, UUID.randomUUID().toString() + ".apk")
+			val request = JSONObject(query).put("version", version).put("path", apk.absolutePath)
+			val downloaded = Native.call("updates", request.toString()) == version
+			val ready = downloaded && runCatching {
+				val flags = PackageManager.GET_SIGNING_CERTIFICATES
+				val current = packageManager.getPackageInfo(packageName, flags)
+				val next = checkNotNull(packageManager.getPackageArchiveInfo(apk.absolutePath, flags))
+				next.packageName == packageName && next.versionName == version && next.longVersionCode > current.longVersionCode &&
+					checkNotNull(next.signingInfo).apkContentsSigners.toSet().let {
+						it.isNotEmpty() && it == checkNotNull(current.signingInfo).apkContentsSigners.toSet()
+					}
+			}.getOrDefault(false)
+			runOnUiThread {
+				checking = false
+				if (!ready || isDestroyed || isFinishing || TunnelService.state.active || profiles.stale || query != updateQuery()) {
+					apk.delete()
+					if (!isDestroyed) toast(if (downloaded) R.string.update_rejected else R.string.update_download_error)
+				} else runCatching {
+					val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+					startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+						.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+				}.onFailure { toast(R.string.update_error) }
+				showUpdate()
+			}
+		}
 	}
 
 	private fun update() {

@@ -36,6 +36,7 @@ select {font-size:13px;border:1px solid #fff3;border-radius:8px;padding:6px;back
 .icon {display:grid;place-items:center;width:34px;height:34px;padding:0;border-radius:8px;border:1px solid var(--border);background:var(--surface)}
 .tools .icon {border-color:#fff3;background:#1f304e}
 button:hover,select:hover {filter:brightness(1.13)}
+#update {background:var(--green);color:var(--positive);border-radius:8px;margin:18px 0 0;padding:12px 16px;overflow-wrap:anywhere}
 #trial {background:var(--amber);color:var(--warning);border-radius:8px;margin:18px 0 -7px;padding:12px 16px;font-weight:600}
 .title {gap:14px;margin:26px 0 20px;flex-wrap:wrap}
 h1 {font-size:26px;font-weight:700;letter-spacing:-.7px}

@@ -199,8 +199,37 @@ fn with_meeting_link(data: &str) -> Result<String> {
 	Ok(serde_json::json!({"label":connection.label, "link":connection.link}).to_string())
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Update {
+	link: String,
+	options: retriever_core::updates::Config,
+	version: Option<String>,
+	path: Option<std::path::PathBuf>,
+}
+
+async fn update(request: Update) -> Result<String> {
+	let client = retriever_core::updates::Client::mobile(&request.link, request.options)?;
+	if let Some(version) = request.version {
+		client
+			.download(
+				&version,
+				"retriever-android.apk",
+				&request.path.context("missing destination")?,
+			)
+			.await?;
+		return Ok(version);
+	}
+	Ok(client
+		.available()
+		.await?
+		.map(|v| v.to_string())
+		.unwrap_or_default())
+}
+
 fn command(env: &mut JNIEnv, name: &str, data: &str, fd: i32, service: JObject) -> Result<String> {
 	match name {
+		"updates" => return RUNTIME.block_on(update(serde_json::from_str(data)?)),
 		"import" => return profile::mobile_connections(data),
 		"connectionAvailable" => return Ok(profile::connection_available(data)?.to_string()),
 		"meetingLink" => return profile::meeting_link(data)?.context("no meeting settings"),

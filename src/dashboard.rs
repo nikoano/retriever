@@ -211,6 +211,8 @@ struct Stats<'a> {
 struct Details<'a> {
 	version: &'a str,
 	#[serde(skip_serializing_if = "Option::is_none")]
+	available_update: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
 	os: Option<&'a str>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	arch: Option<&'a str>,
@@ -476,6 +478,7 @@ impl Source<'_> {
 				stats.current = Some(remote.current);
 				stats.details = Some(Details {
 					version: &remote.version,
+					available_update: None,
 					os: Some(&remote.os),
 					arch: Some(&remote.arch),
 					partial: Some(remote.partial),
@@ -501,6 +504,7 @@ impl Source<'_> {
 			stats.current = Some(current);
 			stats.details = Some(Details {
 				version: env!("CARGO_PKG_VERSION"),
+				available_update: self.net.metrics.available_update.lock().unwrap().clone(),
 				os: self.hub.as_ref().map(|_| std::env::consts::OS),
 				arch: self.hub.as_ref().map(|_| std::env::consts::ARCH),
 				partial: None,
@@ -564,7 +568,14 @@ mod tests {
 		let cfg: Config =
 			noyalib::from_str("listen: 127.0.0.1:9091\nhistory: 0s\nauth: {password: fixture}\n")?;
 		let net = Network::new(vec![], true, true, false, &Default::default())?;
+		*net.metrics.available_update.lock().unwrap() = Some("2.0.0".into());
 		let dashboard = Dashboard::new(cfg, net, None, false, Arc::default()).with_hub(Some(hub));
+		let local = dashboard.json(None);
+		let body = axum::body::to_bytes(local.into_body(), 65536).await?;
+		assert_eq!(
+			serde_json::from_slice::<serde_json::Value>(&body)?["availableUpdate"],
+			"2.0.0"
+		);
 		let endpoint = "/stats.json?instance=client&range=24h";
 		for uri in [
 			endpoint,
@@ -594,6 +605,7 @@ mod tests {
 			}
 			let data: serde_json::Value = serde_json::from_slice(&bytes)?;
 			assert_eq!(data["instance"], "client");
+			assert!(data.get("availableUpdate").is_none());
 			assert_eq!(data["version"], "fixture");
 			assert_eq!(data["partial"], true);
 			assert_eq!(data["historySecs"], 0);

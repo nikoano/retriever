@@ -44,6 +44,7 @@ impl<T> std::hash::Hash for Prepared<T> {
 pub struct Config {
 	pub(crate) desktop_metrics: bool,
 	pub(crate) management: crate::management::Config,
+	pub updates: crate::updates::Config,
 	pub telegram: Option<crate::telegram::Config>,
 	pub dns: crate::net::Dns,
 	pub smart_dns: Option<crate::smart_dns::Config>,
@@ -359,6 +360,15 @@ pub fn document(
 	overrides: &[String],
 	no_auth: bool,
 ) -> Result<Value> {
+	read_document(path, overrides, no_auth, &[])
+}
+
+pub(crate) fn read_document(
+	path: Option<&std::path::Path>,
+	overrides: &[String],
+	no_auth: bool,
+	sections: &[&str],
+) -> Result<Value> {
 	let mut yaml: Value = if let Some(path) = path {
 		let input = Zeroizing::new(
 			std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?,
@@ -368,13 +378,29 @@ pub fn document(
 	} else {
 		Value::Mapping(Default::default())
 	};
+	// Для retr update настройки входов не нужны, включая секреты из окружения службы.
+	if !sections.is_empty() {
+		ensure!(yaml.as_mapping().is_some(), "expected YAML mapping");
+		let mut selected = Value::Mapping(Default::default());
+		for &name in sections {
+			if let Some(value) = yaml.remove(name) {
+				selected.insert(name, value);
+			}
+		}
+		yaml = selected;
+	}
 	expand(&mut yaml)?;
 	let mut env = Zeroizing::new(Vec::new());
 	for (name, value) in std::env::vars_os() {
 		let Some(key) = name.to_str().and_then(|s| s.strip_prefix("RETR_")) else {
 			continue;
 		};
-		if matches!(key, "CONFIG" | "INSTANCE") {
+		if matches!(key, "CONFIG" | "INSTANCE")
+			|| (!sections.is_empty()
+				&& !sections
+					.iter()
+					.any(|name| key.split("__").next().unwrap().eq_ignore_ascii_case(name)))
+		{
 			continue;
 		}
 		let value = value
@@ -439,6 +465,7 @@ pub fn document(
 				(
 					"mirror"
 					| "mirror.sources"
+					| "updates"
 					| "management"
 					| "management.hub"
 					| "management.agent"
@@ -657,6 +684,7 @@ impl Config {
 	pub(crate) fn validate_entries(&self) -> Result<()> {
 		self.dns.validate()?;
 		self.management.validate(self)?;
+		self.updates.validate(&self.names)?;
 		if let Some(bot) = &self.telegram {
 			bot.validate()?;
 		}
@@ -738,6 +766,19 @@ impl Config {
 		if let Some(smart) = &self.smart_dns {
 			smart.validate()?;
 		}
+		let reverse = self.validate_upstreams()?;
+		if let Some(c) = &self.cache {
+			c.validate()?;
+			ensure!(!c.enabled || self.mirror.is_some(), "cache requires mirror");
+		}
+		ensure!(
+			!self.local_listeners().is_empty() || reverse || self.management.controlled(),
+			"no listeners configured"
+		);
+		Ok(())
+	}
+
+	pub(crate) fn validate_upstreams(&self) -> Result<bool> {
 		let mut reverse = false;
 		for out in &self.upstreams {
 			if let Some(turn) = out.turn() {
@@ -771,15 +812,7 @@ impl Config {
 				_ => {}
 			}
 		}
-		if let Some(c) = &self.cache {
-			c.validate()?;
-			ensure!(!c.enabled || self.mirror.is_some(), "cache requires mirror");
-		}
-		ensure!(
-			!self.local_listeners().is_empty() || reverse || self.management.controlled(),
-			"no listeners configured"
-		);
-		Ok(())
+		Ok(reverse)
 	}
 	fn tls_settings(&self) -> impl Iterator<Item = (&str, &Tls, bool)> {
 		self.listeners
@@ -828,7 +861,7 @@ fn proxy_auth(l: &Listener, anonymous: bool) -> Result<()> {
 	Ok(())
 }
 impl Login {
-	fn validate(&self) -> Result<()> {
+	pub(crate) fn validate(&self) -> Result<()> {
 		ensure!(
 			!self.username.contains(':')
 				&& !self.username.trim().is_empty()

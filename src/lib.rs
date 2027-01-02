@@ -23,6 +23,7 @@ mod telegram;
 mod telegram_web;
 pub mod tun;
 mod turn;
+pub mod updates;
 mod vless;
 
 use anyhow::Result;

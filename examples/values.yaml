@@ -19,6 +19,15 @@
 ## Сколько ждать завершения открытых соединений при остановке. 0s отключает ожидание.
 shutdownTimeout: 30s
 
+## Ежедневная проверка стабильного выпуска. Без mirror используется GitHub.
+## Для прямого подключения задаётся transport: direct без via.
+# updates:
+#   enabled: true
+#   transport: auto
+#   via: [local]
+#   mirror: https://mirror.example.org
+#   auth: {username: reader, password: "${MIRROR_PASSWORD}"}
+
 ## Разрешение имён для исходящих подключений. DNS-сервер для клиентов ниже в smartDns.
 ## auto учитывает тип выхода и службы. Варианты doh и system задают один режим для всех.
 dns:

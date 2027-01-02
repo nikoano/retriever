@@ -360,6 +360,32 @@ retriever check -c examples/configs/turn-meeting.yaml
 
 Если профиль версии 0.27–0.29 содержит `credentials`, замените этот блок на `auth` с логином и паролем своего TURN-сервера.
 
+## Обновления Retriever
+
+`updates.enabled` (по умолчанию `true`) управляет фоновой проверкой. Ручная проверка доступна и при `false`. Без `mirror` источник — GitHub Releases. Для загрузки через другой Retriever нужен корневой HTTPS-адрес зеркала, например `https://mirror.example.org`. Блок `auth` нужен только для закрытого зеркала. Адрес не содержит реквизитов, параметров и фрагмента.
+
+`transport: auto` использует выходы в порядке объявления. Если выходов нет, соединение прямое. `upstreams` требует хотя бы один выход. `via` задаёт порядок и ограничивает выбор. При отказе всех выбранных выходов прямого подключения нет, если среди них нет `type: direct`. Для принудительного прямого соединения используется `transport: direct` без `via`. В примере уже настроены выходы `fi` и `de`.
+
+```yaml
+updates:
+  enabled: true
+  transport: auto
+  via: [fi, de]
+  mirror: https://mirror.example.org
+  auth: {username: reader, password: "${MIRROR_PASSWORD}"}
+```
+
+```sh
+RETR_UPDATES__ENABLED=true
+RETR_UPDATES__TRANSPORT=auto
+RETR_UPDATES__VIA='[fi, de]'
+RETR_UPDATES__MIRROR=https://mirror.example.org
+RETR_UPDATES__AUTH__USERNAME=reader
+RETR_UPDATES__AUTH__PASSWORD="${MIRROR_PASSWORD}"
+```
+
+Зеркало получает тег из `/nikoano/retriever/releases/latest/download/latest.txt`. Файлы запрашиваются по конкретному тегу через `/nikoano/retriever/releases/download/vX.Y.Z/`. Выпуск без `latest.txt` через этот механизм не определяется. При ошибке зеркала перехода на GitHub нет. Проверка подписи Cosign может обращаться к Sigstore через тот же маршрут. Подробности в [руководстве по установке](install.md).
+
 ## DNS
 
 Верхнеуровневая секция `dns` управляет разрешением имён для исходящих соединений. Для приёма DNS-запросов от устройств нужна отдельная секция [SmartDNS](smart-dns.md).

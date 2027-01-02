@@ -182,7 +182,8 @@ else
 
 	# В контекст сборки образа попадают только серверные бинарники.
 	cp THIRD_PARTY_NOTICES "${packages[@]}" dist/
-	signed=(retriever-linux-amd64 retriever-linux-arm64 install.sh "${desktop[@]}" "$apk")
+	printf '%s\n' "$tag" > dist/latest.txt
+	signed=(latest.txt retriever-linux-amd64 retriever-linux-arm64 install.sh "${desktop[@]}" "$apk")
 	files=("${signed[@]}" LICENSE THIRD_PARTY_NOTICES image-size.json)
 	(
 		cd dist

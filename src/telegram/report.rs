@@ -140,8 +140,15 @@ impl Bot {
 			.map(|(i, (kind, _, _))| format!("{} ({})", self.net.upstream_name(i), kind))
 			.collect::<Vec<_>>()
 			.join(", ");
+		let update = self
+			.control
+			.as_ref()
+			.and_then(|c| c.current())
+			.and_then(|v| v.net.metrics.available_update.lock().unwrap().clone())
+			.map(|v| format!("\nДоступна новая версия Retriever {v}"))
+			.unwrap_or_default();
 		let menu=Page::new(format!(
-			"Retriever {} · {} д. {} ч. {} мин.\nВыходы · {}\nПодключений · {active}\nПолучено {} · отправлено {}",
+			"Retriever {} · {} д. {} ч. {} мин.\nВыходы · {}\nПодключений · {active}\nПолучено {} · отправлено {}{update}",
 			env!("CARGO_PKG_VERSION"),age/86400,age/3600%24,age/60%60,if exits.is_empty(){"нет"}else{&exits},binary_size(rx),binary_size(tx)
 		)).row([("📊 Статистика","stats"),("🔍 Диагностика","diagnose")])
 		.row([("🌐 SmartDNS","smartdns"),("📡 DNS","dns")])

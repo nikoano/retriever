@@ -421,6 +421,8 @@ sudo retr status
 sudo retr logs
 ```
 
+`retr update --check` checks the version without installing it. A standard `sudo retr update` requires Cosign 3. The `updates` section selects the source and route.
+
 `sudo retr update` updates all instances. Updates can also use a [local binary or mirror](docs/en/install.md#choosing-an-update-source) when GitHub is unavailable. `sudo retr uninstall` removes the service and keeps data. Adding `--purge` also removes registered instances’ settings and working directories.
 
 ### Dashboard, metrics and Telegram

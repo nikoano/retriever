@@ -20,6 +20,8 @@ pub struct Options {
 	pub auto_connect: bool,
 	pub close_to_tray: bool,
 	pub check_updates: bool,
+	pub update_direct: bool,
+	pub retriever_mirror: bool,
 	pub update_mirror: String,
 	pub update_proxy: String,
 	pub vpn: bool,
@@ -92,7 +94,6 @@ pub struct State {
 	pub logs: Vec<String>,
 	pub status: String,
 	pub options: Options,
-	pub portable: bool,
 	pub available: Option<String>,
 	pub error: bool,
 	pub exit: bool,
@@ -171,8 +172,6 @@ impl Controller {
 	) -> (Self, tokio::task::JoinHandle<Option<install::Prepared>>) {
 		let mut state = State {
 			busy: true,
-			#[cfg(windows)]
-			portable: !install::installed(),
 			..Default::default()
 		};
 		state.profile(&settings);
@@ -506,19 +505,27 @@ impl Worker {
 		Ok(())
 	}
 
-	fn check_updates(&mut self) {
+	fn check_updates(&mut self, automatic: bool) {
+		let yaml = self.settings.profile().yaml.clone();
 		let options = self.settings.options.clone();
 		self.state.available = None;
 		self.state.updating = true;
 		self.updates.spawn(async move {
-			install::check(&options.update_mirror, &options.update_proxy)
+			install::check(&options, &yaml, automatic)
 				.await
 				.map(Update::Checked)
 		});
 	}
 
 	async fn finish_update(&mut self, result: Result<Update>) -> Result<Option<install::Prepared>> {
-		let message = match result? {
+		let result = result?;
+		if matches!(result, Update::Downloaded(_)) {
+			ensure!(
+				!self.state.temporary && !self.vpn_running() && !self.state.recovery_pending,
+				"Установка отменена из-за смены режима"
+			);
+		}
+		let message = match result {
 			Update::Checked(version) => {
 				self.state.available = version;
 				if self.state.available.is_some() {
@@ -589,7 +596,7 @@ impl Worker {
 			Ok(()) => {
 				self.state.startup = Startup::Ready;
 				if self.settings.options.check_updates && !self.vpn_running() {
-					self.check_updates();
+					self.check_updates(true);
 				}
 			}
 			Err(error) => {
@@ -604,6 +611,10 @@ impl Worker {
 		let mut last_wifi = None;
 		let mut subscription_timer = tokio::time::interval(Duration::from_secs(6 * 60 * 60));
 		subscription_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+		let mut daily = tokio::time::interval(retriever_core::updates::DAY);
+		daily.reset();
+		daily.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+		let mut update_yaml = self.settings.profile().yaml.clone();
 		let mut selected = self.state.profile.clone();
 		let mut source = self.settings.profile().subscription.clone();
 		let mut resume = crate::resume::Monitor::default();
@@ -611,6 +622,12 @@ impl Worker {
 		timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 		loop {
 			let profile = self.settings.profile();
+			if profile.yaml != update_yaml {
+				self.updates.shutdown().await;
+				self.state.updating = false;
+				self.state.available = None;
+				update_yaml = profile.yaml.clone();
+			}
 			if selected != profile.name || source != profile.subscription {
 				self.transfers.reloads.shutdown().await;
 				if selected != profile.name {
@@ -657,6 +674,10 @@ impl Worker {
 						Ok(None) => self.state.log("Подписка не изменилась", false),
 						Err(error) => self.state.log(error.to_string(), true),
 					}
+					self.publish();
+				}
+				_ = daily.tick(), if self.settings.options.check_updates && !self.vpn_running() && !self.state.temporary && self.updates.is_empty() => {
+					self.check_updates(true);
 					self.publish();
 				}
 				_ = subscription_timer.tick(), if !self.vpn_running() && source.is_some() && self.transfers.reloads.is_empty() && !self.state.temporary && !self.state.recovery_pending => {
@@ -1177,10 +1198,15 @@ impl Worker {
 			}
 			Action::CheckUpdates => {
 				ensure!(self.updates.is_empty(), "Обновление уже выполняется");
-				self.check_updates();
+				self.check_updates(false);
 				"Проверяю наличие обновлений…"
 			}
 			Action::Update => {
+				ensure!(
+					!self.state.temporary && !self.state.recovery_pending,
+					"Сначала завершите пробный запуск или восстановите сеть"
+				);
+				let yaml = self.settings.profile().yaml.clone();
 				ensure!(self.updates.is_empty(), "Обновление уже выполняется");
 				let version = self
 					.state
@@ -1190,7 +1216,7 @@ impl Worker {
 				let o = self.settings.options.clone();
 				self.state.updating = true;
 				self.updates.spawn(async move {
-					install::prepare_update(&version, &o.update_mirror, &o.update_proxy)
+					install::prepare_update(&version, &o, &yaml)
 						.await
 						.map(Update::Downloaded)
 				});

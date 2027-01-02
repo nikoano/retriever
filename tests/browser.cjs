@@ -56,6 +56,15 @@ async function calculators(page) {
 async function stats(page) {
 	await page.goto(origin + '/stats');
 	await page.waitForSelector('#legend time');
+	assert(await page.isHidden('#update'));
+	const versionRoute = '**/stats.json?range=*';
+	await page.route(versionRoute, async route => {
+		const response = await route.fetch();
+		await route.fulfill({response, json: {...await response.json(), availableUpdate: '2.0.0'}});
+	});
+	await page.click('#refresh');
+	await page.waitForSelector('#update');
+	assert.equal(await page.textContent('#nextVersion'), 'v2.0.0');
 	assert.equal(await page.locator('#listeners tbody tr').count(), listeners.length);
 	assert.equal(await page.locator('#upstreams tbody tr').count(), 1);
 	for (const width of [1366, 390]) {
@@ -84,6 +93,9 @@ async function stats(page) {
 		}
 		assert.equal(labels.size, 4);
 	}
+	await page.unroute(versionRoute);
+	await page.click('#refresh');
+	await page.waitForSelector('#update', {state:'hidden'});
 	for (const [range, seconds] of [['1m',60], ['1h', 3600], ['24h', 86400], ['5m', 300]]) {
 		const button = '#ranges [data-key="' + range + '"]';
 		const [response] = await Promise.all([

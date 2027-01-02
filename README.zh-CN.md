@@ -421,6 +421,8 @@ sudo retr status
 sudo retr logs
 ```
 
+`retr update --check` 只检查版本。常规 `sudo retr update` 需要 Cosign 3。`updates` 用于设置来源和路由。
+
 `sudo retr update` 更新所有实例。无法访问 GitHub 时，可以使用[本地文件或镜像](docs/zh-CN/install.md#选择更新来源)更新。`sudo retr uninstall` 卸载服务并保留数据。加上 `--purge` 还会删除已注册实例的配置和工作目录。
 
 ### 面板、指标和 Telegram

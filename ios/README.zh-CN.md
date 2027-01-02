@@ -4,6 +4,8 @@
 
 客户端支持运行 iOS 或 iPadOS 16 及以上版本的 iPhone 和 iPad。界面使用 SwiftUI，[Packet Tunnel](https://developer.apple.com/documentation/networkextension/nepackettunnelprovider) 扩展将 IP 数据包交给[共享 Rust 核心](../docs/zh-CN/tun.md)。安装到设备需要签名。GitHub Releases 不提供 IPA。
 
+在“更新”中可手动或每天检查 GitHub Releases。VPN 和代理关闭时使用当前配置，无配置时直连。应用仅显示可用版本号。安装需要通过现有分发渠道获取已签名的构建。
+
 ## 连接
 
 1. 在[桌面端](../desktop/README.zh-CN.md)显示出口二维码。在应用中点击“添加连接”。可使用受支持设备的相机、含一个二维码的图片、最大 4 MiB 的文件，或粘贴文本。支持 `retriever://`、`vless://`、`socks5://` 和包含 `upstreams` 的 YAML。

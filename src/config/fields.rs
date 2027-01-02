@@ -67,8 +67,10 @@ pub fn fields(path: &[&str]) -> &'static str {
 	}
 	match path {
 		[] => {
-			"listeners upstreams socks http vless mirror smartDns telegram server tunnels dns metrics dashboard cache shutdownTimeout management"
+			"listeners upstreams socks http vless mirror smartDns telegram server tunnels dns metrics dashboard cache shutdownTimeout management updates"
 		}
+		["updates"] => "enabled transport via mirror auth",
+		["updates", "mirror"] => "",
 		["management"] => "hub agent",
 		["management", "hub"] => "listen tls clients services readers",
 		["management", "hub", "services", "#"] => "name type url",
@@ -235,6 +237,7 @@ pub fn choices(path: &[&str]) -> &'static [&'static str] {
 		[.., "turnRelay", "provider"] => &["vk", "telemost"],
 		[.., "turnRelay", "transport"] => &["udp", "tcp", "tls"],
 		["listeners", "turnServer", "protocol"] => &["udp", "tcp", "socks5"],
+		["updates", "transport"] => &["auto", "upstreams", "direct"],
 		[.., "telegram", "transport"] => &["upstreams", "direct"],
 		[.., "rules", "default"] => &["direct", "proxy"],
 		_ => &[],

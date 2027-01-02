@@ -29,6 +29,9 @@ object Native {
 class Profiles(private val data: JSONObject) {
 	private var revision = latestRevision
 	val stale: Boolean get() = revision != latestRevision
+	var updates: JSONObject
+		get() = data.optJSONObject("updates") ?: JSONObject()
+		set(value) { data.put("updates", value) }
 	val items: JSONArray = data.getJSONArray("profiles")
 	var index: Int
 		get() = data.optInt("selected", 0)

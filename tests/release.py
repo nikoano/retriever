@@ -27,7 +27,7 @@ def packages(macos):
 
 
 def signed(macos):
-	return {"retriever-linux-amd64", "retriever-linux-arm64", "install.sh", "SHA256SUMS", APK} | packages(macos)
+	return {"latest.txt", "retriever-linux-amd64", "retriever-linux-arm64", "install.sh", "SHA256SUMS", APK} | packages(macos)
 
 
 def checksums(macos):
@@ -233,6 +233,7 @@ def test(root):
 		if "upload" in actual:
 			assert (dist / APK).read_text() == apk
 			assert json.loads((dist / "image-size.json").read_text())["message"] == "1.3 MiB"
+			assert (dist / "latest.txt").read_text() == version + "\n"
 			sums = (dist / "SHA256SUMS").read_text().splitlines()
 			assert len(sums) == len(checksums(macos))
 			assert set(sums) == {

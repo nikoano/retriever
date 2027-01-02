@@ -362,6 +362,32 @@ Do not combine an invitation with `address`, `ip`, `transport`, `auth` or `caFil
 
 If a 0.27–0.29 profile contains `credentials`, replace that block with `auth` containing the username and password for your TURN server.
 
+## Retriever updates
+
+`updates.enabled` defaults to `true` and controls background checks. Manual checks remain available when disabled. GitHub Releases is the default source. For another Retriever mirror, `mirror` is its HTTPS root, such as `https://mirror.example.org`. Credentials, queries and fragments are not allowed in the URL. The optional `auth` block supplies credentials for a private mirror.
+
+`transport: auto` uses configured upstreams in declaration order, connecting directly only when none are configured. `upstreams` requires at least one upstream. `via` restricts and orders the selection. Failed routes never fall back to a direct connection unless a `type: direct` entry is selected. `transport: direct` requires no `via`. The example assumes `fi` and `de` already exist.
+
+```yaml
+updates:
+  enabled: true
+  transport: auto
+  via: [fi, de]
+  mirror: https://mirror.example.org
+  auth: {username: reader, password: "${MIRROR_PASSWORD}"}
+```
+
+```sh
+RETR_UPDATES__ENABLED=true
+RETR_UPDATES__TRANSPORT=auto
+RETR_UPDATES__VIA='[fi, de]'
+RETR_UPDATES__MIRROR=https://mirror.example.org
+RETR_UPDATES__AUTH__USERNAME=reader
+RETR_UPDATES__AUTH__PASSWORD="${MIRROR_PASSWORD}"
+```
+
+The mirror serves the tag at `/nikoano/retriever/releases/latest/download/latest.txt`. Files come from `/nikoano/retriever/releases/download/vX.Y.Z/` for that exact tag. Releases without `latest.txt` cannot be discovered this way. Mirror failure does not trigger a retry against GitHub. Cosign may need Sigstore over the same route. See [installation](install.md).
+
 ## DNS
 
 The top-level `dns` section controls name resolution for outbound connections. To accept DNS queries from devices, configure [SmartDNS](smart-dns.md) separately.

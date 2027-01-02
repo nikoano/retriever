@@ -434,6 +434,27 @@ update_binary() {
 	if [ -n "$mirror" ]; then
 		[ "$version" = "retriever ${tag#v}" ] || fail 'версия бинарника не соответствует тегу зеркала'
 	fi
+	if [ -n "$expected" ] || [ -z "$local_bin$mirror" ]; then
+		# shellcheck disable=SC2016
+		current=$(as_service no -c 'exec "$1" version' retriever-version "$bin") || fail 'не удалось проверить установленную версию'
+		if [ -n "$expected" ]; then
+			[ "$current" = "retriever $expected" ] || fail 'установленная версия изменилась, повторите проверку'
+			[ "$version" = "retriever $target_version" ] || fail 'версия бинарника не соответствует выпуску'
+		fi
+		# В самостоятельном скрипте также исключаем повторную установку и понижение.
+		printf '%s\n' "$current" "$version" | grep -Eqv '^retriever [0-9]+[.][0-9]+[.][0-9]+$' &&
+			fail 'для автоматического обновления нужны стабильные версии'
+		if ! awk -v old="${current#retriever }" -v new="${version#retriever }" 'BEGIN {
+			split(old, a, "[.]"); split(new, b, "[.]")
+			for (i = 1; i <= 3; i++) {
+				if (a[i] + 0 != b[i] + 0) exit !(b[i] + 0 > a[i] + 0)
+			}
+			exit 1
+		}'; then
+			echo "Нет более новой версии. Установлен $current"
+			return
+		fi
+	fi
 	running=
 	while IFS= read -r id; do
 		instance_paths "$id"
@@ -504,6 +525,8 @@ main() {
 	local_bin=
 	mirror=
 	netrc=
+	expected=
+	target_version=
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
 			-i|--interactive)
@@ -517,6 +540,11 @@ main() {
 			--purge)
 				[ "$command" = uninstall ] || fail '--purge допустим только при удалении'
 				purge=yes ;;
+			--expected)
+				[ "$command" = update ] || fail 'неожиданный параметр'
+				expected=${2:?}
+				target_version=${3:?}
+				shift 2 ;;
 			--from)
 				case "$command" in install|update) ;; *) fail '--from допустим только при установке или обновлении' ;; esac
 				[ -z "$local_bin$mirror" ] || fail 'нужен один источник бинарника'

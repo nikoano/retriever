@@ -100,6 +100,7 @@ enum Action {
 	/// Configure development tools, mirrors and proxies
 	#[cfg(target_os = "linux")]
 	Env(tui::Target),
+	/// Check for or install a stable release on all Linux service instances
 	Update(service::Update),
 	Uninstall {
 		#[arg(long)]

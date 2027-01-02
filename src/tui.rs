@@ -308,6 +308,64 @@ fn diagnostics(ui: &mut Ui, path: &Path) -> Result<()> {
 	)
 }
 
+fn update(ui: &mut Ui, path: &Path) -> Result<()> {
+	let title = "Обновление Retriever";
+	let config = if let Some(name) = service_name(path) {
+		if !Uid::effective().is_root()
+			&& fs::File::open(path).is_err_and(|e| e.kind() == ErrorKind::PermissionDenied)
+		{
+			if ui.confirm(
+				"Открыть управление обновлениями через sudo?",
+				&format!("Экземпляр · {name}"),
+			)? {
+				let mut cmd = retr("tui", name, true)?;
+				ui.outside(|| Ok(cmd.status()?))?;
+			}
+			return Ok(());
+		}
+		Some(path)
+	} else {
+		path.try_exists()?.then_some(path)
+	};
+	ui.status("Проверяю наличие обновлений…")?;
+	let client = crate::service::update_client(config)?;
+	let Some(version) = ui.block_on(client.available())? else {
+		return ui.show(
+			title,
+			concat!(
+				"Retriever ",
+				env!("CARGO_PKG_VERSION"),
+				" · новых стабильных версий нет"
+			),
+		);
+	};
+	drop(client);
+	let info = format!("Retriever {} → {version}", env!("CARGO_PKG_VERSION"));
+	if !Path::new(REGISTRY).try_exists()? {
+		return ui.show(
+			title,
+			&format!("{info}\nДля замены общего бинарника нужна установленная служба."),
+		);
+	}
+	if !ui.confirm(&info,"Обновить все экземпляры? Активные службы перезапустятся. Соединения и временные настройки будут потеряны.")? {
+		return Ok(());
+	}
+	let mut cmd = retr("update", "config", !Uid::effective().is_root())?;
+	cmd.arg("--expected").arg(version.to_string());
+	if let Some(path) = config {
+		cmd.arg("-c").arg(path);
+	}
+	let status = ui.outside(|| Ok(cmd.status()?))?;
+	ensure!(
+		status.success(),
+		"Обновление не завершено. Проверьте состояние службы."
+	);
+	ui.show(
+		title,
+		&format!("Установлена версия {version}. Заново откройте TUI."),
+	)
+}
+
 fn home(ui: &mut Ui, mut path: PathBuf) -> Result<()> {
 	let items = [
 		"Обзор и статистика",
@@ -318,6 +376,7 @@ fn home(ui: &mut Ui, mut path: PathBuf) -> Result<()> {
 		"Диагностика",
 		"Управление службой",
 		"Журнал службы",
+		"Обновление Retriever",
 		"Управление процессом и агентами",
 		"Создать UUID и ключи REALITY",
 	];
@@ -330,8 +389,9 @@ fn home(ui: &mut Ui, mut path: PathBuf) -> Result<()> {
 			2 => configure(ui, &path, false),
 			3 => environment::run(ui, &path),
 			5 => diagnostics(ui, &path),
-			8 => live::run(ui, &path),
-			9 => live::generate(ui),
+			8 => update(ui, &path),
+			9 => live::run(ui, &path),
+			10 => live::generate(ui),
 			_ => services(ui, &mut path, i == 7),
 		};
 		if let Err(error) = result {

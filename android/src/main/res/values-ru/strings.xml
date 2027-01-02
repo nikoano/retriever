@@ -51,4 +51,26 @@
 	<string name="errors">Ошибки</string>
 	<string name="stop_first">Отключитесь для изменения профилей</string>
 	<string name="name">Имя профиля</string>
+	<string name="updates">Обновления</string>
+	<string name="update_daily">Проверять ежедневно</string>
+	<string name="update_direct">Напрямую</string>
+	<string name="update_mirror">Зеркало Retriever · пусто для GitHub</string>
+	<string name="update_user">Логин зеркала</string>
+	<string name="update_password">Пароль зеркала</string>
+	<string name="update_check">Проверить обновления</string>
+	<string name="update_saved">Проверка использует сохранённые настройки.</string>
+	<string name="update_disconnect">Перед обновлением отключитесь</string>
+	<string name="update_wait">Проверка выпуска…</string>
+	<string name="update_error">Не удалось проверить обновление</string>
+	<string name="update_available">Доступна версия %1$s</string>
+	<string name="update_current">Новых версий нет</string>
+	<string name="update_prompt">Скачать APK и открыть системный установщик?\n%1$s → %2$s</string>
+	<string name="update_install">Скачать</string>
+	<string name="update_permission">Разрешите установку из Retriever и повторите попытку.</string>
+	<string name="update_auto">Авто</string>
+	<string name="update_profile">Только профиль</string>
+	<string name="update_hint">В режиме «Авто» используется выбранный профиль. Без профиля соединение прямое.</string>
+	<string name="update_settings_error">Проверьте HTTPS-адрес зеркала, логин, пароль и выбранный профиль.</string>
+	<string name="update_download_error">Не удалось скачать APK или подтвердить контрольную сумму.</string>
+	<string name="update_rejected">APK несовместим. Проверьте версию и ключ подписи.</string>
 </resources>

@@ -6,6 +6,10 @@
 
 ## 安装与更新
 
+在“更新”中可手动检查 GitHub Releases，或在应用打开且未连接时每天检查一次。自动检查可关闭。自动模式优先使用当前配置，无配置时直连。“仅使用配置”禁止直连回退。使用 Retriever 镜像时填写 HTTPS 根地址及可选凭据。检查使用已保存的设置。
+
+确认后下载对应版本的 APK。应用在打开系统安装程序前验证 SHA-256、包名、版本及签名证书。Android 可能要求允许 Retriever 安装应用。签名不匹配时会取消安装，保留原应用和配置。
+
 从 1.0.0 版起，[GitHub Releases](https://github.com/nikoano/retriever/releases) 的 **Assets** 区域中的 `retriever-android.apk` 同时支持 `arm64-v8a` 和 `x86_64`。[使用 Cosign 验证](../SECURITY.zh-CN.md#验证发布版本)时，参数为目标版本的标签和 `asset=retriever-android.apk`。
 
 **如果发布说明标明使用临时密钥，下次安装需要先卸载旧版本。** 更新时，[Android 会比较签名证书](https://developer.android.com/studio/publish/app-signing#considerations)。更换密钥时，即使是从临时密钥切换为固定密钥，也需要卸载旧版本。卸载会清除本地配置，因此卸载前需要将原始连接链接、设置和 Hub 令牌另行备份到安全位置。
