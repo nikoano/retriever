@@ -21,6 +21,8 @@ Cosign 验证适用于已发布文件。[Mac VPN 构建](desktop/README.zh-CN.md
 - ARM64 和 x86-64 Android 版 — 从 1.0.0 版起提供 `retriever-android.apk`。
 - Linux CLI 安装脚本 `install.sh` 和校验和清单 `SHA256SUMS`。
 
+从 1.3.1 版开始，每个 Linux CLI 二进制文件、桌面版安装包和 APK 都提供两种文件名。例如，`retriever-android.apk` 和 `retriever-android-v1.3.1.apk` 的内容完全相同。安装脚本和自动更新使用不带版本号的文件名。`SHA256SUMS` 列出两种文件名，每个文件名下都有一份相同的 Cosign 签名包。
+
 未启用 macOS 构建的版本不包含 DMG、对应的签名包及 `SHA256SUMS` 中的相应条目。`SHA256SUMS` 还包括 `LICENSE`、`THIRD_PARTY_NOTICES` 和 `image-size.json` 的校验和。这三个文件没有单独的签名包。对于 GHCR 上的容器镜像，工作流会为涵盖 amd64 和 arm64 的镜像索引摘要签名。
 
 验证需要 [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/)。请在空目录中用 `sh` 运行下列命令。将 `tag` 设为预期的准确发布标签，将 `asset` 设为单个文件的完整名称。验证桌面版时可使用 `asset=retriever-desktop-windows-amd64.msi` 等文件名。要验证安装脚本或校验和清单，请设置 `asset=install.sh` 或 `asset=SHA256SUMS`。

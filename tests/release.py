@@ -30,8 +30,14 @@ def signed(macos):
 	return {"latest.txt", "retriever-linux-amd64", "retriever-linux-arm64", "install.sh", "SHA256SUMS", APK} | packages(macos)
 
 
-def checksums(macos):
-	return (signed(macos) - {"SHA256SUMS"}) | {"LICENSE", "THIRD_PARTY_NOTICES", "image-size.json"}
+def copies(macos, tag):
+	return {name: f"{Path(name).stem}-{tag}{Path(name).suffix}"
+		for name in signed(macos) if name.startswith("retriever-")}
+
+
+def checksums(macos, tag):
+	files = (signed(macos) - {"SHA256SUMS"}) | set(copies(macos, tag).values())
+	return files | {"LICENSE", "THIRD_PARTY_NOTICES", "image-size.json"}
 
 
 def stub(tool, args):
@@ -86,8 +92,10 @@ def stub(tool, args):
 		if args[1] == "upload":
 			assert "--clobber" in args
 			files = [Path(p) for p in args[3:] if p != "--clobber"]
-			assets = checksums(macos) | {"SHA256SUMS"} | {n + ".sigstore.json" for n in signed(macos)}
-			assert {p.name for p in files} == assets and all(p.is_file() for p in files)
+			bundles = {n + ".sigstore.json" for n in signed(macos) | set(copies(macos, tag).values())}
+			assets = checksums(macos, tag) | {"SHA256SUMS"} | bundles
+			assert len(files) == len(assets) and {p.name for p in files} == assets
+			assert all(p.is_file() for p in files)
 			record("upload")
 		else:
 			notes = Path(option("--notes-file")).read_text()
@@ -118,7 +126,9 @@ def stub(tool, args):
 				record("sign-apk")
 			if os.environ["FAIL"] == "sign-package" and args[-1] in packages(macos):
 				record("sign-package")
-			Path(option("--bundle")).write_text("bundle")
+			if os.environ["FAIL"] == "sign-sums" and args[-1] == "SHA256SUMS":
+				record("sign-sums")
+			Path(option("--bundle")).write_text(args[-1])
 		else:
 			assert args[0] in ("sign", "verify") and args[-1] == IMAGE + "@" + INDEX
 			if args[0] == "verify":
@@ -232,12 +242,16 @@ def test(root):
 		assert bool(result.returncode) == bool(fail or rejected), (version, fail, result.stderr)
 		if "upload" in actual:
 			assert (dist / APK).read_text() == apk
+			for original, copy in copies(macos, version).items():
+				assert (dist / copy).read_bytes() == (dist / original).read_bytes()
+				assert (dist / (copy + ".sigstore.json")).read_text() == original
 			assert json.loads((dist / "image-size.json").read_text())["message"] == "1.3 MiB"
 			assert (dist / "latest.txt").read_text() == version + "\n"
 			sums = (dist / "SHA256SUMS").read_text().splitlines()
-			assert len(sums) == len(checksums(macos))
+			expected_files = checksums(macos, version)
+			assert len(sums) == len(expected_files)
 			assert set(sums) == {
-				f"{hashlib.sha256((dist / name).read_bytes()).hexdigest()}  {name}" for name in checksums(macos)
+				f"{hashlib.sha256((dist / name).read_bytes()).hexdigest()}  {name}" for name in expected_files
 			}
 
 	(root / "desktop").mkdir()
@@ -303,6 +317,7 @@ def test(root):
 	for multilingual in (False, True):
 		run(build + " draft upload --latest=true latest", signing="temporary", multilingual=multilingual)
 	run(build + " sign-package", fail="sign-package")
+	run(build + " sign-sums", fail="sign-sums")
 	run(build + " draft upload --latest=true latest", extra=True)
 	for macos in (False, True):
 		for package in WINDOWS | {"retriever-desktop-linux-amd64.rpm"}:

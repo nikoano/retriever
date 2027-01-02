@@ -21,6 +21,8 @@ For `vX.Y.Z` tags, the [release workflow](.github/workflows/build.yml) uses [Cos
 - Android for ARM64 and x86-64 — `retriever-android.apk` starting with version 1.0.0.
 - The Linux CLI installer `install.sh` and the checksum manifest `SHA256SUMS`.
 
+Starting with 1.3.1, each Linux CLI binary, Desktop package and APK is available under two names. For example, `retriever-android.apk` and `retriever-android-v1.3.1.apk` are identical. The installer and automatic updates use the unversioned names. Both names appear in `SHA256SUMS` and have matching copies of the same Cosign signature bundle.
+
 Releases built without macOS omit the DMGs, their signature bundles and their entries in `SHA256SUMS`. `SHA256SUMS` also covers `LICENSE`, `THIRD_PARTY_NOTICES` and `image-size.json`. Those three files have no individual signature bundles. The GHCR image signature covers the digest of the combined amd64 and arm64 index.
 
 Use [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/) and run these commands in an empty directory with `sh`. Set `tag` to the exact published tag you expect and `asset` to a single filename. For Desktop, use a value such as `asset=retriever-desktop-windows-amd64.msi`. Use `asset=install.sh` or `asset=SHA256SUMS` to check the script or checksum manifest.

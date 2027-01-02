@@ -183,21 +183,33 @@ else
 	# В контекст сборки образа попадают только серверные бинарники.
 	cp THIRD_PARTY_NOTICES "${packages[@]}" dist/
 	printf '%s\n' "$tag" > dist/latest.txt
-	signed=(latest.txt retriever-linux-amd64 retriever-linux-arm64 install.sh "${desktop[@]}" "$apk")
-	files=("${signed[@]}" LICENSE THIRD_PARTY_NOTICES image-size.json)
 	(
 		cd dist
-		sha256sum "${files[@]}" > SHA256SUMS
-		for asset in "${signed[@]}" SHA256SUMS; do
+		binaries=(retriever-linux-amd64 retriever-linux-arm64 "${desktop[@]}" "$apk")
+		signed=(latest.txt install.sh "${binaries[@]}")
+		for asset in "${signed[@]}"; do
 			cosign sign-blob --yes --bundle "$asset.sigstore.json" "$asset"
 		done
+
+		# Установщик и старые клиенты скачивают файлы без версии. Cosign подписывает содержимое.
+		for asset in "${binaries[@]}"; do
+			stem=${asset%.*}
+			copy="$stem-$tag${asset#"$stem"}"
+			cp "$asset" "$copy"
+			cp "$asset.sigstore.json" "$copy.sigstore.json"
+			signed+=("$copy")
+		done
+		files=("${signed[@]}" LICENSE THIRD_PARTY_NOTICES image-size.json)
+		sha256sum "${files[@]}" > SHA256SUMS
+		cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+
+		if [[ $state == new ]]; then
+			gh release create "$tag" --verify-tag --draft --title "$tag" --notes-file "$tmp/notes"
+		fi
+		upload=("${files[@]}" SHA256SUMS "${signed[@]/%/.sigstore.json}" SHA256SUMS.sigstore.json)
+		gh release upload "$tag" --clobber "${upload[@]}"
+		gh release edit "$tag" --draft=false --latest="$latest" --notes-file "$tmp/notes"
 	)
-	if [[ $state == new ]]; then
-		gh release create "$tag" --verify-tag --draft --title "$tag" --notes-file "$tmp/notes"
-	fi
-	upload=("${files[@]}" SHA256SUMS "${signed[@]/%/.sigstore.json}" SHA256SUMS.sigstore.json)
-	gh release upload "$tag" --clobber "${upload[@]/#/dist/}"
-	gh release edit "$tag" --draft=false --latest="$latest" --notes-file "$tmp/notes"
 fi
 if [[ $latest == true ]]; then
 	docker buildx imagetools create --tag "$image:latest" "$image@$digest"

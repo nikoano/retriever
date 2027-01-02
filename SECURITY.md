@@ -21,6 +21,8 @@
 - Android для ARM64 и x86-64 — `retriever-android.apk` начиная с версии 1.0.0.
 - Установщик Linux CLI `install.sh` и список контрольных сумм `SHA256SUMS`.
 
+С версии 1.3.1 каждый бинарник Linux CLI, пакет Desktop и APK доступен под двумя именами. Например, `retriever-android.apk` и `retriever-android-v1.3.1.apk` содержат одинаковые данные. Установщик и автообновление используют имена без версии. В `SHA256SUMS` есть оба имени, для каждого доступна копия одной и той же подписи Cosign.
+
 Если выпуск собран без macOS, в нём нет DMG, их подписей и соответствующих строк в `SHA256SUMS`. В `SHA256SUMS` также входят `LICENSE`, `THIRD_PARTY_NOTICES` и `image-size.json`. Для них отдельных подписей нет. У образа в GHCR подписан digest общего индекса для amd64 и arm64.
 
 Для проверки нужен [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/). В пустом каталоге запустите команды в оболочке `sh`. Задайте точный тег опубликованного выпуска в `tag` и полное имя одного файла в `asset`. Для Desktop это, например, `asset=retriever-desktop-windows-amd64.msi`. Для проверки скрипта или списка сумм укажите `asset=install.sh` или `asset=SHA256SUMS`.
