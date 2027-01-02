@@ -1,5 +1,6 @@
 use super::{Action, Bot, Dialog, Page, nonce};
 use crate::engine::{WebAccess, WebKey, telegram_web_access};
+use crate::{language::t, tr};
 use anyhow::{Context, Result};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
@@ -46,7 +47,12 @@ pub(super) struct Menu {
 }
 
 fn stale() -> Page {
-	Page::new("Запрос устарел или вход недоступен. Выберите вход заново.").back("config-web")
+	Page::new(t(
+		"Запрос устарел или вход недоступен. Выберите вход заново.",
+		"Request expired or listener unavailable. Select the listener again.",
+		"请求已过期或监听器不可用。请重新选择监听器。",
+	))
+	.back("config-web")
 }
 
 impl Input {
@@ -81,20 +87,26 @@ impl Input {
 
 	async fn list(self, bot: &Bot, dialog: &mut Dialog, start: usize) -> Result<Page> {
 		let Ok(keys) = self.access(bot, |a| a.list()).await else {
-			return Ok(Page::new(
+			return Ok(Page::new(t(
 				"Не удалось прочитать доступы. Проверьте действующий вход Telegram WEB.",
-			)
+				"Could not read access keys. Check the active Telegram WEB listener.",
+				"无法读取访问密钥。请检查当前的 Telegram WEB 监听器。",
+			))
 			.back("config-web"));
 		};
 		let start = if start < keys.len() { start } else { 0 };
-		let mut page = Page::new(format!(
+		let mut page = Page::new(tr!(
 			"Telegram WEB · {}\nДоступы · {}",
+			"Telegram WEB · {}\nAccess keys · {}",
+			"Telegram WEB · {}\n访问密钥 · {}",
 			self.name,
 			keys.len()
 		));
-		page.text.push_str(
+		page.text.push_str(t(
 			"\nОтключение действует до перезапуска. Для постоянного отзыва удалите ключ из YAML.",
-		);
+			"\nDisabling a key lasts until restart. Remove the key from YAML for permanent revocation.",
+			"\n禁用有效至重启。要永久撤销访问权限，请从 YAML 中删除密钥。",
+		));
 		let mut menu = Menu::new(self)?;
 		for key in keys.iter().skip(start).take(STEP) {
 			let label = format!("{} {}", if key.enabled { "🟢" } else { "⚪" }, key.name);
@@ -115,9 +127,9 @@ impl Input {
 			self.name,
 			item.name,
 			if item.enabled {
-				"включён"
+				t("включён", "enabled", "已启用")
 			} else {
-				"отключён"
+				t("отключён", "disabled", "已禁用")
 			},
 			item.summary()
 		));
@@ -130,7 +142,7 @@ impl Input {
 		if item.enabled {
 			menu.add(
 				&mut page,
-				"Ссылка и QR-код",
+				t("Ссылка и QR-код", "Link and QR code", "链接和二维码"),
 				Choice::Run(Operation::Share(key.clone())),
 			);
 		}
@@ -138,9 +150,9 @@ impl Input {
 			menu.add(
 				&mut page,
 				if item.enabled {
-					"Отключить"
+					t("Отключить", "Disable", "禁用")
 				} else {
-					"Включить"
+					t("Включить", "Enable", "启用")
 				},
 				Choice::Run(Operation::Enabled(key, !item.enabled)),
 			);
@@ -223,16 +235,22 @@ impl Request {
 
 	pub(super) fn confirm(&self) -> String {
 		let question = match &self.operation {
-			Operation::Enabled(key, true) => format!(
+			Operation::Enabled(key, true) => tr!(
 				"Включить доступ «{}»? Текущая ссылка снова будет действовать. Настройка в YAML не изменится.",
+				"Enable access “{}”? The current link will work again. The YAML configuration will remain unchanged.",
+				"启用访问密钥“{}”？当前链接将重新生效。YAML 配置不会更改。",
 				key.name
 			),
-			Operation::Enabled(key, false) => format!(
+			Operation::Enabled(key, false) => tr!(
 				"Отключить доступ «{}» до перезапуска? Активные соединения закроются. Чтобы отозвать доступ постоянно, удалите ключ из YAML.",
+				"Disable access “{}” until restart? Active connections will close. To revoke access permanently, remove the key from YAML.",
+				"禁用访问密钥“{}”直至重启？当前连接将关闭。要永久撤销访问权限，请从 YAML 中删除密钥。",
 				key.name
 			),
-			Operation::Share(key) => format!(
+			Operation::Share(key) => tr!(
 				"Отправить ссылку и QR-код для ключа «{}» в этот чат? Они содержат секрет, дают доступ к прокси и останутся в Telegram.",
+				"Send the link and QR code for key “{}” to this chat? They contain the secret, grant proxy access and will remain in Telegram.",
+				"向此聊天发送密钥“{}”的链接和二维码？它们包含密钥机密，可用于访问代理，并将保留在 Telegram 中。",
 				key.name
 			),
 		};
@@ -261,10 +279,17 @@ impl Request {
 			return Ok(stale());
 		};
 		let Ok(png) = crate::qr::png(&link).map(Zeroizing::new) else {
-			return Ok(Page::new("Не удалось создать QR-код Telegram WEB.").back(&back));
+			return Ok(Page::new(t(
+				"Не удалось создать QR-код Telegram WEB.",
+				"Could not create the Telegram WEB QR code.",
+				"无法创建 Telegram WEB 二维码。",
+			))
+			.back(&back));
 		};
-		let caption = format!(
+		let caption = tr!(
 			"{}\nTelegram WEB · {} · {}\nСсылка и QR-код дают доступ к прокси. Не передавайте их посторонним.",
+			"{}\nTelegram WEB · {} · {}\nThe link and QR code grant proxy access. Keep them private.",
+			"{}\nTelegram WEB · {} · {}\n链接和二维码可用于访问代理。请勿外传。",
 			bot.header(),
 			input.name,
 			key.name
@@ -275,9 +300,17 @@ impl Request {
 			.await
 			.is_ok()
 		{
-			"QR-код отправлен. Ссылка для копирования находится в подписи к файлу."
+			t(
+				"QR-код отправлен. Ссылка для копирования находится в подписи к файлу.",
+				"QR code sent. Copy the link from the file caption.",
+				"二维码已发送。可从文件说明中复制链接。",
+			)
 		} else {
-			"Не удалось отправить ссылку и QR-код Telegram WEB."
+			t(
+				"Не удалось отправить ссылку и QR-код Telegram WEB.",
+				"Could not send the Telegram WEB link and QR code.",
+				"无法发送 Telegram WEB 链接和二维码。",
+			)
 		};
 		Ok(Page::new(text).back(&back))
 	}
@@ -297,18 +330,24 @@ impl Bot {
 			};
 		}
 		let Some(view) = self.control.as_ref().and_then(|c| c.current()) else {
-			return Ok(
-				Page::new("Службы остановлены. Управление доступами недоступно.").back("config"),
-			);
+			return Ok(Page::new(t(
+				"Службы остановлены. Управление доступами недоступно.",
+				"Services stopped. Access management is unavailable.",
+				"服务已停止，无法管理访问权限。",
+			))
+			.back("config"));
 		};
 		let Some(info) = view
 			.info
 			.as_ref()
 			.filter(|info| !info.web_inputs.is_empty())
 		else {
-			return Ok(
-				Page::new("В действующей конфигурации нет входов Telegram WEB.").back("config"),
-			);
+			return Ok(Page::new(t(
+				"В действующей конфигурации нет входов Telegram WEB.",
+				"The current configuration has no Telegram WEB listeners.",
+				"当前配置中没有 Telegram WEB 监听器。",
+			))
+			.back("config"));
 		};
 		let prefix = format!("config-web-{:x}-", view.generation);
 		let names = &info.web_inputs;
@@ -336,8 +375,11 @@ impl Bot {
 		} else {
 			return Ok(stale());
 		};
-		let mut page =
-			Page::new("Выберите действующий вход Telegram WEB для управления доступами.");
+		let mut page = Page::new(t(
+			"Выберите действующий вход Telegram WEB для управления доступами.",
+			"Select an active Telegram WEB listener to manage access.",
+			"请选择当前的 Telegram WEB 监听器以管理访问权限。",
+		));
 		for (i, name) in names.iter().enumerate().skip(start).take(STEP) {
 			page.rows.push(vec![(name.clone(), format!("{prefix}{i}"))]);
 		}

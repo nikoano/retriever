@@ -1,4 +1,5 @@
 use super::{Route, normalize};
+use crate::{language::t, tr};
 use anyhow::{Context, Result, ensure};
 use ipnet::IpNet;
 use std::{
@@ -21,10 +22,16 @@ pub(super) enum Origin {
 impl fmt::Display for Origin {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
-			Self::Explicit => f.write_str("конфигурация"),
-			Self::File(i) => write!(f, "файл №{i}"),
-			Self::Source(i) => write!(f, "HTTPS-источник №{i}"),
-			Self::Profile(name) => write!(f, "профиль {name}"),
+			Self::Explicit => f.write_str(t("конфигурация", "configuration", "配置")),
+			Self::File(i) => f.write_str(&tr!("файл №{i}", "file #{i}", "文件 #{i}")),
+			Self::Source(i) => f.write_str(&tr!(
+				"HTTPS-источник №{i}",
+				"HTTPS source #{i}",
+				"HTTPS 来源 #{i}"
+			)),
+			Self::Profile(name) => {
+				f.write_str(&tr!("профиль {name}", "profile {name}", "配置 {name}"))
+			}
 		}
 	}
 }

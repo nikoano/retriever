@@ -196,7 +196,7 @@ The `telegramWeb` listener accepts Telegram clients that support [WEB v1](https:
 
 In Desktop and the `retriever setup` terminal wizard, **Telegram WEB** configures a public website, TLS, transport and limits. It supports a direct connection, a new SSH upstream or existing profile upstreams. The queue on a new SSH upstream allows 512 requests. Existing pool settings are preserved. The first key defaults to the name `main`. Leaving its secret blank generates a new value.
 
-The terminal's **Telegram WEB · доступы и QR-коды** screen shows the running process's active keys, including temporary configurations. Draft changes leave that list intact. Offline drafts provide links unless a listener with the same address and domain has a different key set. Linux restricts control to the process owner and root in the same network namespace. Tab toggles full-screen QR, C requests a clipboard copy via OSC 52, and Enter or Esc hides the credentials. The [bot](telegram.md#telegram-web) also provides a template and links.
+The terminal's **Telegram WEB · access and QR codes** screen shows the running process's active keys, including temporary configurations. Draft changes leave that list intact. Offline drafts provide links unless a listener with the same address and domain has a different key set. Linux restricts control to the process owner and root in the same network namespace. Tab toggles full-screen QR, C requests a clipboard copy via OSC 52, and Enter or Esc hides the credentials. The [bot](telegram.md#telegram-web) also provides a template and links.
 
 `TG_WEB_DOMAIN` is a dedicated hostname without a scheme or port. Public TCP port 443 must reach the TLS listener. Its address can be [shared with other listeners](#shared-tls-port). With `tls.mode: auto` the certificate uses `domain`. Manual TLS requires `cert` and `key`. The `site` handler serves regular visitors. The website shares the WEB origin, so `site.directory` must contain only trusted files.
 
@@ -439,11 +439,11 @@ The metrics listener is disabled by default. Set `--metrics-listen 127.0.0.1:909
 
 The [dashboard](dashboard.md) listens on a separate port. Set `dashboard.listen`, `RETR_DASHBOARD__LISTEN` or `--dashboard-listen 127.0.0.1:9091`. The browser page is at `/stats`, with a snapshot at `/stats.json`. The dashboard has its own `auth` and `tls`. Omitting both username and password allows anyone with access to the port to read statistics. With a Hub enabled, a non-loopback dashboard requires `dashboard.auth.password`. A `password` alone accepts any username with the correct password. A `username` alone requires that exact username and an empty password. To protect the data, set a password and configure TLS or restrict access at the network level.
 
-In Telegram, tap **Статистика** (Statistics) for a summary or **Выходы** (Upstreams) to check upstream status. Using the bot or the dashboard does not enable `/metrics` automatically.
+In Telegram, tap **Statistics** for a summary or **Upstreams** to check upstream status. Using the bot or the dashboard does not enable `/metrics` automatically.
 
 ### Multi-instance monitoring and management
 
-The `management` section can enable either or both [Hub and Agent](management.md) roles. Both default to off. The Hub dashboard is read-only. If an Agent allows management, an administrator can tap **Экземпляры** (Instances) in the [Hub Telegram bot](telegram.md) and choose the client. Other services continue to run if the Hub becomes unreachable.
+The `management` section can enable either or both [Hub and Agent](management.md) roles. Both default to off. The Hub dashboard is read-only. If an Agent allows management, an administrator can tap **Instances** in the [Hub Telegram bot](telegram.md) and choose the client. Other services continue to run if the Hub becomes unreachable.
 
 - `hub.listen` opens a port for reports and job polling. Outside loopback it requires `hub.tls`. List 1–256 agents in `hub.clients`. Each needs a unique `name` and its own unique `token`.
 - `agent.url` is an HTTPS origin without a path, such as `https://hub.example.org:9200`. Set `agent.token` to the corresponding token from `hub.clients`. For a private CA, set `agent.caFile` to its PEM file. Use `agent.via` to order the upstreams. Direct access requires a `type: direct` upstream.

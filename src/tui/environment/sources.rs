@@ -19,15 +19,38 @@ impl Sources<'_> {
 		loop {
 			let connection = &mut self.connection;
 			let rows = [
-				format!("Адрес HTTPS     {}", connection.url),
-				format!("Токен чтения    {}", masked(&connection.token)),
-				format!("Свой CA · PEM   {}", connection.ca_file),
-				"Обновить список".into(),
-				"Сервисы и изменения".into(),
-				"Запомнить подключение".into(),
-				"Забыть Hub".into(),
+				tr!(
+					"Адрес HTTPS     {}",
+					"HTTPS URL       {}",
+					"HTTPS 地址      {}",
+					connection.url
+				),
+				tr!(
+					"Токен чтения    {}",
+					"Read token      {}",
+					"读取令牌        {}",
+					masked(&connection.token)
+				),
+				tr!(
+					"Свой CA · PEM   {}",
+					"Custom CA · PEM {}",
+					"自定义 CA · PEM {}",
+					connection.ca_file
+				),
+				t("Обновить список", "Refresh list", "刷新列表").into(),
+				t("Сервисы и изменения", "Services and changes", "服务和更改").into(),
+				t("Запомнить подключение", "Remember connection", "记住连接").into(),
+				t("Забыть Hub", "Forget Hub", "忘记 Hub").into(),
 			];
-			let Some(i) = ui.menu("Каталог Hub · без регистрации Agent", &rows, index)?
+			let Some(i) = ui.menu(
+				t(
+					"Каталог Hub · без регистрации Agent",
+					"Hub catalog · no agent registration",
+					"Hub 目录 · 无需注册 Agent",
+				),
+				&rows,
+				index,
+			)?
 			else {
 				return Ok(());
 			};
@@ -36,12 +59,27 @@ impl Sources<'_> {
 				0..=2 => {
 					let (label, field) = match i {
 						0 => (
-							"Адрес Hub · https://hub.example.org:9200",
+							t(
+								"Адрес Hub · https://hub.example.org:9200",
+								"Hub URL · https://hub.example.org:9200",
+								"Hub 地址 · https://hub.example.org:9200",
+							),
 							&mut connection.url,
 						),
-						1 => ("Токен чтения каталога", &mut connection.token),
+						1 => (
+							t(
+								"Токен чтения каталога",
+								"Catalog read token",
+								"目录读取令牌",
+							),
+							&mut connection.token,
+						),
 						_ => (
-							"Свой CA · абсолютный путь к PEM или пустая строка",
+							t(
+								"Свой CA · абсолютный путь к PEM или пустая строка",
+								"Custom CA · absolute PEM path or blank",
+								"自定义 CA · PEM 文件绝对路径，可留空",
+							),
 							&mut connection.ca_file,
 						),
 					};
@@ -49,7 +87,14 @@ impl Sources<'_> {
 						&& new != *field
 					{
 						if i == 0 && !new.is_empty() && !valid_url(&new) {
-							ui.show("Hub", "Нужен адрес без пути, учётных данных и параметров")?;
+							ui.show(
+								"Hub",
+								t(
+									"Нужен адрес без пути, учётных данных и параметров",
+									"Enter an address without a path, credentials or parameters",
+									"请输入不含路径、凭据和参数的地址",
+								),
+							)?;
 							continue;
 						}
 						*field = new;
@@ -62,7 +107,11 @@ impl Sources<'_> {
 				}
 				3 | 4 => {
 					if i == 3 {
-						ui.status("Загрузка каталога Hub…")?;
+						ui.status(t(
+							"Загрузка каталога Hub…",
+							"Loading Hub catalog…",
+							"正在加载 Hub 目录…",
+						))?;
 						if let Some(last) = self.current.take() {
 							self.previous = Some(last);
 						}
@@ -75,17 +124,41 @@ impl Sources<'_> {
 						}
 					}
 					if let Some(now) = &self.current {
-						ui.show("Каталог Hub", &catalog(now, self.previous.as_ref()))?;
+						ui.show(
+							t("Каталог Hub", "Hub catalog", "Hub 目录"),
+							&catalog(now, self.previous.as_ref()),
+						)?;
 					} else {
-						ui.show("Hub", "Сначала нужно обновить список")?;
+						ui.show(
+							"Hub",
+							t(
+								"Сначала нужно обновить список",
+								"Refresh the list first",
+								"请先刷新列表",
+							),
+						)?;
 					}
 				}
 				5 => {
 					let Some(snapshot) = &self.current else {
-						ui.show("Hub", "Сначала нужно обновить список")?;
+						ui.show(
+							"Hub",
+							t(
+								"Сначала нужно обновить список",
+								"Refresh the list first",
+								"请先刷新列表",
+							),
+						)?;
 						continue;
 					};
-					if ui.confirm("Запомнить Hub?", "Адрес, токен, путь к CA и список для сравнения сохранятся в environment.json без шифрования.")? {
+					if ui.confirm(
+						t("Запомнить Hub?", "Remember Hub?", "记住 Hub？"),
+						t(
+							"Адрес, токен, путь к CA и список для сравнения сохранятся в environment.json без шифрования.",
+							"The address, token, CA path and comparison list will be saved in environment.json without encryption.",
+							"地址、令牌、CA 路径和对比列表将以明文保存到 environment.json。",
+						),
+					)? {
 						let mut next = store.saved.clone();
 						next.hub = Some(snapshot.clone());
 						store.save(next)?;
@@ -93,8 +166,12 @@ impl Sources<'_> {
 				}
 				_ => {
 					if ui.confirm(
-						"Забыть Hub?",
-						"Подключение и список удалятся. Файлы инструментов сохранятся.",
+						t("Забыть Hub?", "Forget Hub?", "忘记 Hub？"),
+						t(
+							"Подключение и список удалятся. Файлы инструментов сохранятся.",
+							"The connection and list will be removed. Tool files will remain unchanged.",
+							"将删除连接和列表。工具文件保持不变。",
+						),
 					)? {
 						if store.saved.hub.is_some() {
 							let mut next = store.saved.clone();
@@ -121,13 +198,23 @@ impl Sources<'_> {
 		value: &str,
 	) -> Result<Option<String>> {
 		let title = if mirror {
-			"Зеркало"
+			t("Зеркало", "Mirror", "镜像")
 		} else {
-			"Прокси"
+			t("Прокси", "Proxy", "代理")
 		};
 		let mut rows = vec![
-			"Ввести адрес вручную".to_owned(),
-			format!("Локальные входы · {}", self.config.display()),
+			t(
+				"Ввести адрес вручную",
+				"Enter address manually",
+				"手动输入地址",
+			)
+			.to_owned(),
+			tr!(
+				"Локальные входы · {}",
+				"Local listeners · {}",
+				"本地入口 · {}",
+				self.config.display()
+			),
 		];
 		let urls = self
 			.current
@@ -141,14 +228,22 @@ impl Sources<'_> {
 		match ui.menu(title, &rows, 0)? {
 			Some(0) => {
 				let new = ui.input(
-					"Адрес без пути и пароля · пустое поле пропускает настройку",
+					t(
+						"Адрес без пути и пароля · пустое поле пропускает настройку",
+						"Address without a path or password · leave blank to skip",
+						"地址不含路径或密码 · 留空跳过",
+					),
 					value,
 					false,
 				)?;
 				if let Some(url) = &new {
 					ensure!(
 						url.is_empty() || valid_url(url),
-						"Нужен адрес без пути, учётных данных и параметров"
+						t(
+							"Нужен адрес без пути, учётных данных и параметров",
+							"Enter an address without a path, credentials or parameters",
+							"请输入不含路径、凭据和参数的地址"
+						)
 					);
 				}
 				Ok(new)
@@ -156,7 +251,14 @@ impl Sources<'_> {
 			Some(1) => {
 				let services = local(self.config)?;
 				let choices = compatible(&services, scope, mirror);
-				ensure!(!choices.is_empty(), "В конфигурации нет подходящих входов");
+				ensure!(
+					!choices.is_empty(),
+					t(
+						"В конфигурации нет подходящих входов",
+						"No suitable listeners in the configuration",
+						"配置中没有合适的入口"
+					)
+				);
 				let items = choices
 					.iter()
 					.map(|(name, url)| format!("{name} · {url}"))
@@ -258,13 +360,15 @@ fn catalog(now: &Snapshot, previous: Option<&Snapshot>) -> String {
 	let mut rows = vec![];
 	for service in &now.catalog.services {
 		let role = if service.kind == Kind::Mirror {
-			"зеркало"
+			t("зеркало", "mirror", "镜像")
 		} else {
-			"прокси"
+			t("прокси", "proxy", "代理")
 		};
 		let note = match old.map(|s| s.service(&service.name)) {
-			Some(Some(before)) if before != service => format!(" · было {}", before.url),
-			Some(None) => " · добавлен".into(),
+			Some(Some(before)) if before != service => {
+				tr!(" · было {}", " · was {}", " · 之前为 {}", before.url)
+			}
+			Some(None) => t(" · добавлен", " · added", " · 已添加").into(),
 			_ => String::new(),
 		};
 		rows.push(format!("{} · {role} · {}{note}", service.name, service.url));
@@ -272,12 +376,22 @@ fn catalog(now: &Snapshot, previous: Option<&Snapshot>) -> String {
 	if let Some(old) = old {
 		for s in &old.catalog.services {
 			if now.service(&s.name).is_none() {
-				rows.push(format!("{} · недоступен", s.name));
+				rows.push(tr!(
+					"{} · недоступен",
+					"{} · unavailable",
+					"{} · 不可用",
+					s.name
+				));
 			}
 		}
 	}
 	if rows.is_empty() {
-		"Нет доступных сервисов".into()
+		t(
+			"Нет доступных сервисов",
+			"No services available",
+			"没有可用服务",
+		)
+		.into()
 	} else {
 		rows.join("\n")
 	}
@@ -286,6 +400,59 @@ fn catalog(now: &Snapshot, previous: Option<&Snapshot>) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use retriever_core::{catalog::Catalog, language::Language};
+
+	#[test]
+	fn localized_catalog_only_compares_snapshots_of_the_same_connection() -> Result<()> {
+		let mut old = Snapshot {
+			connection: Connection::default(),
+			catalog: Catalog::decode(
+				br#"{"services":[
+				{"name":"web","type":"proxy","url":"http://old:8000"},
+				{"name":"old","type":"mirror","url":"https://old"}
+			]}"#,
+			)?,
+		};
+		let now = Snapshot {
+			connection: old.connection.clone(),
+			catalog: Catalog::decode(
+				br#"{"services":[
+				{"name":"web","type":"proxy","url":"http://new:8080"},
+				{"name":"repo","type":"mirror","url":"https://repo"}
+			]}"#,
+			)?,
+		};
+		let mut blank = now.clone();
+		blank.catalog.services.clear();
+		for (lang, expected, empty) in [
+			(
+				Language::Ru,
+				"web · прокси · http://new:8080 · было http://old:8000\n\
+				 repo · зеркало · https://repo · добавлен\nold · недоступен",
+				"Нет доступных сервисов",
+			),
+			(
+				Language::En,
+				"web · proxy · http://new:8080 · was http://old:8000\n\
+				 repo · mirror · https://repo · added\nold · unavailable",
+				"No services available",
+			),
+			(
+				Language::Zh,
+				"web · 代理 · http://new:8080 · 之前为 http://old:8000\n\
+				 repo · 镜像 · https://repo · 已添加\nold · 不可用",
+				"没有可用服务",
+			),
+		] {
+			lang.sync_scope(|| {
+				assert_eq!(catalog(&now, Some(&old)), expected);
+				assert_eq!(catalog(&blank, None), empty);
+			});
+		}
+		old.connection.token = "other-reader".into();
+		assert_eq!(catalog(&now, Some(&old)), catalog(&now, None));
+		Ok(())
+	}
 
 	#[test]
 	fn local_https_uses_tls_name_when_configured() -> Result<()> {

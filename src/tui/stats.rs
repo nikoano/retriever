@@ -12,6 +12,10 @@ use ratatui::{
 	widgets::{List, ListState, Paragraph, Tabs},
 };
 use retriever_core::engine::{Certificate, Sample, Snapshot};
+use retriever_core::{
+	language::{Language, t},
+	tr,
+};
 use serde::Deserialize;
 use std::{
 	net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -19,16 +23,17 @@ use std::{
 	time::{Duration, Instant},
 };
 use tokio_util::task::AbortOnDropHandle;
+use unicode_width::UnicodeWidthStr;
 use url::Url;
 
 const RANGES: [&str; 4] = ["1m", "5m", "1h", "24h"];
-const TABS: [&str; 6] = [
-	"1 Обзор",
-	"2 Входы",
-	"3 Выходы",
-	"4 SSH",
-	"5 Сервисы",
-	"6 Hub",
+const TABS: [[&str; 3]; 6] = [
+	["1 Обзор", "1 Overview", "1 概览"],
+	["2 Входы", "2 Listeners", "2 入口"],
+	["3 Выходы", "3 Upstreams", "3 出口"],
+	["4 SSH"; 3],
+	["5 Сервисы", "5 Services", "5 服务"],
+	["6 Hub"; 3],
 ];
 const HUB: usize = TABS.len() - 1;
 
@@ -87,15 +92,27 @@ impl Report {
 	}
 
 	fn decode(data: &[u8], agent: Option<&str>) -> Result<Self> {
-		let report: Self = serde_json::from_slice(data).context("Неверный ответ панели")?;
+		let report: Self = serde_json::from_slice(data).context(t(
+			"Неверный ответ панели",
+			"Invalid dashboard response",
+			"统计面板响应无效",
+		))?;
 		ensure!(
 			report.instance.as_deref() == agent && (agent.is_none() || report.agent().is_some()),
-			"Панель вернула другой экземпляр"
+			t(
+				"Панель вернула другой экземпляр",
+				"Dashboard returned another instance",
+				"统计面板返回了其他实例"
+			)
 		);
 		ensure!(
 			(report.current.is_some() && report.details.is_some())
 				|| (agent.is_some() && report.current.is_none() && report.details.is_none()),
-			"Неполный ответ панели"
+			t(
+				"Неполный ответ панели",
+				"Incomplete dashboard response",
+				"统计面板响应不完整"
+			)
 		);
 		Ok(report)
 	}
@@ -123,7 +140,11 @@ fn address(doc: &noyalib::Value) -> Option<String> {
 }
 
 fn endpoint(input: &str) -> Result<Url> {
-	let mut url = Url::parse(input).context("Нужен адрес панели со схемой http:// или https://")?;
+	let mut url = Url::parse(input).context(t(
+		"Нужен адрес панели со схемой http:// или https://",
+		"Enter a dashboard URL starting with http:// or https://",
+		"请输入以 http:// 或 https:// 开头的统计面板地址",
+	))?;
 	ensure!(
 		matches!(url.scheme(), "http" | "https")
 			&& url.username().is_empty()
@@ -131,7 +152,11 @@ fn endpoint(input: &str) -> Result<Url> {
 			&& url.query().is_none()
 			&& url.fragment().is_none()
 			&& matches!(url.path(), "/" | "/stats" | "/stats.json"),
-		"Нужен адрес панели без логина, пароля и параметров"
+		t(
+			"Нужен адрес панели без логина, пароля и параметров",
+			"Enter a dashboard URL without credentials or parameters",
+			"统计面板地址不能包含用户名、密码或参数"
+		)
 	);
 	url.set_path("/stats.json");
 	Ok(url)
@@ -139,15 +164,33 @@ fn endpoint(input: &str) -> Result<Url> {
 
 async fn fetch(request: reqwest::RequestBuilder, agent: Option<String>) -> Result<Option<Report>> {
 	const MAX: usize = 4 * 1024 * 1024;
-	let mut response = request.send().await.context("Нет связи с панелью")?;
+	let mut response = request.send().await.context(t(
+		"Нет связи с панелью",
+		"Cannot connect to the dashboard",
+		"无法连接到统计面板",
+	))?;
 	let status = response.status();
 	if status == reqwest::StatusCode::UNAUTHORIZED {
 		return Ok(None);
 	}
-	ensure!(status.is_success(), "Панель · HTTP {status}");
+	ensure!(
+		status.is_success(),
+		tr!(
+			"Панель · HTTP {status}",
+			"Dashboard · HTTP {status}",
+			"统计面板 · HTTP {status}"
+		)
+	);
 	let mut data = Vec::new();
 	while let Some(chunk) = response.chunk().await? {
-		ensure!(data.len() + chunk.len() <= MAX, "Ответ панели больше 4 МиБ");
+		ensure!(
+			data.len() + chunk.len() <= MAX,
+			t(
+				"Ответ панели больше 4 МиБ",
+				"Dashboard response exceeds 4 MiB",
+				"统计面板响应超过 4 MiB"
+			)
+		);
 		data.extend_from_slice(&chunk);
 	}
 	Report::decode(&data, agent.as_deref()).map(Some)
@@ -155,26 +198,57 @@ async fn fetch(request: reqwest::RequestBuilder, agent: Option<String>) -> Resul
 
 pub(super) fn bytes(n: u64) -> String {
 	let mut value = n as f64;
-	for unit in ["Б", "КиБ", "МиБ", "ГиБ", "ТиБ", "ПиБ"] {
+	let units = match Language::current() {
+		Language::Ru => ["Б", "КиБ", "МиБ", "ГиБ", "ТиБ", "ПиБ"],
+		Language::En | Language::Zh => ["B", "KiB", "MiB", "GiB", "TiB", "PiB"],
+	};
+	for unit in units {
 		if value < 1024.0 {
 			return format!("{value:.1} {unit}");
 		}
 		value /= 1024.0;
 	}
-	format!("{value:.1} ЭиБ")
+	tr!("{value:.1} ЭиБ", "{value:.1} EiB", "{value:.1} EiB")
 }
 
 fn duration(s: u64) -> String {
 	match s {
-		0..60 => format!("{s} с"),
-		60..3600 => format!("{} мин {} с", s / 60, s % 60),
-		3600..86400 => format!("{} ч {} мин", s / 3600, s / 60 % 60),
-		_ => format!("{} д {} ч", s / 86400, s / 3600 % 24),
+		0..60 => tr!("{s} с", "{s} s", "{s} 秒"),
+		60..3600 => tr!("{} мин {} с", "{} min {} s", "{} 分 {} 秒", s / 60, s % 60),
+		3600..86400 => tr!(
+			"{} ч {} мин",
+			"{} h {} min",
+			"{} 小时 {} 分",
+			s / 3600,
+			s / 60 % 60
+		),
+		_ => tr!(
+			"{} д {} ч",
+			"{} d {} h",
+			"{} 天 {} 小时",
+			s / 86400,
+			s / 3600 % 24
+		),
 	}
 }
 
 fn clean(s: &str) -> String {
 	s.chars().filter(|c| !c.is_control()).collect()
+}
+
+pub(super) fn status(value: &str) -> String {
+	match value {
+		"online" => t("В сети", "Online", "在线"),
+		"never" => t("Нет отчётов", "No reports", "暂无报告"),
+		"offline" => t("Не в сети", "Offline", "离线"),
+		"stale" => t("Задержка", "Overdue", "已逾期"),
+		"ok" => t("Работает", "Online", "在线"),
+		"idle" => t("Простой", "Idle", "空闲"),
+		"error" => t("Ошибка", "Error", "错误"),
+		"backoff" => t("Пауза", "Retry delay", "退避中"),
+		_ => return clean(value),
+	}
+	.to_owned()
 }
 
 fn chart(history: &Series, end: u64, width: usize, value: fn(&Sample) -> Option<f64>) -> String {
@@ -205,33 +279,51 @@ fn chart(history: &Series, end: u64, width: usize, value: fn(&Sample) -> Option<
 }
 
 fn overview(report: &Report, details: &Details, p: Sample, width: u16) -> Vec<Line<'static>> {
-	let t = &details.stats.totals;
+	let totals = &details.stats.totals;
 	let mut lines = vec![
-		Line::from(format!(
+		Line::from(tr!(
 			"v{}  {} {}   Время работы {}{}",
+			"v{}  {} {}   Uptime {}{}",
+			"v{}  {} {}   运行时间 {}{}",
 			clean(&details.version),
 			clean(details.os.as_deref().unwrap_or("")),
 			clean(details.arch.as_deref().unwrap_or("")),
 			duration(details.uptime_secs),
 			if details.temporary {
-				"   Временная конфигурация"
+				t(
+					"   Временная конфигурация",
+					"   Temporary configuration",
+					"   临时配置",
+				)
 			} else {
 				""
 			}
 		)),
-		Line::from(format!(
+		Line::from(tr!(
 			"Подключения   {} активных   {} всего   Ошибки {}",
-			t.active, t.total, t.errors
+			"Connections   {} active   {} total   Errors {}",
+			"连接   活跃 {}   总计 {}   错误 {}",
+			totals.active,
+			totals.total,
+			totals.errors
 		)),
-		Line::from(format!("Трафик   ↓ {}    ↑ {}", bytes(t.rx), bytes(t.tx))),
+		Line::from(tr!(
+			"Трафик   ↓ {}    ↑ {}",
+			"Traffic   ↓ {}    ↑ {}",
+			"流量   ↓ {}    ↑ {}",
+			bytes(totals.rx),
+			bytes(totals.tx)
+		)),
 		Line::default(),
 	];
 	let h = &details.history;
 	let history = report.history_secs != 0 && h.range_secs != 0;
 	if history {
 		lines.push(
-			Line::from(format!(
+			Line::from(tr!(
 				"За {}  ·  пик в столбце  ·  пробелы без замеров",
+				"Last {}  ·  peak per column  ·  gaps indicate missing samples",
+				"过去 {}  ·  每列显示峰值  ·  空白表示缺少数据",
 				duration(h.range_secs)
 			))
 			.dark_gray(),
@@ -244,17 +336,32 @@ fn overview(report: &Report, details: &Details, p: Sample, width: u16) -> Vec<Li
 		}
 	};
 	row(
-		format!("↓ Получено   {}/с", bytes(p.rx_per_sec)),
+		tr!(
+			"↓ Получено   {}/с",
+			"↓ Received   {}/s",
+			"↓ 接收       {}/秒",
+			bytes(p.rx_per_sec)
+		),
 		Color::Cyan,
 		|p| Some(p.rx_per_sec as f64),
 	);
 	row(
-		format!("↑ Отправлено {}/с", bytes(p.tx_per_sec)),
+		tr!(
+			"↑ Отправлено {}/с",
+			"↑ Sent       {}/s",
+			"↑ 发送       {}/秒",
+			bytes(p.tx_per_sec)
+		),
 		Color::Green,
 		|p| Some(p.tx_per_sec as f64),
 	);
 	row(
-		format!("Активные     {}", p.active),
+		tr!(
+			"Активные     {}",
+			"Active       {}",
+			"活跃连接     {}",
+			p.active
+		),
 		Color::White,
 		|p| Some(p.active as f64),
 	);
@@ -278,15 +385,18 @@ fn rows(report: &Report, page: usize) -> Vec<String> {
 	let mut items = Vec::new();
 	if page == HUB {
 		if let Some(agents) = &report.instances {
-			items.push("Локальный Hub".into());
+			items.push(t("Локальный Hub", "Local Hub", "本地 Hub").into());
 			for a in agents {
-				let ago = a.last_seen_secs.map_or("нет отчётов".into(), |s| {
-					format!("{} назад", duration(s))
-				});
-				items.push(format!(
+				let ago = a.last_seen_secs.map_or(
+					t("нет отчётов", "no reports", "暂无报告").into(),
+					|s| tr!("{} назад", "{} ago", "{}前", duration(s)),
+				);
+				items.push(tr!(
 					"{}   {}   {}   {}   {}\n  Активные {}   Ошибки {}   ↓ {}   ↑ {}",
+					"{}   {}   {}   {}   {}\n  Active {}   Errors {}   ↓ {}   ↑ {}",
+					"{}   {}   {}   {}   {}\n  活跃 {}   错误 {}   ↓ {}   ↑ {}",
 					clean(&a.name),
-					clean(&a.state),
+					status(&a.state),
 					ago,
 					clean(a.os.as_deref().unwrap_or("")),
 					clean(a.version.as_deref().unwrap_or("")),
@@ -305,8 +415,10 @@ fn rows(report: &Report, page: usize) -> Vec<String> {
 	let s = &d.stats;
 	macro_rules! traffic {
 		($t:expr) => {
-			format!(
+			tr!(
 				"Активные {}   Всего {}   Ошибки {}   ↓ {}   ↑ {}",
+				"Active {}   Total {}   Errors {}   ↓ {}   ↑ {}",
+				"活跃 {}   总计 {}   错误 {}   ↓ {}   ↑ {}",
 				$t.active,
 				$t.total,
 				$t.errors,
@@ -339,7 +451,7 @@ fn rows(report: &Report, page: usize) -> Vec<String> {
 					"{}   {}   {}\n  {}",
 					clean(&exit.name),
 					clean(&exit.kind),
-					clean(&exit.status),
+					status(&exit.status),
 					traffic!(exit.traffic)
 				));
 			}
@@ -348,11 +460,10 @@ fn rows(report: &Report, page: usize) -> Vec<String> {
 			for exit in &s.upstreams {
 				let Some(pool) = &exit.ssh else { continue };
 				let name = clean(&exit.name);
-				items.push(format!(
-					concat!(
-						"{}   Сессии {}/{}   Каналы {}   Очередь {}   Установка {}\n",
-						"  RTT {} мкс   Открытие {} мкс   Обрывы {}   Сбои {}"
-					),
+				items.push(tr!(
+					"{}   Сессии {}/{}   Каналы {}   Очередь {}   Установка {}\n  RTT {} мкс   Открытие {} мкс   Обрывы {}   Сбои {}",
+					"{}   Sessions {}/{}   Channels {}   Queued {}   Handshakes {}\n  RTT {} µs   Open {} µs   Disconnects {}   Failures {}",
+					"{}   会话 {}/{}   通道 {}   排队 {}   握手 {}\n  RTT {} 微秒   打开耗时 {} 微秒   断开 {}   失败 {}",
 					name,
 					pool.connections,
 					pool.max_connections,
@@ -365,8 +476,10 @@ fn rows(report: &Report, page: usize) -> Vec<String> {
 					pool.failures
 				));
 				for session in &pool.sessions {
-					items.push(format!(
+					items.push(tr!(
 						"  {name} #{}   {}   Каналы {}   ↓ {}   ↑ {}\n    RTT {} мкс   Открытие {} мкс",
+						"  {name} #{}   {}   Channels {}   ↓ {}   ↑ {}\n    RTT {} µs   Open {} µs",
+						"  {name} #{}   {}   通道 {}   ↓ {}   ↑ {}\n    RTT {} 微秒   打开耗时 {} 微秒",
 						session.id,
 						duration(session.age_secs),
 						session.channels,
@@ -380,12 +493,18 @@ fn rows(report: &Report, page: usize) -> Vec<String> {
 		}
 		4 => {
 			let (dns, udp) = (&s.dns, &s.udp);
-			items.push(format!(
+			items.push(tr!(
 				"DNS   Запросы {}   Через прокси {}   Ошибки {}",
-				dns.requests, dns.proxied, dns.errors
+				"DNS   Queries {}   Proxied {}   Errors {}",
+				"DNS   查询 {}   通过代理 {}   错误 {}",
+				dns.requests,
+				dns.proxied,
+				dns.errors
 			));
-			items.push(format!(
+			items.push(tr!(
 				"UDP   Активные {}   Датаграммы ↓ {} ↑ {}   ↓ {}   ↑ {}",
+				"UDP   Active {}   Datagrams ↓ {} ↑ {}   ↓ {}   ↑ {}",
+				"UDP   活跃 {}   数据报 ↓ {} ↑ {}   ↓ {}   ↑ {}",
 				udp.active,
 				udp.packets_in,
 				udp.packets_out,
@@ -393,8 +512,10 @@ fn rows(report: &Report, page: usize) -> Vec<String> {
 				bytes(udp.tx)
 			));
 			if let Some(c) = &s.cache {
-				items.push(format!(
+				items.push(tr!(
 					"Кеш   {} файлов   {}   Запись {}   Попадания {}   Промахи {}",
+					"Cache   {} files   {}   Pending {}   Hits {}   Misses {}",
+					"缓存   {} 个文件   {}   写入中 {}   命中 {}   未命中 {}",
 					c.files,
 					bytes(c.bytes),
 					c.pending,
@@ -403,8 +524,10 @@ fn rows(report: &Report, page: usize) -> Vec<String> {
 				));
 			}
 			for cert in &d.certificates {
-				items.push(format!(
+				items.push(tr!(
 					"TLS   {}   {}   До {}   Дней {}",
+					"TLS   {}   {}   Expires {}   Days left {}",
+					"TLS   {}   {}   到期 {}   剩余天数 {}",
 					clean(&cert.listener),
 					cert.source,
 					clean(cert.expires.as_deref().unwrap_or("—")),
@@ -457,18 +580,38 @@ impl Panel {
 			.agent
 			.as_deref()
 			.map(clean)
-			.unwrap_or_else(|| "Панель".into());
-		let range = RANGES[self.period];
+			.unwrap_or_else(|| t("Панель", "Dashboard", "统计面板").into());
+		let range = t(
+			["1 мин", "5 мин", "1 ч", "24 ч"],
+			RANGES,
+			["1 分钟", "5 分钟", "1 小时", "24 小时"],
+		)[self.period];
 		let label = format!("{instance}   {range}   {}", clean(&self.message));
 		let area = page(
 			frame,
 			&label,
-			"Tab раздел   ←→ период   ↑↓ выбор   Enter открыть   r обновить   Esc назад",
+			t(
+				"Tab раздел   ←→ период   ↑↓ выбор   Enter открыть   r обновить   Esc назад",
+				"Tab section   ←→ range   ↑↓ select   Enter open   r refresh   Esc back",
+				"Tab 切换   ←→ 时段   ↑↓ 选择   Enter 打开   r 刷新   Esc 返回",
+			),
 		);
 		let [tabs, note, body] = Layout::vertical([Length(1), Length(1), Fill(1)]).areas(area);
 		self.step = usize::from(body.height / 2).max(1);
+		let mut titles = TABS.map(|[ru, en, zh]| t(ru, en, zh));
+		let width = titles.iter().map(|title| title.width()).sum::<usize>() + titles.len() - 1;
+		if width > usize::from(tabs.width) {
+			// Если названия не помещаются, у соседних вкладок остаются клавиши выбора.
+			for (i, title) in titles.iter_mut().enumerate() {
+				if i != self.page
+					&& let Some((key, _)) = title.split_once(' ')
+				{
+					*title = key;
+				}
+			}
+		}
 		frame.render_widget(
-			Tabs::new(TABS)
+			Tabs::new(titles)
 				.select(self.page)
 				.padding("", "")
 				.highlight_style(ratatui::style::Style::new().black().on_cyan()),
@@ -476,11 +619,12 @@ impl Panel {
 		);
 		let Some(report) = &self.report else { return };
 		if let Some(a) = report.agent() {
-			let age = a.last_seen_secs.map_or("Нет отчётов".into(), |n| {
-				format!("Отчёт {} назад", duration(n))
-			});
+			let age = a.last_seen_secs.map_or(
+				t("Нет отчётов", "No reports", "暂无报告").into(),
+				|n| tr!("Отчёт {} назад", "Reported {} ago", "{}前报告", duration(n)),
+			);
 			let stale = if matches!(a.state.as_str(), "offline" | "stale") {
-				" · Данные устарели"
+				t(" · Данные устарели", " · Stale data", " · 数据已过期")
 			} else {
 				""
 			};
@@ -489,12 +633,12 @@ impl Panel {
 				.as_ref()
 				.is_some_and(|d| d.partial == Some(true))
 			{
-				" · Неполный отчёт"
+				t(" · Неполный отчёт", " · Partial report", " · 报告不完整")
 			} else {
 				""
 			};
 			frame.render_widget(
-				Line::from(format!("{} · {age}{stale}{partial}", clean(&a.state))).yellow(),
+				Line::from(format!("{} · {age}{stale}{partial}", status(&a.state))).yellow(),
 				note,
 			);
 		}
@@ -508,11 +652,23 @@ impl Panel {
 			frame.render_widget(Paragraph::new(lines).scroll((skip as u16, 0)), body);
 		} else if self.rows.is_empty() {
 			let text = if self.page == HUB {
-				"Панель без Hub. Для списка агентов нужен management.hub."
+				t(
+					"Панель без Hub. Для списка агентов нужен management.hub.",
+					"No Hub. Set up management.hub to list agents.",
+					"未启用 Hub。请配置 management.hub 以查看 Agent 列表。",
+				)
 			} else if report.current.is_none() {
-				"Ожидание первого отчёта агента."
+				t(
+					"Ожидание первого отчёта агента.",
+					"Waiting for the first agent report.",
+					"正在等待 Agent 首次报告。",
+				)
 			} else {
-				"Нет данных в этом разделе."
+				t(
+					"Нет данных в этом разделе.",
+					"No data in this section.",
+					"此页暂无数据。",
+				)
 			};
 			frame.render_widget(
 				Paragraph::new(text).wrap(ratatui::widgets::Wrap { trim: false }),
@@ -547,7 +703,8 @@ impl Panel {
 			}
 			KeyCode::Enter => {
 				if let Some(item) = self.rows.get(row) {
-					ui.show(TABS[self.page], item)?;
+					let [ru, en, zh] = TABS[self.page];
+					ui.show(t(ru, en, zh), item)?;
 				}
 			}
 			KeyCode::Left | KeyCode::Right => {
@@ -579,7 +736,12 @@ pub(super) fn local(
 	let mut panel = Panel {
 		agent,
 		period: 1,
-		message: "Локальный процесс · каждые 2 с".into(),
+		message: t(
+			"Локальный процесс · каждые 2 с",
+			"Local process · every 2 s",
+			"本地进程 · 每 2 秒刷新",
+		)
+		.into(),
 		..Panel::default()
 	};
 	let mut due = Instant::now();
@@ -614,9 +776,13 @@ pub(super) fn run(ui: &mut Ui, config: &Path, hub: bool) -> Result<()> {
 		.ok()
 		.and_then(|doc| address(&doc));
 	let title = if default.is_some() {
-		"Адрес панели статистики"
+		t("Адрес панели статистики", "Dashboard URL", "统计面板地址")
 	} else {
-		"Нужна включённая панель dashboard · адрес HTTP(S)"
+		t(
+			"Нужна включённая панель dashboard · адрес HTTP(S)",
+			"Enable dashboard first · HTTP(S) URL",
+			"请先启用 dashboard · HTTP(S) 地址",
+		)
 	};
 	let Some(input) = ui.input(
 		title,
@@ -647,24 +813,48 @@ pub(super) fn run(ui: &mut Ui, config: &Path, hub: bool) -> Result<()> {
 				Ok(Some(report)) => {
 					let interval = report.refresh_ms.clamp(1000, 86_400_000);
 					due = Instant::now() + Duration::from_millis(interval);
-					panel.message = format!("Обновление каждые {} с", interval as f64 / 1000.0);
+					panel.message = tr!(
+						"Обновление каждые {} с",
+						"Refresh every {} s",
+						"每 {} 秒刷新",
+						interval as f64 / 1000.0
+					);
 					panel.report = Some(report);
 					panel.reload_rows();
 				}
 				Ok(None) => {
 					let hint = if auth.is_some() {
-						"Неверные данные · логин"
+						t(
+							"Неверные данные · логин",
+							"Invalid credentials · username",
+							"凭据无效 · 用户名",
+						)
 					} else {
-						"Логин панели (можно оставить пустым)"
+						t(
+							"Логин панели (можно оставить пустым)",
+							"Dashboard username (optional)",
+							"统计面板用户名（可留空）",
+						)
 					};
 					let Some(user) = ui.input(&format!("{hint} · {url}"), "", false)? else {
 						return Ok(());
 					};
-					ensure!(!user.contains(':'), "В имени недопустимо двоеточие");
+					ensure!(
+						!user.contains(':'),
+						t(
+							"В имени недопустимо двоеточие",
+							"Username cannot contain a colon",
+							"用户名不能包含冒号"
+						)
+					);
 					let hint = if url.scheme() == "http" {
-						"Пароль панели · передаётся по HTTP без шифрования"
+						t(
+							"Пароль панели · передаётся по HTTP без шифрования",
+							"Dashboard password · sent over unencrypted HTTP",
+							"统计面板密码 · 通过 HTTP 明文发送",
+						)
 					} else {
-						"Пароль панели"
+						t("Пароль панели", "Dashboard password", "统计面板密码")
 					};
 					let Some(pw) = ui.input(&format!("{hint} · {url}"), "", true)? else {
 						return Ok(());
@@ -672,7 +862,11 @@ pub(super) fn run(ui: &mut Ui, config: &Path, hub: bool) -> Result<()> {
 					auth = Some((user, pw));
 				}
 				Err(e) => {
-					panel.message = format!("Ошибка обновления · {e}");
+					panel.message = tr!(
+						"Ошибка обновления · {e}",
+						"Refresh failed · {e}",
+						"刷新失败 · {e}"
+					);
 					due = Instant::now() + Duration::from_secs(5);
 				}
 			}
@@ -690,9 +884,10 @@ pub(super) fn run(ui: &mut Ui, config: &Path, hub: bool) -> Result<()> {
 				req = req.basic_auth(user, Some(pw));
 			}
 			pending = Some(AbortOnDropHandle::new(
-				ui.runtime.spawn(fetch(req, panel.agent.clone())),
+				ui.runtime
+					.spawn(Language::current().scope(fetch(req, panel.agent.clone()))),
 			));
-			panel.message = "Обновление…".into();
+			panel.message = t("Обновление…", "Refreshing…", "正在刷新…").into();
 		}
 		ui.draw(|f| panel.draw(f))?;
 		let delay = if pending.is_some() {
@@ -745,6 +940,30 @@ mod tests {
 	}
 
 	#[test]
+	fn narrow_dashboard_keeps_the_selected_tab_and_back_key_visible() -> Result<()> {
+		let mut panel = Panel {
+			page: HUB,
+			..Panel::default()
+		};
+		for (cols, expected) in [(48, "1│2│3│4│5│6 Hub"), (80, "1 Overview│2 Listeners")]
+		{
+			let mut terminal =
+				ratatui::Terminal::new(ratatui::backend::TestBackend::new(cols, 16))?;
+			Language::En.sync_scope(|| terminal.draw(|frame| panel.draw(frame)))?;
+			let text: String = terminal
+				.backend()
+				.buffer()
+				.content()
+				.iter()
+				.map(|c| c.symbol())
+				.collect();
+			assert!(text.contains(expected), "{text}");
+			assert!(text.contains("Esc back"), "{text}");
+		}
+		Ok(())
+	}
+
+	#[test]
 	fn chart_keeps_peak_and_distinguishes_gaps_from_zero() {
 		let history = Series {
 			range_secs: 60,
@@ -761,6 +980,66 @@ mod tests {
 			chart(&history, 60_000, 6, |s| Some(s.rx_per_sec as f64)),
 			"·█   ▂"
 		);
+	}
+
+	#[test]
+	fn ssh_and_cache_reports_localize_units_but_keep_names_and_totals() -> Result<()> {
+		let mut raw = serde_json::to_value(Snapshot::default())?;
+		raw["upstreams"] = json!([{
+			"name":"office", "kind":"ssh", "status":"ok", "traffic":raw["totals"],
+			"ssh":{
+				"connections":1, "maxConnections":3, "handshakes":0, "channels":2,
+				"queued":0, "disconnects":1, "failures":0, "rttUs":51, "openUs":67,
+				"sessions":[{"id":7,"channels":2,"rx":1024,"tx":0,"rttUs":51,"openUs":67,"ageSecs":90000}]
+			}
+		}]);
+		raw["cache"] = json!({"files":2,"bytes":4096,"pending":0,"hits":9,"misses":1});
+		raw["refreshMs"] = json!(1000);
+		raw["historySecs"] = json!(0);
+		raw["current"] = json!(Sample::default());
+		raw["version"] = json!("test");
+		raw["uptimeSecs"] = json!(91000);
+		raw["temporary"] = json!(false);
+		raw["history"] = json!({"rangeSecs":0, "samples":[]});
+		raw["certificates"] = json!([]);
+		let report = Report::decode(&serde_json::to_vec(&raw)?, None)?;
+		for (lang, status, sessions, age, size, hits) in [
+			(
+				Language::Ru,
+				"Работает",
+				"Сессии 1/3",
+				"1 д 1 ч",
+				"1.0 КиБ",
+				"Попадания 9",
+			),
+			(
+				Language::En,
+				"Online",
+				"Sessions 1/3",
+				"1 d 1 h",
+				"1.0 KiB",
+				"Hits 9",
+			),
+			(
+				Language::Zh,
+				"在线",
+				"会话 1/3",
+				"1 天 1 小时",
+				"1.0 KiB",
+				"命中 9",
+			),
+		] {
+			lang.sync_scope(|| {
+				assert!(rows(&report, 2)[0].contains(status));
+				let ssh = rows(&report, 3);
+				assert!(ssh[0].contains(sessions));
+				for value in ["office #7", age, size] {
+					assert!(ssh[1].contains(value), "{}", ssh[1]);
+				}
+				assert!(rows(&report, 4).iter().any(|r| r.contains(hits)));
+			});
+		}
+		Ok(())
 	}
 
 	#[test]
@@ -788,6 +1067,17 @@ mod tests {
 		let remote = Report::decode(&serde_json::to_vec(&raw)?, Some("branch"))?;
 		assert_eq!(rows(&remote, HUB).len(), 2);
 		assert_eq!(remote.agent().unwrap().state, "offline");
+		for (lang, state, age) in [
+			(Language::En, "Offline", "30 s ago"),
+			(Language::Zh, "离线", "30 秒前"),
+		] {
+			lang.sync_scope(|| {
+				let items = rows(&remote, HUB);
+				assert!(items[1].contains(state) && items[1].contains(age));
+				assert!(items[1].contains("1.0 KiB"));
+				assert_eq!(remote.agent().unwrap().state, "offline");
+			});
+		}
 		let mut panel = Panel {
 			agent: remote.instance.clone(),
 			report: Some(remote),
@@ -798,7 +1088,7 @@ mod tests {
 			(0, "Данные устарели"),
 			(0, "Неполный отчёт"),
 			(4, "ACME"),
-			(HUB, "branch   offline"),
+			(HUB, "branch   Не в сети"),
 		] {
 			panel.change_page(page);
 			terminal.draw(|frame| panel.draw(frame))?;

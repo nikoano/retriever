@@ -47,23 +47,55 @@ impl Dialog {
 pub(super) fn meeting_error(error: &anyhow::Error) -> Option<&'static str> {
 	use crate::meeting::Error;
 	Some(match error.downcast_ref::<Error>()? {
-		Error::Unavailable => "В этой сборке нет адаптера выбранной площадки встреч.",
-		Error::TemporarilyUnavailable => "Сервис встреч временно недоступен. Повторите позже.",
-		Error::ConfirmationRequired => "Подтвердите вход во встречу на стороне площадки.",
-		Error::Denied => "Площадка не разрешила подключение к приёмнику.",
-		Error::Ended => "Встреча завершена.",
-		Error::Expired => "Срок действия приглашения или доступа истёк.",
-		Error::InvalidSession => "Площадка вернула некорректные данные сеанса.",
+		Error::Unavailable => t(
+			"В этой сборке нет адаптера выбранной площадки встреч.",
+			"This build has no adapter for the selected meeting provider.",
+			"此版本不包含所选会议平台的适配器。",
+		),
+		Error::TemporarilyUnavailable => t(
+			"Сервис встреч временно недоступен. Повторите позже.",
+			"Meeting service temporarily unavailable. Try again later.",
+			"会议服务暂时不可用。请稍后重试。",
+		),
+		Error::ConfirmationRequired => t(
+			"Подтвердите вход во встречу на стороне площадки.",
+			"Confirm joining the meeting on the provider’s platform.",
+			"请在会议平台确认加入会议。",
+		),
+		Error::Denied => t(
+			"Площадка не разрешила подключение к приёмнику.",
+			"The provider denied access to the receiver.",
+			"会议平台拒绝连接到接收端。",
+		),
+		Error::Ended => t(
+			"Встреча завершена.",
+			"The meeting has ended.",
+			"会议已结束。",
+		),
+		Error::Expired => t(
+			"Срок действия приглашения или доступа истёк.",
+			"The invitation or access has expired.",
+			"邀请或访问权限已过期。",
+		),
+		Error::InvalidSession => t(
+			"Площадка вернула некорректные данные сеанса.",
+			"The provider returned invalid session data.",
+			"会议平台返回了无效的会话数据。",
+		),
 	})
 }
 
 fn failure(error: &anyhow::Error) -> &'static str {
 	if error.is::<tokio::time::error::Elapsed>() {
-		"таймаут"
+		t("таймаут", "timeout", "超时")
 	} else if error.is::<tokio_rustls::rustls::Error>() {
-		"ошибка TLS"
+		t("ошибка TLS", "TLS error", "TLS 错误")
 	} else {
-		meeting_error(error).unwrap_or("сбой подключения, DNS или TLS")
+		meeting_error(error).unwrap_or(t(
+			"сбой подключения, DNS или TLS",
+			"connection, DNS or TLS failure",
+			"连接、DNS 或 TLS 失败",
+		))
 	}
 }
 
@@ -77,29 +109,58 @@ fn result(probe: &Probe) -> String {
 fn summary(probes: &[Probe], turns: &[(String, Result<()>)]) -> (String, bool) {
 	if turns.iter().any(|(_, result)| result.is_err()) {
 		return (
-			"Проверка одного или нескольких входов turnUdp не прошла. Изменения заблокированы."
-				.to_owned(),
+			t(
+				"Проверка одного или нескольких входов turnUdp не прошла. Изменения заблокированы.",
+				"One or more turnUdp listeners failed the check. Changes are blocked.",
+				"一个或多个 turnUdp 监听器未通过检查。已阻止更改。",
+			)
+			.to_owned(),
 			false,
 		);
 	}
 	if probes.is_empty() {
 		let text = if turns.is_empty() {
-			"Выходов нет. Сетевая проверка не требуется."
+			t(
+				"Выходов нет. Сетевая проверка не требуется.",
+				"No upstreams. No network check needed.",
+				"没有出口，无需检查网络。",
+			)
 		} else {
-			"Все входы turnUdp прошли проверку."
+			t(
+				"Все входы turnUdp прошли проверку.",
+				"All turnUdp listeners passed.",
+				"所有 turnUdp 监听器均已通过检查。",
+			)
 		};
 		return (text.to_owned(), true);
 	}
 	let good = probes.iter().filter(|p| p.passed()).count();
 	let text = if good == 0 {
-		"Нет доступных выходов. Изменения заблокированы."
+		t(
+			"Нет доступных выходов. Изменения заблокированы.",
+			"No upstream is available. Changes are blocked.",
+			"没有可用出口。已阻止更改。",
+		)
 	} else if good < probes.len() {
-		"Часть выходов недоступна. Проверьте порядок резервирования."
+		t(
+			"Часть выходов недоступна. Проверьте порядок резервирования.",
+			"Some upstreams are unavailable. Check the failover order.",
+			"部分出口不可用。请检查故障转移顺序。",
+		)
 	} else {
-		"Все выходы прошли проверку."
+		t(
+			"Все выходы прошли проверку.",
+			"All upstreams passed.",
+			"所有出口均已通过检查。",
+		)
 	};
 	(
-		format!("{text}\nУспешно · {good} из {}", probes.len()),
+		tr!(
+			"{text}\nУспешно · {good} из {}",
+			"{text}\nPassed · {good} of {}",
+			"{text}\n已通过 · {good} / {}",
+			probes.len()
+		),
 		good > 0,
 	)
 }
@@ -124,7 +185,11 @@ pub(crate) async fn check(
 	let mut lines = Vec::new();
 	for (name, status) in &turns {
 		lines.push(match status {
-			Ok(()) => format!("✅ {name} · Приёмник TURN доступен"),
+			Ok(()) => tr!(
+				"✅ {name} · Приёмник TURN доступен",
+				"✅ {name} · TURN receiver reachable",
+				"✅ {name} · TURN 接收端可访问"
+			),
 			Err(error) => format!("❌ {name} · TURN · {}", failure(error)),
 		});
 	}
@@ -142,13 +207,21 @@ pub(crate) async fn check(
 		blocked |= via.is_none();
 		lines.push(format!(
 			"{name} → {}",
-			via.as_deref().unwrap_or("❌ нет рабочего выхода")
+			via.as_deref().unwrap_or(t(
+				"❌ нет рабочего выхода",
+				"❌ no working upstream",
+				"❌ 没有可用出口"
+			))
 		));
 	}
 	let (message, allowed) = if blocked && probes.iter().any(Probe::passed) {
 		(
-			"У одного или нескольких входов нет доступного выхода. Изменения заблокированы."
-				.to_owned(),
+			t(
+				"У одного или нескольких входов нет доступного выхода. Изменения заблокированы.",
+				"One or more listeners have no working upstream. Changes are blocked.",
+				"一个或多个监听器没有可用出口。已阻止更改。",
+			)
+			.to_owned(),
 			false,
 		)
 	} else {
@@ -162,10 +235,13 @@ impl Bot {
 		match self.control.as_ref().and_then(|c| c.trial()) {
 			Some(trial) => page
 				.row([(
-					"Оставить конфигурацию",
+					t("Оставить конфигурацию", "Keep configuration", "保留配置"),
 					&format!("config-keep-{}", trial.id),
 				)])
-				.row([("Откатить сейчас", &format!("config-undo-{}", trial.id))]),
+				.row([(
+					t("Откатить сейчас", "Roll back now", "立即回滚"),
+					&format!("config-undo-{}", trial.id),
+				)]),
 			None => page,
 		}
 	}
@@ -177,12 +253,20 @@ impl Bot {
 		loop {
 			match events.recv().await {
 				Ok((id, status)) => {
-					let _ = self
-						.send(
-							id,
-							self.changes(&format!("Сработал таймер возврата.\n{status}")),
-						)
-						.await;
+					self.language(id)
+						.scope(async {
+							let _ = self
+								.send(
+									id,
+									self.changes(&tr!(
+										"Сработал таймер возврата.\n{status}",
+										"Rollback timer expired.\n{status}",
+										"回滚倒计时已结束。\n{status}"
+									)),
+								)
+								.await;
+						})
+						.await
 				}
 				Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
 				Err(_) => return,
@@ -203,7 +287,12 @@ impl Bot {
 			return self
 				.reply(
 					panel,
-					Page::new("Службы уже переключаются. Дождитесь завершения.").back("config"),
+					Page::new(t(
+						"Службы уже переключаются. Дождитесь завершения.",
+						"Services are already switching. Wait for completion.",
+						"服务正在切换。请等待切换完成。",
+					))
+					.back("config"),
 				)
 				.await;
 		};
@@ -211,19 +300,28 @@ impl Bot {
 		let _ = bot
 			.reply(
 				panel,
-				Page::new("Переключение служб запущено. Результат придёт отдельным сообщением.")
-					.back("config"),
+				Page::new(t(
+					"Переключение служб запущено. Результат придёт отдельным сообщением.",
+					"Service switch started. Results will arrive in a separate message.",
+					"已开始切换服务。结果将另行发送。",
+				))
+				.back("config"),
 			)
 			.await;
-		tokio::spawn(async move {
+		tokio::spawn(Language::current().scope(async move {
 			let result = reply.await;
-			let text = result
-				.map(|status| status.to_string())
-				.unwrap_or_else(|_| "Не удалось подтвердить переключение служб.".to_owned());
+			let text = result.map(|status| status.to_string()).unwrap_or_else(|_| {
+				t(
+					"Не удалось подтвердить переключение служб.",
+					"Could not confirm the service switch.",
+					"无法确认服务切换结果。",
+				)
+				.to_owned()
+			});
 			if bot.send(id, bot.changes(&text)).await.is_err() {
 				tracing::warn!("could not send Telegram switch status");
 			}
-		});
+		}));
 		Ok(())
 	}
 	pub(super) async fn apply_draft(
@@ -255,25 +353,33 @@ impl Bot {
 			return self
 				.reply(
 					panel,
-					self.changes("Сначала завершите текущий пробный запуск."),
+					self.changes(t(
+						"Сначала завершите текущий пробный запуск.",
+						"Finish the current trial first.",
+						"请先结束当前试运行。",
+					)),
 				)
 				.await;
 		}
 		let Some(doc) = editor::draft(dialog).cloned() else {
 			return self.reply(panel, self.config_menu(dialog)).await;
 		};
-		let mut progress = Page::new(format!(
+		let mut progress = Page::new(tr!(
 			"Doctor проверяет выходы через {} и соединения turnUdp с приёмниками. Если в черновике есть приглашение, проверка может обратиться к площадке встречи. Текущие службы продолжают работать.",
+			"Doctor is checking upstreams via {} and turnUdp connections to receivers. If the draft includes a meeting invitation, the check may contact the meeting provider. Current services keep running.",
+			"Doctor 正在通过 {} 检查出口，并检查 turnUdp 与接收端的连接。如果草稿包含会议邀请，检查可能会访问会议平台。当前服务会继续运行。",
 			self.doctor_url.host_str().unwrap_or_default()
 		));
-		progress = progress.row([("Отмена", "config")]).back("draft-open");
+		progress = progress
+			.row([(t("Отмена", "Cancel", "取消"), "config")])
+			.back("draft-open");
 		self.reply(panel, progress).await?;
 		let approval = Arc::new(OnceLock::new());
 		let control = control.clone();
 		let complete = approval.clone();
 		let version = dialog.context;
 		let bot = self.clone();
-		let task = tokio::spawn(async move {
+		let task = tokio::spawn(Language::current().scope(async move {
 			let diagnostic = tokio::task::spawn_blocking(move || control.diagnostic(doc))
 				.await
 				.map_err(anyhow::Error::from)
@@ -294,7 +400,11 @@ impl Bot {
 					Ok(v) => v,
 					Err(error) => {
 						let text = meeting_error(&error)
-							.unwrap_or("Doctor не смог завершить проверку. Службы не изменены.");
+							.unwrap_or(t(
+								"Doctor не смог завершить проверку. Службы не изменены.",
+								"Doctor could not finish the check. Services are unchanged.",
+								"Doctor 无法完成检查。服务未更改。"
+							));
 						let _ = bot.send(id, bot.changes(text)).await;
 						return;
 					}
@@ -319,16 +429,21 @@ impl Bot {
 				let Ok(nonce) = nonce() else { return };
 				let key = format!("ok-{nonce}");
 				let timed = version.map(|_| format!("{key}-t"));
-				let notice = &info.notice;
-				page.text.push_str(&format!("\n\nПрименить черновик? Изменённые порты перезапустятся. Соединения на неизменённых маршрутах сохранятся. Администраторы смогут скачать применённые настройки со всеми секретами. Бот сохранит стартовый транспорт и права.{notice}\n\n{}",info.summary));
-				page = page.row([("До перезапуска", &key)]);
+				let notice = info.notice();
+				page.text.push_str(&tr!(
+					"\n\nПрименить черновик? Изменённые порты перезапустятся. Соединения на неизменённых маршрутах сохранятся. Администраторы смогут скачать применённые настройки со всеми секретами. Бот сохранит стартовый транспорт и права.{notice}\n\n{}",
+					"\n\nApply the draft? Modified ports will restart. Connections on unchanged routes stay open. Administrators will be able to download the applied configuration with all secrets. The bot keeps its startup transport and permissions.{notice}\n\n{}",
+					"\n\n应用草稿？已修改的端口将重启，未修改路由上的连接将保留。管理员可以下载包含所有敏感信息的生效配置。机器人将保留启动时的传输方式和权限。{notice}\n\n{}",
+					info.summary()
+				));
+				page = page.row([(t("До перезапуска", "Until restart", "保留至重启"), &key)]);
 				if let Some(timed) = &timed {
 					page.rows.push(vec![(
-						format!("С откатом через {} с", bot.rollback_timeout.as_secs()),
+						tr!("С откатом через {} с", "Roll back after {} s", "{} 秒后回滚", bot.rollback_timeout.as_secs()),
 						timed.clone(),
 					)]);
 				}
-				page = page.row([("Отмена", "config")]);
+				page = page.row([(t("Отмена", "Cancel", "取消"), "config")]);
 				let _ = complete.set(Approval {
 					key,
 					timed,
@@ -336,14 +451,14 @@ impl Bot {
 				});
 			} else {
 				if allowed {
-					page = page.row([("Применить", "draft-apply")]);
+					page = page.row([(t("Применить", "Apply", "应用"), "draft-apply")]);
 				}
-				page = page.row([("Настройки", "config")]);
+				page = page.row([(t("Настройки", "Settings", "设置"), "config")]);
 			}
 			if bot.send(id, page.back("draft-open")).await.is_err() {
 				tracing::warn!("could not send Telegram doctor result");
 			}
-		});
+		}));
 		dialog.probe = Some(Job {
 			approval,
 			_task: AbortOnDropHandle::new(task),

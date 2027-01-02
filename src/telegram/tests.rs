@@ -112,6 +112,7 @@ fn setup() -> Result<(Bot, Mock)> {
 		control: None,
 		api: Arc::new(mock.clone()),
 		admins: vec![17, 18],
+		languages: Arc::default(),
 		info,
 		// Только тестовая сеть без внешних выходов.
 		net: Network::new(Vec::new(), true, true, false, &cfg.dns)?,
@@ -517,7 +518,7 @@ async fn manual_certificate_reports_date_and_hides_filenames() -> Result<()> {
 	let (summary, warnings) = bot.certificates().await;
 	assert!(summary.contains("UTC"));
 	assert_eq!(warnings.len(), 1);
-	assert!(warnings[0].contains("истекает"));
+	assert!(warnings[0].text().contains("истекает"));
 	assert!(!summary.contains("sensitive-name") && !summary.contains("secret-key"));
 	Ok(())
 }
@@ -903,7 +904,7 @@ upstreams: [{{type: direct}}]",
 		view.info
 			.as_ref()
 			.unwrap()
-			.notice
+			.notice()
 			.contains("Сайт будет доступен публично")
 	);
 	bot.control = Some(control);
@@ -1435,7 +1436,7 @@ management:
 	let mut alerts = HashMap::new();
 	let initial = mock.0.lock().unwrap().len();
 	let live = bot.snapshot();
-	assert!(live.info.summary.contains(&format!("Hub · {addr}")));
+	assert!(live.info.summary().contains(&format!("Hub · {addr}")));
 	live.notify_changes(&mut alerts).await;
 	hub.update(
 		"station",
@@ -1592,9 +1593,9 @@ fn management_draft_warns_about_statistics_without_leaking_address_or_token() ->
 		"agent: {url: 'https://hub.never-shown.example', token: 'secret-never-shown'}",
 	)?;
 	let info = Info::describe(&settings)?;
-	assert!(info.notice.contains("management.agent"));
-	assert!(info.summary.contains("Agent"));
-	assert!(!info.summary.contains("never-shown") && !info.notice.contains("never-shown"));
+	assert!(info.notice().contains("management.agent"));
+	assert!(info.summary().contains("Agent"));
+	assert!(!info.summary().contains("never-shown") && !info.notice().contains("never-shown"));
 	Ok(())
 }
 
@@ -1707,5 +1708,191 @@ async fn repeat_diagnosis_is_scoped_to_its_message() -> Result<()> {
 	latest["callback_query"]["message"]["message_id"] = json!(id);
 	bot.update(&latest, &mut dialogs).await?;
 	assert!(last_text(&mock).contains("second.example"));
+	Ok(())
+}
+
+#[tokio::test]
+async fn language_follows_private_sender_and_callbacks_without_changing_keys() -> Result<()> {
+	let (bot, mock) = setup()?;
+	let bot = Arc::new(bot);
+	let mut dialogs = HashMap::new();
+	for (code, expected, stats) in [
+		("en-US", "Upstreams · none", "📊 Statistics"),
+		("zh-Hans", "出口 · 无", "📊 统计"),
+		("ru", "Выходы · нет", "📊 Статистика"),
+		("xx", "Выходы · нет", "📊 Статистика"),
+	] {
+		let mut start = message(1, 17, "/start");
+		start["message"]["from"]["language_code"] = json!(code);
+		bot.update(&start, &mut dialogs).await?;
+		assert!(last_text(&mock).contains(expected));
+		assert_eq!(
+			instance_button(&mock, stats),
+			format!("{}-stats", bot.session)
+		);
+	}
+	let mut click = press(&bot, 17, "config");
+	click["callback_query"]["from"]["language_code"] = json!("zh-CN");
+	click["callback_query"]["message"]["from"]["language_code"] = json!("en");
+	bot.update(&click, &mut dialogs).await?;
+	assert!(last_text(&mock).contains("镜像"));
+	assert!(last_text(&mock).contains("通知已关闭"));
+	assert_eq!(bot.language(17), Language::Zh);
+	assert_eq!(bot.language(18), Language::Ru);
+	click["callback_query"]["from"]["language_code"] = json!("en");
+	click["callback_query"]["message"]["chat"]["type"] = json!("group");
+	bot.update(&click, &mut dialogs).await?;
+	assert_eq!(bot.language(17), Language::Zh);
+	bot.update(&message(2, 17, "/menu"), &mut dialogs).await?;
+	assert_eq!(bot.language(17), Language::Ru);
+	Ok(())
+}
+
+#[tokio::test]
+async fn alerts_use_each_admin_language_without_replaying_on_language_change() -> Result<()> {
+	let (mut bot, mock) = setup()?;
+	bot.net = Network::new(
+		vec![Upstream::Direct],
+		true,
+		true,
+		false,
+		&Default::default(),
+	)?;
+	let bot = Arc::new(bot);
+	let mut dialogs = HashMap::new();
+	for (id, code) in [(17, "en"), (18, "zh-CN")] {
+		let mut start = message(1, id, "/start");
+		start["message"]["from"]["language_code"] = json!(code);
+		bot.update(&start, &mut dialogs).await?;
+	}
+	let (_, exit, _) = bot.net.upstream_stats().next().unwrap();
+	let mut previous = HashMap::new();
+	exit.record(false);
+	bot.notify_changes(&mut previous).await;
+	{
+		let calls = mock.0.lock().unwrap();
+		assert_eq!(calls.len(), 4);
+		assert_eq!(calls[2].1["chat_id"], 17);
+		assert!(
+			calls[2].1["text"]
+				.as_str()
+				.unwrap()
+				.contains("Last attempt")
+		);
+		assert_eq!(calls[3].1["chat_id"], 18);
+		assert!(calls[3].1["text"].as_str().unwrap().contains("尝试失败"));
+	}
+	bot.update(&message(2, 17, "/menu"), &mut dialogs).await?;
+	bot.notify_changes(&mut previous).await;
+	assert_eq!(mock.0.lock().unwrap().len(), 5);
+	exit.record(true);
+	bot.notify_changes(&mut previous).await;
+	let calls = mock.0.lock().unwrap();
+	assert!(
+		calls[5].1["text"]
+			.as_str()
+			.unwrap()
+			.contains("Снято предупреждение")
+	);
+	assert!(calls[6].1["text"].as_str().unwrap().contains("警报已解除"));
+	Ok(())
+}
+
+#[tokio::test]
+async fn localized_reports_and_buttons_keep_callback_data_stable() -> Result<()> {
+	let (mut bot, _) = setup()?;
+	bot.net = Network::new(
+		vec![Upstream::Direct],
+		true,
+		true,
+		false,
+		&Default::default(),
+	)?;
+	for section in [
+		"menu",
+		"stats",
+		"listeners",
+		"upstreams",
+		"mirror",
+		"dns",
+		"smartdns",
+		"config",
+		"diagnose",
+		"tls",
+		"instances",
+	] {
+		let page = bot.page(&mut Dialog::default(), section).await?;
+		let keys = |page: &Page| {
+			page.rows
+				.iter()
+				.flatten()
+				.map(|(_, key)| key.clone())
+				.collect::<Vec<_>>()
+		};
+		let expected = keys(&page);
+		for lang in [Language::En, Language::Zh] {
+			let mut dialog = Dialog::default();
+			let page = lang.scope(bot.page(&mut dialog, section)).await?;
+			assert_eq!(keys(&page), expected);
+			for text in std::iter::once(&page.text)
+				.chain(page.rows.iter().flatten().map(|(label, _)| label))
+			{
+				assert!(
+					!text.contains(['ё', 'Ё']) && !text.contains(|c| ('А'..='я').contains(&c)),
+					"{section}: {text}"
+				);
+			}
+		}
+	}
+	Ok(())
+}
+
+#[tokio::test]
+async fn localized_diagnostics_distinguish_missing_ips_and_truncated_results() -> Result<()> {
+	let (mut bot, _) = setup()?;
+	bot.info.smart_domain = Some("resolver.example".into());
+	bot.info.smart_address = Some("192.0.2.3".parse()?);
+	let ips = ["8.8.8.8".parse()?; 6];
+	let host = "site.example";
+	assert!(
+		Language::En
+			.sync_scope(|| bot.sources(0).text)
+			.contains("DNS only")
+	);
+	assert!(
+		Language::Zh
+			.sync_scope(|| bot.explain(host, &ips, "TLS").text)
+			.contains("未改写地址")
+	);
+	let cfg = noyalib::from_str("proxy: {cidrs: ['1.1.1.0/24']}")?;
+	bot.rules = Some(Rules::load(cfg, bot.net.clone()).await?);
+	let mut all = ips.to_vec();
+	all.push("1.1.1.1".parse()?);
+	for (language, no_ip, more, proxy, empty) in [
+		(
+			Language::En,
+			"Cannot determine",
+			"first 6",
+			"Route · proxy",
+			"No sources to refresh",
+		),
+		(
+			Language::Zh,
+			"无法确定路由",
+			"前 6 个",
+			"路由 · proxy",
+			"没有可刷新的数据源",
+		),
+	] {
+		language.sync_scope(|| {
+			assert!(bot.sources(0).text.contains(empty));
+			assert!(bot.explain(host, &[], "TLS").text.contains(no_ip));
+			let page = bot.explain(host, &all, "TLS");
+			for label in [more, proxy, "192.0.2.3"] {
+				assert!(page.text.contains(label), "{}", page.text);
+			}
+			assert!(!page.text.contains("1.1.1.1"));
+		});
+	}
 	Ok(())
 }

@@ -17,6 +17,62 @@ Windows、Linux、macOS、Android 和 iOS 客户端支持 VPN 和本地代理。
 
 [安装](#安装) · [快速开始](#快速开始) · [代理与 VPN](#代理与-vpn) · [仓库镜像](#仓库镜像) · [开发工具](#配置开发工具) · [管理](#管理与监控) · [架构](#retriever-的工作原理) · [对比](#与其他工具的比较) · [参考](#参考与开发)
 
+<p align="center">
+	<a href="assets/screenshots/zh-CN/desktop-stats.webp"><img src="assets/screenshots/zh-CN/desktop-stats.webp" width="720" alt="Linux 上的 Retriever Desktop 显示最近一分钟的流量和各入口的活跃连接"></a>
+</p>
+
+<details>
+<summary><strong>更多界面 · Desktop、Android、CLI、TUI、网页面板和 Telegram</strong></summary>
+
+**[Desktop](desktop/README.zh-CN.md)** · 概览、配置文件与设置向导
+
+<p align="center">
+	<a href="assets/screenshots/zh-CN/desktop-home.webp"><img src="assets/screenshots/zh-CN/desktop-home.webp" width="720" alt="Desktop 概览中的 SOCKS5、HTTP 和镜像入口及所用出口"></a>
+</p>
+
+<p align="center">
+	<a href="assets/screenshots/zh-CN/desktop-profiles.webp"><img src="assets/screenshots/zh-CN/desktop-profiles.webp" width="48%" alt="Desktop 中保存的配置文件和连接导入选项"></a>
+	<a href="assets/screenshots/zh-CN/desktop-wizard.webp"><img src="assets/screenshots/zh-CN/desktop-wizard.webp" width="48%" alt="Desktop 设置向导中的连接模板"></a>
+</p>
+
+**[Android](android/README.zh-CN.md)** · 本地代理与 VPN 应用选择
+
+<p align="center">
+	<a href="assets/screenshots/zh-CN/android-home.webp"><img src="assets/screenshots/zh-CN/android-home.webp" width="240" alt="Android 本地代理的运行状态与会话流量"></a>
+	<a href="assets/screenshots/zh-CN/android-apps.webp"><img src="assets/screenshots/zh-CN/android-apps.webp" width="240" alt="选择使用 VPN 路由的 Android 应用"></a>
+</p>
+
+**CLI** · 版本、配置验证与端口检查
+
+<p align="center">
+	<a href="assets/screenshots/zh-CN/cli.webp"><img src="assets/screenshots/zh-CN/cli.webp" width="720" alt="命令行显示版本、配置验证结果和端口监听状态"></a>
+</p>
+
+**[TUI](docs/zh-CN/install.md#终端界面)** · 主菜单与实时统计
+
+<p align="center">
+	<a href="assets/screenshots/zh-CN/tui-menu.webp"><img src="assets/screenshots/zh-CN/tui-menu.webp" width="720" alt="终端菜单中的配置、诊断和服务管理选项"></a>
+</p>
+
+<p align="center">
+	<a href="assets/screenshots/zh-CN/tui-stats.webp"><img src="assets/screenshots/zh-CN/tui-stats.webp" width="720" alt="终端中的流量、活跃连接、CPU 和内存图表"></a>
+</p>
+
+**网页面板** · 流量与连接统计
+
+<p align="center">
+	<a href="assets/screenshots/zh-CN/web.webp"><img src="assets/screenshots/zh-CN/web.webp" width="720" alt="只读网页面板中的流量历史和出入口状态"></a>
+</p>
+
+**[Telegram](docs/zh-CN/telegram.md)** · 机器人主菜单和 Hub 报告预览，使用示例数据
+
+<p align="center">
+	<a href="assets/screenshots/zh-CN/bot-menu.webp"><img src="assets/screenshots/zh-CN/bot-menu.webp" width="320" alt="Telegram 机器人主菜单预览，包含连接统计和管理按钮"></a>
+	<a href="assets/screenshots/zh-CN/bot-instances.webp"><img src="assets/screenshots/zh-CN/bot-instances.webp" width="320" alt="Telegram 机器人回复预览，包含 Hub 统计和两个 Agent 的报告"></a>
+</p>
+
+</details>
+
 ## 安装
 
 [应用](#应用) · [Linux 服务](#linux-系统服务) · [二进制文件](#免安装的-linux-二进制文件) · [Docker 和 Podman](#docker-和-podman) · [Compose](#docker-compose) · [Kubernetes](#kubernetes) · [源码](#从源码构建)

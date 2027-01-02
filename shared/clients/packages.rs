@@ -37,12 +37,14 @@ impl FilePlan {
 	}
 	fn gems(&mut self, url: &str, secret: bool) -> Result<()> {
 		let doc = noyalib::cst::parse_document(self.body.as_deref().unwrap_or_default())
-			.map_err(|_| anyhow::anyhow!("Проверьте .gemrc"))?;
+			.map_err(|_| anyhow::anyhow!(t("Проверьте .gemrc", "Check .gemrc", "请检查 .gemrc")))?;
 		let config = doc.as_value();
 		if let Some(existing) = config.get(":sources") {
-			let sources = existing
-				.as_sequence()
-				.context("Проверьте список :sources")?;
+			let sources = existing.as_sequence().context(t(
+				"Проверьте список :sources",
+				"Check the :sources list",
+				"请检查 :sources 列表",
+			))?;
 			if sources.iter().any(|s| s.as_str() == Some(url)) {
 				return Ok(());
 			}
@@ -53,7 +55,11 @@ impl FilePlan {
 						s.trim_end_matches('/') == "https://rubygems.org" || s.ends_with("/gems/")
 					})
 				})
-				.context("В .gemrc задан собственный набор источников без rubygems.org")?;
+				.context(t(
+					"В .gemrc задан собственный набор источников без rubygems.org",
+					".gemrc defines custom sources without rubygems.org",
+					".gemrc 的自定义源不包含 rubygems.org",
+				))?;
 			self.yaml(&format!(":sources[{index}]"), url, secret)
 		} else {
 			self.yaml(":sources", [url], secret)
@@ -72,7 +78,14 @@ impl FilePlan {
 		let auth = !password.is_empty();
 		match tool {
 			Tool::Yarn => {
-				ensure!(!password.contains("${"), "Пароль содержит подстановку Yarn");
+				ensure!(
+					!password.contains("${"),
+					t(
+						"Пароль содержит подстановку Yarn",
+						"Password contains a Yarn substitution",
+						"密码包含 Yarn 替换表达式"
+					)
+				);
 				let registry = format!("{base}/npm");
 				self.yaml("npmRegistryServer", &registry, false)?;
 				if auth {
@@ -104,16 +117,20 @@ impl FilePlan {
 			}
 			Tool::Uv => {
 				if let Some(text) = &self.body {
-					let doc = text
-						.parse::<toml_edit::DocumentMut>()
-						.map_err(|_| anyhow::anyhow!("Проверьте uv.toml"))?;
+					let doc = text.parse::<toml_edit::DocumentMut>().map_err(|_| {
+						anyhow::anyhow!(t("Проверьте uv.toml", "Check uv.toml", "请检查 uv.toml"))
+					})?;
 					ensure!(
 						!doc.get("index")
 							.and_then(|i| i.as_array_of_tables())
 							.is_some_and(|arr| arr
 								.iter()
 								.any(|t| t.get("default").and_then(|v| v.as_bool()) == Some(true))),
-						"В uv.toml уже задан основной индекс через [[index]]"
+						t(
+							"В uv.toml уже задан основной индекс через [[index]]",
+							"uv.toml already specifies a default index via [[index]]",
+							"uv.toml 已通过 [[index]] 指定默认索引"
+						)
 					);
 				}
 				self.toml(&["index-url"], &format!("{base}/pypi/simple/"), false)?;
@@ -146,7 +163,11 @@ impl FilePlan {
 						key.edit(credentials.body.as_deref().unwrap_or_default(), None)?
 							.0
 							.is_none(),
-						"В credentials.toml есть токен старого реестра. Задайте пароль нового зеркала"
+						t(
+							"В credentials.toml есть токен старого реестра. Задайте пароль нового зеркала",
+							"credentials.toml has a token for the previous registry. Enter a password for the new mirror",
+							"credentials.toml 包含旧仓库的令牌。请输入新镜像的密码"
+						)
 					);
 				}
 			}
@@ -154,7 +175,14 @@ impl FilePlan {
 				self.line("", "GOPROXY", &format!("{base}/go/"), false)?;
 			}
 			Tool::Nuget => {
-				ensure!(url.scheme() == "https", "Для NuGet нужен HTTPS");
+				ensure!(
+					url.scheme() == "https",
+					t(
+						"Для NuGet нужен HTTPS",
+						"NuGet requires HTTPS",
+						"NuGet 需要 HTTPS"
+					)
+				);
 				let id = format!(
 					"Retriever_{}",
 					authority
@@ -213,7 +241,11 @@ impl FilePlan {
 					)?;
 				}
 			}
-			_ => anyhow::bail!("Проверьте выбор клиента"),
+			_ => anyhow::bail!(t(
+				"Проверьте выбор клиента",
+				"Check the client selection",
+				"请检查所选客户端"
+			)),
 		}
 		Ok(())
 	}
@@ -234,7 +266,11 @@ impl FilePlan {
 			}
 			Tool::Cargo => self.toml(&["http", "proxy"], proxy, auth)?,
 			Tool::Gems => self.yaml(":http_proxy", proxy, auth)?,
-			_ => anyhow::bail!("Для этого клиента настройте прокси через окружение"),
+			_ => anyhow::bail!(t(
+				"Для этого клиента настройте прокси через окружение",
+				"Set the proxy for this client using environment variables",
+				"请通过环境变量为此客户端设置代理"
+			)),
 		}
 		Ok(())
 	}

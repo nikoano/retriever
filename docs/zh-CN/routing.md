@@ -97,7 +97,7 @@ example.org
 
 ## GeoIP
 
-在 [Telegram 机器人](telegram.md)中点击 **SmartDNS → Источники**（来源），可查看单独列出的 GeoIP 数据库。只有 IP 范围或国家代码发生变化才算更新，重新压缩相同的 CSV 或修改文件时间戳不会重置计时。重启后若从缓存加载数据库，在首次网络检查前会显示缓存副本的存放时间。GeoIP 变化的观测时间只保存在内存中。
+在 [Telegram 机器人](telegram.md)中点击 **SmartDNS → 数据源**，可查看单独列出的 GeoIP 数据库。只有 IP 范围或国家代码发生变化才算更新，重新压缩相同的 CSV 或修改文件时间戳不会重置计时。重启后若从缓存加载数据库，在首次网络检查前会显示缓存副本的存放时间。GeoIP 变化的观测时间只保存在内存中。
 
 仅配置 `countries` 时才加载数据库。默认使用 [DB-IP](https://db-ip.com/) 每月发布的 [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite)，遵循 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可协议。Retriever 每天检查更新。当本月的文件返回 HTTP 404 时，会请求上个月的文件。
 

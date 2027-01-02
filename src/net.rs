@@ -1,3 +1,4 @@
+use crate::language::t;
 pub(crate) mod doctor;
 pub(crate) mod doh;
 use crate::smart_dns::rules::{Route, Rules};
@@ -972,9 +973,12 @@ impl Network {
 			.map(|(i, e)| {
 				let label = match e.mode {
 					Mode::System => "system".to_string(),
-					Mode::Auto if !self.smart && !e.use_doh(self.diagnostic) => {
-						"auto (системный DNS или разрешение на выходе)".to_string()
-					}
+					Mode::Auto if !self.smart && !e.use_doh(self.diagnostic) => t(
+						"auto (системный DNS или разрешение на выходе)",
+						"auto (system DNS or upstream resolution)",
+						"auto（系统 DNS 或出站解析）",
+					)
+					.to_string(),
 					_ => e.resolver.status(),
 				};
 				format!("{} · {label}", i + 1)

@@ -4,6 +4,28 @@
 
 Нативное приложение на Rust и GPUI Kit. В одном окне можно запустить локальные прокси, [DNS](../docs/smart-dns.md), [зеркало пакетов и образов](../docs/routing.md), TCP-туннели и SSH-сервер. Порты, выходы, трафик и графики отображаются прямо в приложении. Открывать веб-панель для этого не нужно.
 
+<p align="center">
+	<a href="../assets/screenshots/ru/desktop-home.webp"><img src="../assets/screenshots/ru/desktop-home.webp" width="720" alt="Обзор Desktop. Входы SOCKS5, HTTP и зеркала, выбранный выход"></a>
+</p>
+
+<details>
+<summary><strong>Скриншоты Desktop</strong></summary>
+
+**Трафик и подключения**
+
+<p align="center">
+	<a href="../assets/screenshots/ru/desktop-stats.webp"><img src="../assets/screenshots/ru/desktop-stats.webp" width="720" alt="Retriever Desktop в Linux. Трафик за минуту и активные подключения по входам"></a>
+</p>
+
+**Профили и мастер настройки**
+
+<p align="center">
+	<a href="../assets/screenshots/ru/desktop-profiles.webp"><img src="../assets/screenshots/ru/desktop-profiles.webp" width="48%" alt="Сохранённые профили Desktop и импорт подключений"></a>
+	<a href="../assets/screenshots/ru/desktop-wizard.webp"><img src="../assets/screenshots/ru/desktop-wizard.webp" width="48%" alt="Мастер Desktop с шаблонами подключений"></a>
+</p>
+
+</details>
+
 ## Установка
 
 В [GitHub Releases](https://github.com/nikoano/retriever/releases) выберите файл `retriever-desktop-` для своей платформы. Пакеты macOS есть не в каждом выпуске. Для Mac подойдёт последний стабильный выпуск с `.dmg` для вашего процессора (`amd64` для Intel, `arm64` для Apple Silicon). Перед запуском проверьте [подпись файла](../SECURITY.md), подставив тег выбранного релиза и точное имя файла в `asset`.

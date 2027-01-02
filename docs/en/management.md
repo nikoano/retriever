@@ -75,7 +75,7 @@ The [YAML](../../examples/configs/management-agent.yaml) and [ENV](../../example
 
 Adding an upstream through the Desktop wizard or `retr setup` preserves the Agent route. If `management.agent.via` is missing, the wizard fills it with the original upstream names in their original order. An explicit list stays unchanged.
 
-From the project root, check the configurations with the variables for each example. On the server and client start the corresponding configuration separately by replacing `check` with `run`. Checking a configuration does not register the client. Look for its first report on the dashboard or under **Экземпляры** (Instances) in the Telegram bot.
+From the project root, check the configurations with the variables for each example. On the server and client start the corresponding configuration separately by replacing `check` with `run`. Checking a configuration does not register the client. Look for its first report on the dashboard or under **Instances** in the Telegram bot.
 
 ```sh
 retriever check -c examples/configs/management-hub.yaml
@@ -84,10 +84,10 @@ retriever check -c examples/configs/management-agent.yaml
 
 ## Adding a device and revoking access
 
-Devices currently require manual registration. The **QR-код** (QR code) button in the [Telegram bot](telegram.md) transfers a single connection. Hub registration requires a separate token.
+Devices currently require manual registration. The **QR code** button in the [Telegram bot](telegram.md) transfers a single connection. Hub registration requires a separate token.
 
 1. Add a new name and a unique token to `management.hub.clients` as shown above. Check the configuration and restart the Hub with the new settings. Over a secure channel, give the device the Hub HTTPS origin and only its own token.
-2. Set `management.agent.url` and `management.agent.token` on the device, start the Agent and wait for its first report under **Экземпляры**. The default role is `monitor`. Grant additional permissions on the client itself.
+2. Set `management.agent.url` and `management.agent.token` on the device, start the Agent and wait for its first report under **Instances**. The default role is `monitor`. Grant additional permissions on the client itself.
 3. To revoke access, remove the entry from the persistent Hub configuration or replace its token. For the last entry, replace the token or disable the Hub. Restart the Hub with the changes. For a planned rotation, also set the new token on the Agent, restart it and check its first report.
 
 The running Hub returns `401` on the next request with the old token. Revocation does not cancel a job already delivered or stop local services. Give each device its own [SSH](ssh.md) key so you can revoke it independently. If a device is lost, revoke its key on the SSH server and close its active sessions separately.
@@ -122,7 +122,7 @@ By default `wakeSsh: true` allows a report to open an SSH session. With `false`,
 
 In Android VPN mode the upstream counters can include service connections. TCP totals count streams carried by the VPN. Direct connections allowed by split tunneling are excluded.
 
-Tap **Экземпляры** (Instances) in Telegram, or open `/stats` in a browser and select an instance. Use the exact configured name in JSON requests. The following command prompts for the dashboard password.
+Tap **Instances** in Telegram, or open `/stats` in a browser and select an instance. Use the exact configured name in JSON requests. The following command prompts for the dashboard password.
 
 ```sh
 curl -fu monitor 'http://127.0.0.1:9091/stats.json?instance=desktop&range=1h'
@@ -193,9 +193,9 @@ management:
           listen: 127.0.0.1:3128
 ```
 
-1. After the first report and poll, open **Экземпляры → desktop → Управление клиентом** on the Hub. Choose **Пробные профили**, select `with-http` and check the client name before confirming.
-2. Select **Обновить** to check the result. The Agent validates the settings and checks access to the same Hub using the trial profile's selected upstream. A failed check leaves the current profile active. Reaching the Hub does not guarantee access to all external services.
-3. Test port 3128. Before the deadline, choose **Оставить пробный профиль** and confirm, or use **Откатить пробный профиль**. Allow time for the next poll. The timer stops when the Agent executes the confirmation.
+1. After the first report and poll, open **Instances → desktop → Manage client** on the Hub. Choose **Trial profiles**, select `with-http` and check the client name before confirming.
+2. Select **Refresh** to check the result. The Agent validates the settings and checks access to the same Hub using the trial profile's selected upstream. A failed check leaves the current profile active. Reaching the Hub does not guarantee access to all external services.
+3. Test port 3128. Before the deadline, choose **Keep trial profile** and confirm, or use **Roll back trial profile**. Allow time for the next poll. The timer stops when the Agent executes the confirmation.
 4. Without confirmation the Agent restores its previous settings even if the Hub is unavailable. If a port is busy and recovery fails, the Agent shuts down unconfirmed services and retries every 5 seconds. Confirmed changes and listener switches stay in memory until restart or restoration. Configuration files and saved Desktop profiles remain untouched.
 
 Configure up to 64 profiles. Names contain 1–32 ASCII letters, digits, `-`, `_` or `.`. Each profile contains a complete set of services and upstreams. The `management` and `telegram` sections are inherited and cannot be supplied in a profile. Each profile must define the upstream names used by `agent.via`. Remote users cannot choose file paths, send arbitrary YAML, read keys or execute OS commands.

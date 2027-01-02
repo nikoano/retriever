@@ -4,6 +4,16 @@
 
 Android 10 or later, ARM64 and x86-64. The Kotlin app sends packets from Android VpnService to the [shared Rust core](../docs/en/tun.md).
 
+<details>
+<summary><strong>Android screenshots · Local proxy and VPN app selection</strong></summary>
+
+<p align="center">
+	<a href="../assets/screenshots/en/android-home.webp"><img src="../assets/screenshots/en/android-home.webp" width="240" alt="Android running a local proxy with traffic counters for the current session"></a>
+	<a href="../assets/screenshots/en/android-apps.webp"><img src="../assets/screenshots/en/android-apps.webp" width="240" alt="Selecting Android apps for VPN routing"></a>
+</p>
+
+</details>
+
 ## Installation and updates
 
 **Updates** checks GitHub Releases manually or daily while the app is open and disconnected. Daily checks can be disabled. Auto uses the selected profile or connects directly when no profile exists. Profile only prevents a direct fallback. A Retriever mirror uses its HTTPS root and optional credentials. Checks use saved settings.

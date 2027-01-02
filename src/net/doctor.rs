@@ -22,7 +22,11 @@ pub fn validate(url: &Url) -> Result<()> {
 	https_target(url)?;
 	ensure!(
 		url.fragment().is_none(),
-		"doctor URL cannot include a fragment"
+		t(
+			"В адресе Doctor недопустим фрагмент",
+			"doctor URL cannot include a fragment",
+			"Doctor 地址不能包含片段"
+		)
 	);
 	Ok(())
 }
@@ -124,28 +128,48 @@ impl Network {
 
 	pub async fn doctor(&self, url: &Url) -> Result<()> {
 		let (host, _) = https_target(url)?;
-		ensure!(!self.exits.is_empty(), "doctor requires upstreams");
+		ensure!(
+			!self.exits.is_empty(),
+			t(
+				"Для Doctor нужны выходы",
+				"doctor requires upstreams",
+				"Doctor 需要出站"
+			)
+		);
 		let mut failed = false;
 		let probes = self.probes(url).await?;
 		let (labels, routes) = self.describe_checks(&probes);
+		let upstream = t("Выход", "upstream", "出站");
 		for (label, probe) in labels.into_iter().zip(probes) {
 			failed |= !probe.passed();
 			match probe.response {
-				Ok(s) => println!("upstream {label} -> {host}: TLS OK, HTTP {s}"),
+				Ok(s) => println!("{upstream} {label} -> {host}: TLS OK, HTTP {s}"),
 				Err(e) if e.is::<tokio::time::error::Elapsed>() => {
-					eprintln!("upstream {label} -> {host}: timeout")
+					eprintln!(
+						"{upstream} {label} -> {host}: {}",
+						t("истекло время ожидания", "timeout", "超时")
+					)
 				}
-				Err(e) => eprintln!("upstream {label} -> {host}: {e:#}"),
+				Err(e) => eprintln!("{upstream} {label} -> {host}: {e:#}"),
 			}
 		}
 		for (name, via) in routes {
 			println!(
-				"listener {name} -> {}",
-				via.as_deref().unwrap_or("unavailable")
+				"{} {name} -> {}",
+				t("Вход", "listener", "入站"),
+				via.as_deref()
+					.unwrap_or(t("недоступно", "unavailable", "不可用"))
 			);
 			failed |= via.is_none();
 		}
-		ensure!(!failed, "one or more checks failed");
+		ensure!(
+			!failed,
+			t(
+				"Не все проверки пройдены",
+				"one or more checks failed",
+				"部分检查失败"
+			)
+		);
 		Ok(())
 	}
 }

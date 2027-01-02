@@ -1,3 +1,4 @@
+use crate::{language::t, tr};
 mod ports;
 #[cfg(target_os = "linux")]
 use crate::reverse_health;
@@ -241,19 +242,55 @@ impl fmt::Display for Failure {
 		f.write_str(match self {
 			Self::Bind(Bind(service, addr), kind) => {
 				let reason = match kind {
-					ErrorKind::AddrInUse => "адрес уже занят",
-					ErrorKind::AddrNotAvailable => "адрес недоступен на этой машине",
-					ErrorKind::PermissionDenied => "недостаточно прав",
-					_ => "не удалось открыть порт",
+					ErrorKind::AddrInUse => {
+						t("адрес уже занят", "address already in use", "地址已被占用")
+					}
+					ErrorKind::AddrNotAvailable => t(
+						"адрес недоступен на этой машине",
+						"address unavailable on this machine",
+						"本机无法使用此地址",
+					),
+					ErrorKind::PermissionDenied => {
+						t("недостаточно прав", "permission denied", "权限不足")
+					}
+					_ => t(
+						"не удалось открыть порт",
+						"could not open port",
+						"无法打开端口",
+					),
 				};
-				return write!(f, "Вход {service} {addr} — {reason}.");
+				return f.write_str(&tr!(
+					"Вход {service} {addr} — {reason}.",
+					"Listener {service} {addr} — {reason}.",
+					"入站 {service} {addr} — {reason}。"
+				));
 			}
-			Self::MissingFile => "Не найден файл или каталог из конфигурации.",
-			Self::Permission => "Недостаточно прав на доступ к ресурсу.",
-			Self::Tls => "Ошибка TLS. Проверьте сертификат и закрытый ключ.",
-			Self::Timeout => "Истекло время ожидания.",
-			Self::Config => "Проверьте параметры конфигурации и учётные данные.",
-			Self::Start => "Ошибка запуска служб. Проверьте каталоги и источники.",
+			Self::MissingFile => t(
+				"Не найден файл или каталог из конфигурации.",
+				"A configured file or directory is missing.",
+				"找不到配置中指定的文件或目录。",
+			),
+			Self::Permission => t(
+				"Недостаточно прав на доступ к ресурсу.",
+				"Insufficient permissions to access the resource.",
+				"没有足够的权限访问资源。",
+			),
+			Self::Tls => t(
+				"Ошибка TLS. Проверьте сертификат и закрытый ключ.",
+				"TLS error. Check the certificate and private key.",
+				"TLS 错误，请检查证书和私钥。",
+			),
+			Self::Timeout => t("Истекло время ожидания.", "Timed out.", "等待超时。"),
+			Self::Config => t(
+				"Проверьте параметры конфигурации и учётные данные.",
+				"Check the configuration and credentials.",
+				"请检查配置参数和凭据。",
+			),
+			Self::Start => t(
+				"Ошибка запуска служб. Проверьте каталоги и источники.",
+				"Failed to start services. Check directories and sources.",
+				"服务启动失败，请检查目录和来源。",
+			),
 		})
 	}
 }
@@ -274,20 +311,20 @@ pub(crate) enum Outcome {
 impl fmt::Display for Outcome {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
-			Self::Applied => f.write_str("Службы запущены с выбранными настройками."),
-			Self::Stale => f.write_str("Состояние уже изменилось. Откройте настройки заново."),
-			Self::Kept => f.write_str("Таймер отменён. Временная конфигурация сохранится до перезапуска процесса или ручного возврата."),
-			Self::RolledBack => f.write_str("Предыдущая рабочая конфигурация восстановлена."),
-			Self::Invalid(reason) => write!(f, "Проверка не прошла. {reason} Настройки не изменены."),
-			Self::Restored(reason) => write!(f, "Запуск не удался. {reason} Предыдущие настройки восстановлены."),
-			Self::StartupRestored(reason) => write!(f, "Предыдущая конфигурация не запустилась. {reason} Восстановлены стартовые настройки."),
-			Self::RetryFailed(reason) => write!(f, "Не удалось вернуть предыдущую конфигурацию. {reason} Проверьте активные службы. Таймер больше не действует."),
+			Self::Applied => f.write_str(t("Службы запущены с выбранными настройками.", "Services started with the selected settings.", "服务已按所选设置启动。")),
+			Self::Stale => f.write_str(t("Состояние уже изменилось. Откройте настройки заново.", "State already changed. Reopen settings.", "状态已改变，请重新打开设置。")),
+			Self::Kept => f.write_str(t("Таймер отменён. Временная конфигурация сохранится до перезапуска процесса или ручного возврата.", "Timer cancelled. Temporary settings remain until restart or manual restore.", "计时器已取消。临时配置将保留至进程重启或手动恢复。")),
+			Self::RolledBack => f.write_str(t("Предыдущая рабочая конфигурация восстановлена.", "Previous working configuration restored.", "已恢复上一个可用配置。")),
+			Self::Invalid(reason) => f.write_str(&tr!("Проверка не прошла. {reason} Настройки не изменены.", "Validation failed. {reason} Settings unchanged.", "验证失败。{reason}设置未更改。")),
+			Self::Restored(reason) => f.write_str(&tr!("Запуск не удался. {reason} Предыдущие настройки восстановлены.", "Startup failed. {reason} Previous settings restored.", "启动失败。{reason}已恢复之前的设置。")),
+			Self::StartupRestored(reason) => f.write_str(&tr!("Предыдущая конфигурация не запустилась. {reason} Восстановлены стартовые настройки.", "Previous configuration failed to start. {reason} Startup settings restored.", "之前的配置启动失败。{reason}已恢复启动设置。")),
+			Self::RetryFailed(reason) => f.write_str(&tr!("Не удалось вернуть предыдущую конфигурацию. {reason} Проверьте активные службы. Таймер больше не действует.", "Could not restore the previous configuration. {reason} Check active services. The timer is no longer active.", "无法恢复之前的配置。{reason}请检查正在运行的服务。计时器已停止。")),
 			Self::Stopped(reason, rollback) => {
-				write!(f, "Запуск не удался. {reason}")?;
+				f.write_str(&tr!("Запуск не удался. {reason}", "Startup failed. {reason}", "启动失败。{reason}"))?;
 				if let Some(issue) = rollback {
-					write!(f, " Ошибка восстановления. {issue}")?;
+					f.write_str(&tr!(" Ошибка восстановления. {issue}", " Restore failed. {issue}", " 恢复失败。{issue}"))?;
 				}
-				f.write_str(" Службы остановлены. Исправьте черновик или верните стартовые настройки.")
+				f.write_str(t(" Службы остановлены. Исправьте черновик или верните стартовые настройки.", " Services stopped. Fix the draft or restore startup settings.", " 服务已停止。请修正草稿或恢复启动设置。"))
 			}
 		}
 	}
@@ -861,6 +898,48 @@ mod tests {
 		let report = status.to_string();
 		assert!(report.contains("уже занят") && report.contains("Не найден файл"));
 		assert!(!format!("{status:?} {report}").contains("SECRET"));
+		use crate::language::Language;
+		for (lang, busy, denied, unavailable, failed) in [
+			(
+				Language::Zh,
+				"地址已被占用",
+				"权限不足",
+				"本机无法使用此地址",
+				"无法打开端口",
+			),
+			(
+				Language::En,
+				"address already in use",
+				"permission denied",
+				"address unavailable",
+				"could not open port",
+			),
+		] {
+			lang.sync_scope(|| {
+				assert!(status.to_string().contains(busy));
+				for (kind, expected) in [
+					(ErrorKind::PermissionDenied, denied),
+					(ErrorKind::AddrNotAvailable, unavailable),
+					(ErrorKind::Other, failed),
+				] {
+					let reason = Failure::Bind(Bind("SNI", addr), kind);
+					let report = Outcome::StartupRestored(reason).to_string();
+					assert!(report.contains(expected) && report.contains(&addr.to_string()));
+				}
+				let error = anyhow::Error::new(std::io::Error::new(
+					ErrorKind::PermissionDenied,
+					"/SECRET/key.pem",
+				));
+				let issue = Failure::classify(&error, Failure::Start);
+				let report = Outcome::Stopped(Failure::Start, Some(issue)).to_string();
+				assert!(!report.contains("SECRET"));
+				assert!(report.contains(if lang == Language::Zh {
+					"资源"
+				} else {
+					"resource"
+				}));
+			});
+		}
 		let untrusted = anyhow::anyhow!("bind 10.1.2.3:1234 SECRET");
 		assert_eq!(
 			Failure::classify(&untrusted, Failure::Start),

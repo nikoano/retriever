@@ -19,6 +19,15 @@ use std::{
 use tokio::time::{sleep, timeout};
 
 async fn session(dir: &Path, action: &str, steps: &[(&str, &str)]) -> Result<()> {
+	session_with_locale(dir, action, "", steps).await
+}
+
+async fn session_with_locale(
+	dir: &Path,
+	action: &str,
+	locale: &str,
+	steps: &[(&str, &str)],
+) -> Result<()> {
 	let size = Winsize {
 		ws_row: 24,
 		ws_col: 100,
@@ -30,7 +39,9 @@ async fn session(dir: &Path, action: &str, steps: &[(&str, &str)]) -> Result<()>
 	fcntl(&master, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
 	let original = tcgetattr(&pty.slave)?;
 	let mut child = cli(action)
+		.env("LC_MESSAGES", locale)
 		.env("HOME", dir)
+		.env("EDITOR", "/bin/false")
 		.env("PATH", "/usr/bin:/bin")
 		.env("TERM", "xterm-256color")
 		.current_dir(dir)
@@ -40,6 +51,8 @@ async fn session(dir: &Path, action: &str, steps: &[(&str, &str)]) -> Result<()>
 		.spawn()?;
 	let mut buf = [0; 16384];
 	let mut screen = Vec::new();
+	// После широких символов Ratatui явно переставляет курсор.
+	let position = regex::Regex::new(r"\x1b\[\d+;\d+H")?;
 	let result = timeout(Duration::from_secs(15), async {
 		for &(wait, keys) in steps {
 			loop {
@@ -54,7 +67,10 @@ async fn session(dir: &Path, action: &str, steps: &[(&str, &str)]) -> Result<()>
 					}
 					Err(e) => return Err(e.into()),
 				}
-				if String::from_utf8_lossy(&screen).contains(wait) {
+				if position
+					.replace_all(&String::from_utf8_lossy(&screen), "")
+					.contains(wait)
+				{
 					screen.clear();
 					master.write_all(keys.as_bytes())?;
 					break;
@@ -81,6 +97,105 @@ async fn session(dir: &Path, action: &str, steps: &[(&str, &str)]) -> Result<()>
 	);
 	result??;
 	assert_eq!(tcgetattr(&pty.slave)?.local_flags, original.local_flags);
+	Ok(())
+}
+
+#[tokio::test]
+async fn locale_reaches_the_menu_environment_setup_fields_and_errors() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	for (locale, menu, rollback, proxy, listen, address, error) in [
+		(
+			"en_US.UTF-8",
+			"Overview and statistics",
+			"Rollback",
+			"Local proxy",
+			"Username",
+			"Enable dashboard",
+			"dashboard URL starting",
+		),
+		(
+			"zh_CN.UTF-8",
+			"概览与统计",
+			"回滚",
+			"本地代理",
+			"监听地址",
+			"请先启用",
+			"统计面板地址",
+		),
+	] {
+		session_with_locale(
+			dir.path(),
+			"tui",
+			locale,
+			&[(menu, "\r"), (address, "\x15bad\r"), (error, "\rq")],
+		)
+		.await?;
+		session_with_locale(dir.path(), "env", locale, &[(rollback, "q")]).await?;
+		session_with_locale(
+			dir.path(),
+			"setup",
+			locale,
+			&[(proxy, "\r"), (listen, "\x03")],
+		)
+		.await?;
+	}
+	assert!(!dir.path().join("config.yaml").exists());
+	Ok(())
+}
+
+#[tokio::test]
+async fn diagnostics_read_the_selected_yaml_and_reject_invalid_instance_names() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	fs::write(root.join("config.yaml"), MIXED)?;
+	fs::write(root.join("wrong.yaml"), "invalid: file")?;
+	session_with_locale(
+		root,
+		"tui",
+		"en_US.UTF-8",
+		&[
+			("Overview and statistics", "jjjjj\r\r"),
+			("OK", "\r\x1b[Hj\r\x1b[Fk\r"),
+			("Install a named instance", "../bad\r"),
+			("Error", "\r\r\x1b[F\r"),
+			("YAML path", "\x15\x1b[200~wrong.yaml\x1b[201~\r"),
+			("wrong.yaml", "jjjj\r\r"),
+			("Check failed", "\rq"),
+		],
+	)
+	.await?;
+	assert_eq!(fs::read_to_string(root.join("config.yaml"))?, MIXED);
+	assert_eq!(
+		fs::read_to_string(root.join("wrong.yaml"))?,
+		"invalid: file"
+	);
+	Ok(())
+}
+
+#[tokio::test]
+async fn ssh_wizard_reports_invalid_host_and_checks_imported_port_before_connecting() -> Result<()>
+{
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	fs::create_dir(root.join(".ssh"))?;
+	fs::write(
+		root.join(".ssh/config"),
+		"Host office\n User demoacct\n Port invalid\n IdentityFile ~/.ssh/demo\n",
+	)?;
+	session_with_locale(
+		root,
+		"setup",
+		"en",
+		&[
+			("Local proxy", "j\r\x1b[Fk\r"),
+			("Import Host", "bad\r"),
+			("not found", "\r\roffice\r"),
+			("demoacct", "j\r"),
+			("invalid", "\rqq"),
+		],
+	)
+	.await?;
+	assert!(!root.join("config.yaml").exists());
 	Ok(())
 }
 
@@ -307,6 +422,106 @@ async fn setup_restores_original_yaml_after_adding_dashboard() -> Result<()> {
 }
 
 #[tokio::test]
+async fn localized_docker_fields_show_shell_hint_and_preview_without_writing() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	let executable = format!("{}/missing\rj\r", root.display());
+	let config = format!("{}/team's\rj\r", root.display());
+	for (locale, rollback, directory, defaults, missing) in [
+		(
+			"ru",
+			"Откат",
+			"конфигурации",
+			"стандартных настроек",
+			"найдена",
+		),
+		("en", "Rollback", "directory", "default settings", "found"),
+		("zh", "回滚", "配置目录", "使用默认设置", "找不到可执行文件"),
+	] {
+		session_with_locale(
+			root,
+			"env",
+			locale,
+			&[
+				(rollback, "\r \r\r"),
+				// После ввода прокси включаем mixed и задаём пути к программе и конфигурации.
+				(directory, "\r\rhttp://127.0.0.1:3128\rjjjj\rjj\r"),
+				("PATH", &executable),
+				(defaults, &config),
+				("team'\\''s'", "\rj\r"),
+				(missing, "\r\x1b[F\rj\r"),
+				("socks5h://127.0.0.1:3128", "\rqqq"),
+			],
+		)
+		.await?;
+		assert!(!root.join("team's").exists());
+		assert!(!root.join(".config/retriever/environment.json").exists());
+	}
+	Ok(())
+}
+
+#[tokio::test]
+async fn localized_hub_rejects_paths_and_requires_a_catalog_before_comparison() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let state = dir.path().join(".config/retriever/environment.json");
+	for [
+		locale,
+		rollback,
+		token,
+		invalid,
+		credentials,
+		refresh,
+		forget,
+	] in [
+		[
+			"ru",
+			"Откат",
+			"чтения",
+			"параметров",
+			"Проверьте",
+			"Сначала",
+			"сохранятся",
+		],
+		[
+			"en",
+			"Rollback",
+			"token",
+			"parameters",
+			"Check the Hub",
+			"first",
+			"unchanged",
+		],
+		[
+			"zh",
+			"回滚",
+			"读取令牌",
+			"参数",
+			"请检查",
+			"请先刷新",
+			"保持不变",
+		],
+	] {
+		session_with_locale(
+			dir.path(),
+			"env",
+			locale,
+			&[
+				(rollback, "jj\r"),
+				(token, "\rhttps://hub.example.org/path\r"),
+				(invalid, "\rj\rtest\r"),
+				("••••••", "j\r"),
+				(credentials, "\rj\r"),
+				(refresh, "\rjj\r"),
+				(forget, "nqq"),
+			],
+		)
+		.await?;
+		assert!(!state.exists());
+	}
+	Ok(())
+}
+
+#[tokio::test]
 async fn docker_engine_template_uses_local_http_address() -> Result<()> {
 	let dir = tempfile::tempdir()?;
 	let root = dir.path();
@@ -376,6 +591,70 @@ async fn configure_clients_together_then_undo_one() -> Result<()> {
 		r#"{"auths":{"registry":{"auth":"existing"}}}"#
 	);
 	assert!(fs::read_to_string(git)?.contains("127.0.0.1:3128"));
+	Ok(())
+}
+
+#[tokio::test]
+async fn dashboard_retries_authentication_and_local_stats_work_without_a_password() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let root = dir.path();
+	let ([addr, proxy], _held) = common::reserve()?;
+	let yaml = format!(
+		"dashboard: {{listen: '{addr}', auth: {{username: alice, password: known}}}}
+listeners: [{{name: branch, type: mixed, listen: '{proxy}', via: [edge]}}]
+upstreams: [{{name: edge, type: direct}}]"
+	);
+	fs::write(root.join("config.yaml"), &yaml)?;
+	let mut server = common::start(
+		cli("run").current_dir(root).args(["-c", "config.yaml"]),
+		&[addr, proxy],
+	)
+	.await?;
+	session_with_locale(
+		root,
+		"tui",
+		"ru_RU.UTF-8",
+		&[
+			("Обзор и статистика", "\r\r"),
+			("Логин панели", "alice\r"),
+			("Пароль панели", "wrong\r"),
+			("Неверные данные", "alice\rknown\r"),
+			("Получено", "qq"),
+		],
+	)
+	.await?;
+	session_with_locale(
+		root,
+		"tui",
+		"en_US.UTF-8",
+		&[
+			("Overview and statistics", "\x1b[Fk\r\r"),
+			("Received", "\t\r"),
+			("branch", "\r3\r"),
+			("Idle", "\r\x1b[Z\x1b[C"),
+			("1h", "\x1b[Drjqj\r"),
+			("passwordrequired", "\rj\r"),
+			("listeners", "\rj\r"),
+			("Startup settings", "\rj\r"),
+			("Hubagents", "\r\x1b[Fk\r"),
+			("upstreams.", "\rqq"),
+		],
+	)
+	.await?;
+	session_with_locale(
+		root,
+		"setup",
+		"zh_CN.UTF-8",
+		&[
+			("检查并保存", "\r"),
+			("编辑器异常退出", "\r\x1b[Fk\r\r"),
+			("替换草稿", "n\r\ryjjjj\r"),
+			("••••••", "\rq"),
+		],
+	)
+	.await?;
+	server.kill().await?;
+	assert_eq!(fs::read_to_string(root.join("config.yaml"))?, yaml);
 	Ok(())
 }
 

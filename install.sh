@@ -13,15 +13,23 @@ list=$etc/.instances
 marker=$etc/.binary-sha256
 repo=https://github.com/nikoano/retriever
 
+message() {
+	case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+		[eE][nN]|[eE][nN][-_.@]*) printf '%s\n' "$2" ;;
+		[zZ][hH]|[zZ][hH][-_.@]*) printf '%s\n' "$3" ;;
+		*) printf '%s\n' "$1" ;;
+	esac
+}
+
 fail() {
-	echo "retriever: $*" >&2
+	message "retriever: $1" "retriever: $2" "retriever: $3" >&2
 	exit 1
 }
 
 instance_paths() {
 	name=$1
 	case "$name" in
-		''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9_-]*) fail 'недопустимое имя экземпляра' ;;
+		''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9_-]*) fail 'недопустимое имя экземпляра' 'invalid instance name' '实例名称无效' ;;
 	esac
 	conf=$etc/$name.yaml
 	work=$data/$name
@@ -119,7 +127,11 @@ status() {
 		local pid
 		pid=\$(service_get_value child_pid)
 		if [ -n "\$pid" ] && [ ! -d "/proc/\$pid" ]; then
-			eerror "Процесс Retriever завершился, проверьте \$error_log"
+			case "\${LC_ALL:-\${LC_MESSAGES:-\${LANG:-}}}" in
+				[eE][nN]|[eE][nN][-_.@]*) eerror "Retriever exited, check \$error_log" ;;
+				[zZ][hH]|[zZ][hH][-_.@]*) eerror "Retriever 进程已退出，请检查 \$error_log" ;;
+				*) eerror "Процесс Retriever завершился, проверьте \$error_log" ;;
+			esac
 			return 32
 		fi
 	fi
@@ -149,17 +161,17 @@ download() {
 
 release_tag() {
 	case "$1" in
-		''|*[!v0-9.]*) fail 'некорректный тег релиза' ;;
+		''|*[!v0-9.]*) fail 'некорректный тег релиза' 'invalid release tag' '发布标签无效' ;;
 	esac
 	printf '%s\n' "$1" | grep -Exq 'v[0-9]+[.][0-9]+[.][0-9]+' ||
-		fail 'ожидается тег релиза vX.Y.Z'
+		fail 'ожидается тег релиза vX.Y.Z' 'expected a release tag in the form vX.Y.Z' '发布标签应为 vX.Y.Z 格式'
 }
 
 fetch_binary() {
 	case "$(uname -m)" in
 		x86_64|amd64) arch=amd64 ;;
 		aarch64|arm64) arch=arm64 ;;
-		*) fail 'поддерживаются Linux amd64 и arm64' ;;
+		*) fail 'поддерживаются Linux amd64 и arm64' 'supported platforms are Linux amd64 and arm64' '支持 Linux amd64 和 arm64' ;;
 	esac
 	asset=retriever-linux-$arch
 	tag=
@@ -167,41 +179,51 @@ fetch_binary() {
 	if [ -n "$mirror" ]; then
 		release=${mirror%/}
 		case "$release" in
-			*[[:space:]]*|*'@'*|*'?'*|*'#'*|*\\*) fail 'нужен URL зеркала без пароля, параметров и фрагмента' ;;
+			*[[:space:]]*|*'@'*|*'?'*|*'#'*|*\\*) fail 'нужен URL зеркала без пароля, параметров и фрагмента' \
+				'the mirror URL must not include a password, query or fragment' \
+				'镜像地址不能包含密码、查询参数或片段' ;;
 		esac
 		printf '%s\n' "$release" | grep -Eq '^https://([[:alnum:]._-]+|\[[[:xdigit:]:.]+\])(:[0-9]+)?/' ||
-			fail 'нужен HTTPS URL каталога релиза на зеркале'
+			fail 'нужен HTTPS URL каталога релиза на зеркале' \
+				'provide the HTTPS URL of the release directory on the mirror' \
+				'请提供镜像上发布目录的 HTTPS 地址'
 		tag=${release##*/}
 		release_tag "$tag"
 	elif command -v cosign >/dev/null; then
 		# Файлы и identity должны относиться к одному и тому же тегу.
 		url=$(curl -qfsSL --proto '=https' "$repo/releases/latest" -o /dev/null --write-out '%{url_effective}')
 		tag=${url#"$repo/releases/tag/"}
-		[ "$url" = "$repo/releases/tag/$tag" ] || fail 'неожиданный адрес последнего релиза'
+		[ "$url" = "$repo/releases/tag/$tag" ] || fail 'неожиданный адрес последнего релиза' \
+			'unexpected URL for the latest release' \
+			'最新版本的地址不符合预期'
 		release_tag "$tag"
 		release=$repo/releases/download/$tag
 	fi
 	download "$release/SHA256SUMS" "$tmp/SHA256SUMS"
 	download "$release/$asset" "$tmp/new"
 	checksum=$(awk -v file="$asset" '$2 == file { print $1 }' "$tmp/SHA256SUMS")
-	[ "${#checksum}" = 64 ] || fail "не найдена контрольная сумма $asset"
+	[ "${#checksum}" = 64 ] || fail "не найдена контрольная сумма $asset" "checksum not found for $asset" "找不到 $asset 的校验和"
 	actual=$(sha256sum "$tmp/new")
-	[ "${actual%% *}" = "$checksum" ] || fail "не совпадает SHA-256 для $asset"
+	[ "${actual%% *}" = "$checksum" ] || fail "не совпадает SHA-256 для $asset" "SHA-256 mismatch for $asset" "$asset 的 SHA-256 不匹配"
 	if command -v cosign >/dev/null; then
 		download "$release/$asset.sigstore.json" "$tmp/$asset.sigstore.json"
 		cosign verify-blob --bundle "$tmp/$asset.sigstore.json" \
 			--certificate-identity "$repo/.github/workflows/build.yml@refs/tags/$tag" \
 			--certificate-oidc-issuer https://token.actions.githubusercontent.com \
-			"$tmp/new" || fail "не удалось проверить подпись $asset для $tag"
+			"$tmp/new" || fail "не удалось проверить подпись $asset для $tag" \
+				"could not verify the signature of $asset for $tag" \
+				"无法验证 $tag 中 $asset 的签名"
 	else
-		echo 'Предупреждение: Cosign не найден, проверена только SHA-256. Подпись издателя не проверена.' >&2
+		message 'Предупреждение: Cosign не найден, проверена только SHA-256. Подпись издателя не проверена.' \
+			'Warning: Cosign not found. Only SHA-256 was checked. The publisher signature was not verified.' \
+			'警告：未找到 Cosign。仅检查了 SHA-256，未验证发布者签名。' >&2
 	fi
 }
 
 check_unit() {
-	[ ! -L "$file" ] || fail "$file — символическая ссылка"
+	[ ! -L "$file" ] || fail "$file — символическая ссылка" "$file is a symbolic link" "$file 是符号链接"
 	if [ -e "$file" ]; then
-		grep -qx '# Managed by Retriever' "$file" || fail "неизвестный файл $file"
+		grep -qx '# Managed by Retriever' "$file" || fail "неизвестный файл $file" "unrecognized file $file" "无法识别文件 $file"
 	fi
 }
 
@@ -209,10 +231,12 @@ check_unit() {
 # этот файл не доказывает, что текущий бинарник установлен Retriever.
 check_binary() {
 	[ -e "$bin" ] || return 0
-	[ -f "$bin" ] || fail "$bin не обычный файл"
+	[ -f "$bin" ] || fail "$bin не обычный файл" "$bin is not a regular file" "$bin 不是普通文件"
 	if [ -f "$marker" ]; then
 		actual=$(sha256sum "$bin")
-		[ "${actual%% *}" = "$(cat "$marker")" ] || fail "$bin изменён вне установщика"
+		[ "${actual%% *}" = "$(cat "$marker")" ] || fail "$bin изменён вне установщика" \
+			"$bin was modified outside the installer" \
+			"$bin 已被安装程序以外的程序修改"
 	elif [ -f "$list" ]; then
 		# В старых установках маркера нет. Проверяем оставшуюся управляемую службу.
 		(
@@ -224,10 +248,12 @@ check_binary() {
 					exit 0
 				fi
 			done < "$list"
-			fail "$bin уже существует, принадлежность Retriever не подтверждена"
+			fail "$bin уже существует, принадлежность Retriever не подтверждена" \
+				"$bin already exists and could not be identified as a Retriever installation" \
+				"$bin 已存在，无法确认是否属于 Retriever"
 		)
 	else
-		[ "$local_bin" = "$bin" ] || fail "$bin уже существует"
+		[ "$local_bin" = "$bin" ] || fail "$bin уже существует" "$bin already exists" "$bin 已存在"
 	fi
 }
 
@@ -248,7 +274,9 @@ as_service() {
 		set -- su -s /bin/sh retriever "$@"
 	fi
 	if [ "$custom" = yes ]; then
-		echo "Для проверки $unit используется окружение установщика. Нужны те же переменные, что у службы." >&2
+		message "Для проверки $unit используется окружение установщика. Нужны те же переменные, что у службы." \
+			"Checking $unit with the installer environment. It must have the same variables as the service." \
+			"将使用安装程序的环境检查 $unit。环境变量必须与服务一致。" >&2
 		"$@"
 	else
 		env -i PATH="$PATH" "$@"
@@ -285,12 +313,14 @@ cleanup() {
 	# После замены до конца перезапуска откат нужен также при сбое записи маркера или сигнале.
 	if [ -f "$tmp/prev" ] && [ ! -e "$tmp/new" ]; then
 		trap '' HUP INT TERM
-		echo 'Возвращаю предыдущий бинарник Retriever' >&2
-		mv -f "$tmp/prev" "$bin" || fail "не удалось вернуть $bin, резервная копия в $tmp/prev"
+		message 'Возвращаю предыдущий бинарник Retriever' 'Restoring the previous Retriever binary' '正在还原之前的 Retriever 可执行文件' >&2
+		mv -f "$tmp/prev" "$bin" || fail "не удалось вернуть $bin, резервная копия в $tmp/prev" \
+			"could not restore $bin, backup at $tmp/prev" \
+			"无法还原 $bin，备份位于 $tmp/prev"
 		mark_binary
 		for old in $running; do
 			instance_paths "$old"
-			control restart || echo "Проверь службу $unit" >&2
+			control restart || message "Проверь службу $unit" "Check service $unit" "请检查服务 $unit" >&2
 		done
 	fi
 	if [ -f "$tmp/preflight" ]; then
@@ -335,7 +365,7 @@ interactive_setup() {
 		fi
 	fi
 	"$candidate" setup --for-install -c "$conf" </dev/tty >/dev/tty
-	[ -f "$conf" ] || fail 'мастер не создал конфигурацию'
+	[ -f "$conf" ] || fail 'мастер не создал конфигурацию' 'the wizard did not create a configuration' '向导未创建配置'
 	if [ ! -f "$tmp/original" ] || ! cmp -s "$tmp/original" "$conf"; then
 		: > "$tmp/edited"
 	fi
@@ -343,12 +373,14 @@ interactive_setup() {
 
 install_service() {
 	check_unit
-	[ ! -L "$conf" ] || fail "$conf — символическая ссылка"
-	[ ! -L "$work" ] || fail "$work — символическая ссылка"
-	[ ! -e "$conf" ] || [ -f "$conf" ] || fail "$conf не обычный файл"
-	[ ! -e "$work" ] || [ -d "$work" ] || fail "$work не каталог"
+	[ ! -L "$conf" ] || fail "$conf — символическая ссылка" "$conf is a symbolic link" "$conf 是符号链接"
+	[ ! -L "$work" ] || fail "$work — символическая ссылка" "$work is a symbolic link" "$work 是符号链接"
+	[ ! -e "$conf" ] || [ -f "$conf" ] || fail "$conf не обычный файл" "$conf is not a regular file" "$conf 不是普通文件"
+	[ ! -e "$work" ] || [ -d "$work" ] || fail "$work не каталог" "$work is not a directory" "$work 不是目录"
 	if [ ! -f "$conf" ] && [ "$name" != config ] && [ "$interactive" = no ]; then
-		fail "подготовь $conf с отдельным портом до установки экземпляра"
+		fail "подготовь $conf с отдельным портом до установки экземпляра" \
+			"configure a separate port in $conf before installing the instance" \
+			"安装实例前，请在 $conf 中配置单独的端口"
 	fi
 	if [ ! -f "$bin" ]; then
 		if [ -n "$local_bin" ]; then
@@ -360,7 +392,7 @@ install_service() {
 	: > "$tmp/preflight"
 	if [ ! -f "$list" ]; then
 		if id -u retriever >/dev/null 2>&1; then
-			fail 'пользователь retriever уже существует'
+			fail 'пользователь retriever уже существует' 'user retriever already exists' '用户 retriever 已存在'
 		fi
 		if command -v useradd >/dev/null; then
 			useradd -r -M -U -d "$data" -s /sbin/nologin retriever
@@ -406,18 +438,20 @@ EOF
 	if [ ! -e "$link" ] && [ ! -L "$link" ]; then
 		ln -s retriever "$link"
 	elif [ "$(readlink "$link" || true)" != retriever ]; then
-		echo "$link уже занят, используй $bin" >&2
+		message "$link уже занят, используй $bin" "$link is already in use, use $bin instead" "$link 已被占用，请使用 $bin" >&2
 	fi
 	write_service
 	control enable
-	restart_service || fail "служба $unit не запустилась, см. журнал"
+	restart_service || fail "служба $unit не запустилась, см. журнал" \
+		"service $unit failed to start, check the logs" \
+		"服务 $unit 启动失败，请检查日志"
 	echo "Retriever: $unit, $conf"
 }
 
 update_binary() {
 	if [ -n "$local_bin" ]; then
 		if [ ! -f "$local_bin" ] || [ ! -s "$local_bin" ] || [ -L "$local_bin" ]; then
-			fail 'для --from нужен обычный непустой файл'
+			fail 'для --from нужен обычный непустой файл' '--from requires a nonempty regular file' '--from 需要非空的普通文件'
 		fi
 		cp -- "$local_bin" "$tmp/new"
 	else
@@ -427,23 +461,31 @@ update_binary() {
 	# Проверяем и при остановленных экземплярах. Пользователь службы нужен до любой замены.
 	# shellcheck disable=SC2016
 	version=$(as_service no -c 'exec "$1" version' retriever-version "$tmp/new") ||
-		fail 'новый бинарник не запускается'
-	case "$version" in *[[:cntrl:]]*) fail 'некорректная версия Retriever' ;; esac
+		fail 'новый бинарник не запускается' 'the new binary failed to start' '新的可执行文件无法启动'
+	case "$version" in *[[:cntrl:]]*) fail 'некорректная версия Retriever' 'invalid Retriever version' 'Retriever 版本无效' ;; esac
 	printf '%s\n' "$version" | grep -Eq '^retriever [0-9]+[.][0-9]+[.][0-9]+([+-][A-Za-z0-9.+-]+)?$' ||
-		fail 'файл не сообщает версию Retriever'
+		fail 'файл не сообщает версию Retriever' 'the file does not report a Retriever version' '此文件未提供 Retriever 版本信息'
 	if [ -n "$mirror" ]; then
-		[ "$version" = "retriever ${tag#v}" ] || fail 'версия бинарника не соответствует тегу зеркала'
+		[ "$version" = "retriever ${tag#v}" ] || fail 'версия бинарника не соответствует тегу зеркала' \
+			'the binary version does not match the mirror tag' \
+			'可执行文件版本与镜像标签不匹配'
 	fi
 	if [ -n "$expected" ] || [ -z "$local_bin$mirror" ]; then
 		# shellcheck disable=SC2016
-		current=$(as_service no -c 'exec "$1" version' retriever-version "$bin") || fail 'не удалось проверить установленную версию'
+		current=$(as_service no -c 'exec "$1" version' retriever-version "$bin") || fail 'не удалось проверить установленную версию' \
+			'could not check the installed version' \
+			'无法检查已安装的版本'
 		if [ -n "$expected" ]; then
-			[ "$current" = "retriever $expected" ] || fail 'установленная версия изменилась, повторите проверку'
-			[ "$version" = "retriever $target_version" ] || fail 'версия бинарника не соответствует выпуску'
+			[ "$current" = "retriever $expected" ] || fail 'установленная версия изменилась, повторите проверку' \
+				'the installed version changed, check again' \
+				'已安装的版本已更改，请重新检查'
+			[ "$version" = "retriever $target_version" ] || fail 'версия бинарника не соответствует выпуску' \
+				'the binary version does not match the release' \
+				'可执行文件版本与发布版本不匹配'
 		fi
 		# В самостоятельном скрипте также исключаем повторную установку и понижение.
 		printf '%s\n' "$current" "$version" | grep -Eqv '^retriever [0-9]+[.][0-9]+[.][0-9]+$' &&
-			fail 'для автоматического обновления нужны стабильные версии'
+			fail 'для автоматического обновления нужны стабильные версии' 'automatic updates require stable versions' '自动更新需要稳定版'
 		if ! awk -v old="${current#retriever }" -v new="${version#retriever }" 'BEGIN {
 			split(old, a, "[.]"); split(new, b, "[.]")
 			for (i = 1; i <= 3; i++) {
@@ -451,7 +493,7 @@ update_binary() {
 			}
 			exit 1
 		}'; then
-			echo "Нет более новой версии. Установлен $current"
+			message "Нет более новой версии. Установлен $current" "No newer release. Installed $current" "没有更新的版本。已安装 $current"
 			return
 		fi
 	fi
@@ -466,7 +508,9 @@ update_binary() {
 			# После обычного удаления в списке остаются и ещё не переустановленные службы.
 			case "$init:$?" in
 				systemd:3|openrc:3|openrc:16|openrc:32) ;;
-				*) [ ! -f "$file" ] || fail "не удалось определить состояние службы $unit" ;;
+				*) [ ! -f "$file" ] || fail "не удалось определить состояние службы $unit" \
+					"could not determine the status of service $unit" \
+					"无法确定服务 $unit 的状态" ;;
 			esac
 		fi
 	done < "$list"
@@ -475,7 +519,7 @@ update_binary() {
 	mark_binary
 	for id in $running; do
 		instance_paths "$id"
-		restart_service || fail "ошибка запуска $unit после обновления"
+		restart_service || fail "ошибка запуска $unit после обновления" "$unit failed to start after the update" "更新后 $unit 启动失败"
 	done
 	rm "$tmp/prev"
 }
@@ -530,43 +574,53 @@ main() {
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
 			-i|--interactive)
-				[ "$command" = install ] || fail '--interactive допустим только при установке'
+				[ "$command" = install ] || fail '--interactive допустим только при установке' \
+					'--interactive is only valid for installation' \
+					'--interactive 仅适用于安装'
 				interactive=yes ;;
 			--instance)
-				case "$command" in update|uninstall) fail "$command затрагивает все экземпляры" ;; esac
-				instance=${2:?не задано имя экземпляра}
-				[ "$instance" != config ] || fail 'имя config зарезервировано'
+				case "$command" in update|uninstall) fail "$command затрагивает все экземпляры" \
+					"$command affects all instances" \
+					"$command 会影响所有实例" ;; esac
+				instance=${2:?$(message 'не задано имя экземпляра' 'missing instance name' '缺少实例名称')}
+				[ "$instance" != config ] || fail 'имя config зарезервировано' 'the name config is reserved' 'config 是保留名称'
 				shift ;;
 			--purge)
-				[ "$command" = uninstall ] || fail '--purge допустим только при удалении'
+				[ "$command" = uninstall ] || fail '--purge допустим только при удалении' \
+					'--purge is only valid for uninstallation' \
+					'--purge 仅适用于卸载'
 				purge=yes ;;
 			--expected)
-				[ "$command" = update ] || fail 'неожиданный параметр'
+				[ "$command" = update ] || fail 'неожиданный параметр' 'unexpected option' '意外的选项'
 				expected=${2:?}
 				target_version=${3:?}
 				shift 2 ;;
 			--from)
-				case "$command" in install|update) ;; *) fail '--from допустим только при установке или обновлении' ;; esac
-				[ -z "$local_bin$mirror" ] || fail 'нужен один источник бинарника'
-				local_bin=${2:?не указан путь к бинарнику}
+				case "$command" in install|update) ;; *) fail '--from допустим только при установке или обновлении' \
+					'--from is only valid for installation or update' \
+					'--from 仅适用于安装或更新' ;; esac
+				[ -z "$local_bin$mirror" ] || fail 'нужен один источник бинарника' 'specify a single source for the binary' '请为可执行文件指定一个来源'
+				local_bin=${2:?$(message 'не указан путь к бинарнику' 'missing path to the binary' '缺少可执行文件路径')}
 				shift ;;
 			--mirror)
-				[ "$command" = update ] || fail '--mirror допустим только при обновлении'
-				[ -z "$local_bin$mirror" ] || fail 'нужен один источник бинарника'
-				mirror=${2:?не указан URL каталога релиза}
+				[ "$command" = update ] || fail '--mirror допустим только при обновлении' \
+					'--mirror is only valid for updates' \
+					'--mirror 仅适用于更新'
+				[ -z "$local_bin$mirror" ] || fail 'нужен один источник бинарника' 'specify a single source for the binary' '请为可执行文件指定一个来源'
+				mirror=${2:?$(message 'не указан URL каталога релиза' 'missing release directory URL' '缺少发布目录地址')}
 				shift ;;
 			--netrc-file)
-				[ -z "$netrc" ] || fail 'повторный --netrc-file'
-				netrc=${2:?не указан путь к файлу netrc}
+				[ -z "$netrc" ] || fail 'повторный --netrc-file' 'duplicate --netrc-file' '重复指定 --netrc-file'
+				netrc=${2:?$(message 'не указан путь к файлу netrc' 'missing path to the netrc file' '缺少 netrc 文件路径')}
 				shift ;;
-			*) fail "неизвестный параметр $1" ;;
+			*) fail "неизвестный параметр $1" "unknown option $1" "未知选项 $1" ;;
 		esac
 		shift
 	done
 	if [ -n "$netrc" ]; then
-		[ -n "$mirror" ] || fail '--netrc-file требует --mirror'
+		[ -n "$mirror" ] || fail '--netrc-file требует --mirror' '--netrc-file requires --mirror' '--netrc-file 需要 --mirror'
 		if [ "$netrc" = - ] || [ ! -f "$netrc" ] || [ ! -r "$netrc" ]; then
-			fail 'нужен доступный файл netrc'
+			fail 'нужен доступный файл netrc' 'a readable netrc file is required' '需要可读的 netrc 文件'
 		fi
 	fi
 	if [ -d /run/systemd/system ]; then
@@ -574,33 +628,39 @@ main() {
 	elif command -v rc-service >/dev/null; then
 		init=openrc
 	else
-		fail 'требуется systemd или OpenRC'
+		fail 'требуется systemd или OpenRC' 'systemd or OpenRC is required' '需要 systemd 或 OpenRC'
 	fi
 	instance_paths "$instance"
 	case "$command" in
 		start|stop|restart|status|enable|disable|logs) control "$command"; return ;;
 		install|update|uninstall) ;;
-		*) fail "неизвестная команда $command" ;;
+		*) fail "неизвестная команда $command" "unknown command $command" "未知命令 $command" ;;
 	esac
-	[ "$(id -u)" = 0 ] || fail 'требуются права root'
+	[ "$(id -u)" = 0 ] || fail 'требуются права root' 'root privileges required' '需要 root 权限'
 	for path in "$etc" "$list" "$data" "$bin" "$marker"; do
-		[ ! -L "$path" ] || fail "$path — символическая ссылка"
+		[ ! -L "$path" ] || fail "$path — символическая ссылка" "$path is a symbolic link" "$path 是符号链接"
 	done
 	if [ ! -f "$list" ]; then
-		[ "$command" = install ] || fail 'Retriever не установлен'
+		[ "$command" = install ] || fail 'Retriever не установлен' 'Retriever is not installed' '尚未安装 Retriever'
 	elif [ "$command" = update ] && [ ! -x "$bin" ]; then
-		fail 'Retriever не установлен'
+		fail 'Retriever не установлен' 'Retriever is not installed' '尚未安装 Retriever'
 	fi
 	if [ "$command" = update ]; then
 		# Список экземпляров при обновлении сохраняет inode. Блокировка живёт до выхода
 		# установщика, включая откат. Дочерние процессы не должны наследовать дескриптор.
 		exec 9< "$list"
 		if command -v flock >/dev/null; then
-			flock -n 9 || fail 'обновление уже выполняется или блокировка недоступна'
+			flock -n 9 || fail 'обновление уже выполняется или блокировка недоступна' \
+				'an update is already running or the lock is unavailable' \
+				'正在更新或无法获取锁'
 		elif command -v busybox >/dev/null && busybox --list | grep -qx flock; then
-			busybox flock -n 9 || fail 'обновление уже выполняется или блокировка недоступна'
+			busybox flock -n 9 || fail 'обновление уже выполняется или блокировка недоступна' \
+				'an update is already running or the lock is unavailable' \
+				'正在更新或无法获取锁'
 		else
-			fail 'для обновления требуется flock из util-linux или BusyBox'
+			fail 'для обновления требуется flock из util-linux или BusyBox' \
+				'updates require flock from util-linux or BusyBox' \
+				'更新需要 util-linux 或 BusyBox 提供的 flock'
 		fi
 	fi
 	check_binary

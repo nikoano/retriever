@@ -116,16 +116,29 @@ fn json_field(
 	use serde::Deserializer;
 	let text = if text.trim().is_empty() { "{}" } else { text };
 	let mut parser = serde_json::Deserializer::from_str(text);
-	let entries = (&mut parser)
-		.deserialize_map(Members)
-		.context("Ожидается объект JSON в config.json")?;
-	parser.end().context("Некорректный config.json")?;
+	let entries = (&mut parser).deserialize_map(Members).context(t(
+		"Ожидается объект JSON в config.json",
+		"Expected a JSON object in config.json",
+		"config.json 中应为 JSON 对象",
+	))?;
+	parser.end().context(t(
+		"Некорректный config.json",
+		"Invalid config.json",
+		"config.json 无效",
+	))?;
 	let mut found = entries
 		.iter()
 		.enumerate()
 		.filter(|(_, (k, _))| k == keys[0]);
 	let hit = found.next();
-	ensure!(found.next().is_none(), "Повторяющийся ключ в config.json");
+	ensure!(
+		found.next().is_none(),
+		t(
+			"Повторяющийся ключ в config.json",
+			"Duplicate key in config.json",
+			"config.json 中存在重复键"
+		)
+	);
 	let span = |raw: &RawValue| {
 		let start = raw.get().as_ptr() as usize - text.as_ptr() as usize;
 		start..start + raw.get().len()
@@ -149,8 +162,11 @@ fn json_field(
 			};
 			old
 		} else {
-			serde_json::from_str::<String>(raw.get())
-				.context("Значение JSON должно быть строкой")?
+			serde_json::from_str::<String>(raw.get()).context(t(
+				"Значение JSON должно быть строкой",
+				"JSON value must be a string",
+				"JSON 值必须是字符串",
+			))?
 		};
 		let new = if let Some(v) = value {
 			serde_json::to_string(v)?
@@ -193,7 +209,14 @@ fn child<'a, 'b>(parent: Node<'a, 'b>, tag: &str) -> Result<Option<Node<'a, 'b>>
 		.children()
 		.filter(|n| n.is_element() && n.tag_name().name() == tag);
 	let first = nodes.next();
-	ensure!(nodes.next().is_none(), "Повторяющийся элемент Maven {tag}");
+	ensure!(
+		nodes.next().is_none(),
+		tr!(
+			"Повторяющийся элемент Maven {tag}",
+			"Duplicate Maven element {tag}",
+			"Maven 元素 {tag} 重复"
+		)
+	);
 	Ok(first)
 }
 
@@ -215,7 +238,10 @@ fn insert_xml(
 			&format!(">{add}</{}>", node.tag_name().name()),
 		));
 	}
-	let pos = r.start + body.rfind("</").context("Некорректный XML")?;
+	let pos = r.start
+		+ body
+			.rfind("</")
+			.context(t("Некорректный XML", "Invalid XML", "XML 无效"))?;
 	Ok(replace(text, pos..pos, &add))
 }
 
@@ -232,17 +258,29 @@ fn xml(
 	} else {
 		text
 	};
-	let doc = Document::parse(text).context("Некорректный settings.xml")?;
+	let doc = Document::parse(text).context(t(
+		"Некорректный settings.xml",
+		"Invalid settings.xml",
+		"settings.xml 无效",
+	))?;
 	let root = doc.root_element();
 	ensure!(
 		root.tag_name().name() == "settings" && text[root.range()].starts_with("<settings"),
-		"Нужен Maven settings.xml"
+		t(
+			"Нужен Maven settings.xml",
+			"Maven settings.xml required",
+			"需要 Maven settings.xml"
+		)
 	);
 	let tag = match section {
 		"proxies" => "proxy",
 		"mirrors" => "mirror",
 		"servers" => "server",
-		_ => anyhow::bail!("Неизвестный раздел Maven"),
+		_ => anyhow::bail!(t(
+			"Неизвестный раздел Maven",
+			"Unknown Maven section",
+			"未知 Maven 部分"
+		)),
 	};
 	let escaped = value
 		.unwrap_or_default()
@@ -273,7 +311,14 @@ fn xml(
 			.unwrap_or_default()
 			.trim();
 		if current == id {
-			ensure!(hit.is_none(), "Повторяющийся id в settings.xml");
+			ensure!(
+				hit.is_none(),
+				t(
+					"Повторяющийся id в settings.xml",
+					"Duplicate id in settings.xml",
+					"settings.xml 中的 id 重复"
+				)
+			);
 			hit = Some(item);
 		}
 	}
@@ -285,7 +330,11 @@ fn xml(
 	};
 	ensure!(
 		node.children().all(|n| n.is_text()) && node.attributes().len() == 0,
-		"Сложный элемент XML оставлен без изменений"
+		t(
+			"Сложный элемент XML оставлен без изменений",
+			"Complex XML element left unchanged",
+			"复杂的 XML 元素保持不变"
+		)
 	);
 	let old = node.text().unwrap_or_default().to_owned();
 	let mut range = node.range();
@@ -357,7 +406,11 @@ fn line(
 		}
 		ensure!(
 			!continuation && hit.is_none() && s.len() > name.len(),
-			"Повторяющийся или многострочный параметр {key}"
+			tr!(
+				"Повторяющийся или многострочный параметр {key}",
+				"Duplicate or multiline setting {key}",
+				"设置 {key} 重复或跨多行"
+			)
 		);
 		let tail = s[name.len()..].trim_start();
 		let tail = tail.strip_prefix(['=', ':']).unwrap_or(tail).trim_start();
@@ -409,10 +462,21 @@ fn netrc(
 			let words = s.split_whitespace().collect::<Vec<_>>();
 			ensure!(
 				matches!(words.as_slice(), ["machine", _, "login", _, "password", _]),
-				"Сложный формат netrc. Сохраните данные для зеркала вручную"
+				t(
+					"Сложный формат netrc. Сохраните данные для зеркала вручную",
+					"Complex netrc format. Save the mirror credentials manually",
+					"netrc 格式复杂。请手动保存镜像凭据"
+				)
 			);
 			if words[1] == host {
-				ensure!(found.is_none(), "Повторяющийся адрес в netrc");
+				ensure!(
+					found.is_none(),
+					t(
+						"Повторяющийся адрес в netrc",
+						"Duplicate address in netrc",
+						"netrc 中存在重复地址"
+					)
+				);
 				let end = pos
 					+ if value.is_some() {
 						raw.trim_end().len()
@@ -466,7 +530,11 @@ impl FilePlan {
 			.map(|key| line("", &format!("systemProp.{key}")))
 			.collect(),
 			Tool::Maven => {
-				let doc = Document::parse(text).context("Некорректный settings.xml")?;
+				let doc = Document::parse(text).context(t(
+					"Некорректный settings.xml",
+					"Invalid settings.xml",
+					"settings.xml 无效",
+				))?;
 				let root = doc.root_element();
 				for (section, tag, fields) in [
 					("mirrors", "mirror", &["mirrorOf", "url"][..]),
@@ -516,7 +584,11 @@ impl FilePlan {
 			.collect(),
 			Tool::Go => vec![line("", "GOPROXY")],
 			Tool::Nuget => {
-				let doc = Document::parse(text).context("Проверьте NuGet.Config")?;
+				let doc = Document::parse(text).context(t(
+					"Проверьте NuGet.Config",
+					"Check NuGet.Config",
+					"请检查 NuGet.Config",
+				))?;
 				if let Some(sources) = child(doc.root_element(), "packageSources")? {
 					for node in sources.children().filter(|n| n.has_tag_name("add")) {
 						if let (Some(key), Some(value)) =
@@ -556,7 +628,11 @@ impl FilePlan {
 		let Some(text) = self.body.as_deref().filter(|s| !s.trim().is_empty()) else {
 			return Ok(());
 		};
-		let doc = Document::parse(text).context("Некорректный settings.xml")?;
+		let doc = Document::parse(text).context(t(
+			"Некорректный settings.xml",
+			"Invalid settings.xml",
+			"settings.xml 无效",
+		))?;
 		let Some(list) = child(doc.root_element(), section)? else {
 			return Ok(());
 		};
@@ -600,7 +676,11 @@ impl FilePlan {
 					&& id
 						.chars()
 						.all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c)),
-				"Проверьте id действующего зеркала или прокси Maven"
+				t(
+					"Проверьте id действующего зеркала или прокси Maven",
+					"Check the active Maven mirror or proxy ID",
+					"请检查当前 Maven 镜像或代理的 ID"
+				)
 			);
 			changes.push((id.to_string(), key, value));
 		}
@@ -625,10 +705,16 @@ fn toml_field(
 	nl: &str,
 ) -> Result<(Option<String>, String)> {
 	use toml_edit::{DocumentMut, Item, Table, Value};
-	let mut doc = text
-		.parse::<DocumentMut>()
-		.map_err(|_| anyhow::anyhow!("Проверьте синтаксис TOML"))?;
-	let (key, parents) = keys.split_last().context("Нет ключа TOML")?;
+	let mut doc = text.parse::<DocumentMut>().map_err(|_| {
+		anyhow::anyhow!(t(
+			"Проверьте синтаксис TOML",
+			"Check TOML syntax",
+			"请检查 TOML 语法"
+		))
+	})?;
+	let (key, parents) =
+		keys.split_last()
+			.context(t("Нет ключа TOML", "Missing TOML key", "缺少 TOML 键"))?;
 	let mut table = doc.as_table_mut();
 	for k in parents {
 		if !table.contains_key(k) {
@@ -639,29 +725,45 @@ fn toml_field(
 			new.set_implicit(true);
 			table.insert(k, Item::Table(new));
 		}
-		table = table
-			.get_mut(k)
-			.and_then(Item::as_table_mut)
-			.context("Ожидалась таблица TOML")?;
+		table = table.get_mut(k).and_then(Item::as_table_mut).context(t(
+			"Ожидалась таблица TOML",
+			"Expected a TOML table",
+			"需要 TOML 表",
+		))?;
 	}
 	let old = table
 		.get(key)
 		.map(|item| {
-			let mut v = item.as_value().context("Ожидалось значение TOML")?.clone();
+			let mut v = item
+				.as_value()
+				.context(t(
+					"Ожидалось значение TOML",
+					"Expected a TOML value",
+					"需要 TOML 值",
+				))?
+				.clone();
 			v.decor_mut().clear();
 			Ok::<_, anyhow::Error>(v.to_string())
 		})
 		.transpose()?;
 	if let Some(v) = value {
-		let mut new = v
-			.parse::<Value>()
-			.map_err(|_| anyhow::anyhow!("Проверьте значение TOML"))?;
+		let mut new = v.parse::<Value>().map_err(|_| {
+			anyhow::anyhow!(t(
+				"Проверьте значение TOML",
+				"Check the TOML value",
+				"请检查 TOML 值"
+			))
+		})?;
 		if let Some(previous) = table.get(key).and_then(Item::as_value) {
 			*new.decor_mut() = previous.decor().clone();
-			if let Some(t) = previous.as_inline_table() {
+			if let Some(inline) = previous.as_inline_table() {
 				ensure!(
-					t.iter().all(|(k, _)| matches!(k, "url" | "token")),
-					"У реестра есть дополнительные параметры. Проверьте конфиг вручную"
+					inline.iter().all(|(k, _)| matches!(k, "url" | "token")),
+					t(
+						"У реестра есть дополнительные параметры. Проверьте конфиг вручную",
+						"Registry has additional settings. Check the configuration manually",
+						"仓库有额外设置。请手动检查配置"
+					)
 				);
 			}
 		}
@@ -684,8 +786,13 @@ fn yaml_field(
 	value: Option<&str>,
 	nl: &str,
 ) -> Result<(Option<String>, String)> {
-	let mut doc = noyalib::cst::parse_document(text)
-		.map_err(|_| anyhow::anyhow!("Проверьте синтаксис YAML"))?;
+	let mut doc = noyalib::cst::parse_document(text).map_err(|_| {
+		anyhow::anyhow!(t(
+			"Проверьте синтаксис YAML",
+			"Check YAML syntax",
+			"请检查 YAML 语法"
+		))
+	})?;
 	let old = doc
 		.as_value()
 		.get_path(path)
@@ -693,11 +800,21 @@ fn yaml_field(
 		.transpose()?;
 	if let Some(v) = value {
 		let val = serde_json::from_str::<noyalib::Value>(v)?;
-		doc.set_path(path, &val)
-			.map_err(|_| anyhow::anyhow!("Не удалось безопасно изменить параметр YAML {path}"))?;
+		doc.set_path(path, &val).map_err(|_| {
+			anyhow::anyhow!(tr!(
+				"Не удалось безопасно изменить параметр YAML {path}",
+				"Could not safely edit YAML setting {path}",
+				"无法安全地修改 YAML 设置 {path}"
+			))
+		})?;
 	} else if old.is_some() {
-		doc.remove(path)
-			.map_err(|_| anyhow::anyhow!("Не удалось безопасно удалить параметр YAML {path}"))?;
+		doc.remove(path).map_err(|_| {
+			anyhow::anyhow!(tr!(
+				"Не удалось безопасно удалить параметр YAML {path}",
+				"Could not safely remove YAML setting {path}",
+				"无法安全地删除 YAML 设置 {path}"
+			))
+		})?;
 	}
 	Ok((old, doc.to_string().replace("\r\n", "\n").replace('\n', nl)))
 }
@@ -714,9 +831,20 @@ fn nuget(
 	} else {
 		text
 	};
-	let doc = Document::parse(text).context("Проверьте NuGet.Config")?;
+	let doc = Document::parse(text).context(t(
+		"Проверьте NuGet.Config",
+		"Check NuGet.Config",
+		"请检查 NuGet.Config",
+	))?;
 	let mut node = doc.root_element();
-	ensure!(node.has_tag_name("configuration"), "Нужен NuGet.Config");
+	ensure!(
+		node.has_tag_name("configuration"),
+		t(
+			"Нужен NuGet.Config",
+			"NuGet.Config required",
+			"需要 NuGet.Config"
+		)
+	);
 	let escape = |s: &str| {
 		s.replace('&', "&amp;")
 			.replace('<', "&lt;")
@@ -752,11 +880,17 @@ fn nuget(
 	};
 	ensure!(
 		matches.next().is_none(),
-		"Повторяющийся параметр NuGet {key}"
+		tr!(
+			"Повторяющийся параметр NuGet {key}",
+			"Duplicate NuGet setting {key}",
+			"NuGet 设置 {key} 重复"
+		)
 	);
-	let attr = item
-		.attribute_node("value")
-		.context("Отсутствует значение NuGet")?;
+	let attr = item.attribute_node("value").context(t(
+		"Отсутствует значение NuGet",
+		"Missing NuGet value",
+		"缺少 NuGet 值",
+	))?;
 	let out = if value.is_some() {
 		replace(text, attr.range_value(), &val.replace('\'', "&apos;"))
 	} else {

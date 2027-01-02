@@ -680,3 +680,141 @@ async fn reconnect_buttons_belong_to_one_configuration() -> Result<()> {
 	assert!(last_text(&mock).contains("запрошено"));
 	service.finish().await
 }
+
+#[tokio::test]
+async fn background_doctor_keeps_request_language_while_another_admin_uses_the_bot() -> Result<()> {
+	let service = Running::start().await?;
+	let (mut bot, mock) = setup()?;
+	let probe = Arc::new(Controlled::default());
+	bot.probe = probe.clone();
+	bot.control = Some(service.control.clone());
+	let bot = Arc::new(bot);
+	let mut dialogs = HashMap::new();
+	bot.update(&press(&bot, 17, "draft-base"), &mut dialogs)
+		.await?;
+	let mut check = press(&bot, 17, "draft-doctor");
+	check["callback_query"]["from"]["language_code"] = json!("zh-Hans");
+	bot.update(&check, &mut dialogs).await?;
+	assert!(last_text(&mock).contains("Doctor 正在"));
+	let mut other = message(1, 18, "/menu");
+	other["message"]["from"]["language_code"] = json!("en");
+	bot.update(&other, &mut dialogs).await?;
+	assert!(last_text(&mock).contains("Connections"));
+	probe.go.notify_one();
+	wait_message(&mock, "没有可用出口").await?;
+	assert!(instance_button(&mock, "设置").ends_with("-config"));
+	assert!(mock.0.lock().unwrap().iter().any(|(_, data)| {
+		data["chat_id"] == 17
+			&& data["text"]
+				.as_str()
+				.is_some_and(|s| s.contains("连接、DNS 或 TLS 失败"))
+	}));
+	service.finish().await
+}
+
+#[test]
+fn localized_meeting_failures_do_not_echo_the_invitation() {
+	use crate::meeting::Error;
+	for (reason, en, zh) in [
+		(Error::ConfirmationRequired, "Confirm joining", "确认加入"),
+		(Error::Denied, "denied access", "拒绝连接"),
+		(Error::Ended, "meeting has ended", "会议已结束"),
+		(Error::Expired, "access has expired", "已过期"),
+		(
+			Error::InvalidSession,
+			"invalid session data",
+			"无效的会话数据",
+		),
+	] {
+		let error = anyhow::Error::new(reason).context("https://meeting.invalid/SECRET");
+		for (language, expected) in [(Language::En, en), (Language::Zh, zh)] {
+			let page = language.sync_scope(|| editor::invalid(Some(&error)));
+			assert!(
+				page.text.contains(expected) && !page.text.contains("SECRET"),
+				"{}",
+				page.text
+			);
+		}
+	}
+}
+
+#[tokio::test]
+async fn localized_trial_rejects_replacement_and_rolls_back_for_the_owner() -> Result<()> {
+	let service = Running::start().await?;
+	let (mut bot, mock) = setup()?;
+	bot.control = Some(service.control.clone());
+	let bot = Arc::new(bot);
+	let mut dialogs = HashMap::new();
+	let mut timer = Box::pin(bot.timer_notifications());
+	assert!(futures_util::poll!(&mut timer).is_pending());
+	let trial = |delay| -> Result<_> {
+		let revision = service.control.current().map(|view| view.generation);
+		service.control.submit(
+			revision,
+			Command::Apply {
+				document: wizard::parse(&service.doc("[{type: direct}]"))?,
+				trial: Some((17, delay)),
+			},
+		)
+	};
+	assert_eq!(trial(Duration::from_secs(60))?.await?, Outcome::Applied);
+	let serial = service.control.trial().unwrap().id;
+	for (key, expected) in [
+		("draft-temp", "Draft"),
+		("draft-check", "temporary configuration passed"),
+		("draft-apply", "Finish the current trial"),
+		("draft-clear", "Automatic rollback"),
+	] {
+		let mut event = press(&bot, 17, key);
+		event["callback_query"]["from"]["language_code"] = json!("en");
+		bot.update(&event, &mut dialogs).await?;
+		assert!(last_text(&mock).contains(expected), "{}", last_text(&mock));
+	}
+	assert!(dialogs[&17].wizard.is_none());
+	assert_eq!(service.control.trial().unwrap().id, serial);
+	let mut undo = press(&bot, 17, &format!("config-undo-{serial}"));
+	undo["callback_query"]["from"]["language_code"] = json!("zh-CN");
+	bot.update(&undo, &mut dialogs).await?;
+	assert!(last_text(&mock).contains("结束试运行"));
+	let mut confirm = callback(17, &last_button(&mock));
+	confirm["callback_query"]["from"]["language_code"] = json!("zh-CN");
+	bot.update(&confirm, &mut dialogs).await?;
+	wait_message(&mock, "已恢复上一个可用配置").await?;
+	assert!(service.control.trial().is_none());
+	assert_eq!(trial(Duration::from_millis(150))?.await?, Outcome::Applied);
+	tokio::select! {
+		_ = &mut timer => panic!("Канал уведомлений закрыт"),
+		result = wait_message(&mock, "回滚倒计时已结束") => result?,
+	}
+	assert_eq!(mock.0.lock().unwrap().last().unwrap().1["chat_id"], 17);
+	assert!(last_text(&mock).contains("已恢复上一个可用配置"));
+	assert!(!service.control.current().unwrap().temporary);
+	service.finish().await
+}
+
+#[tokio::test]
+async fn blocked_listener_prevents_approval_even_when_another_route_passes() -> Result<()> {
+	let probe = Controlled::default();
+	let doc = wizard::parse(
+		"upstreams: [{name: down, type: direct}, {name: up, type: direct}]
+listeners:
+ - {name: isolated, type: socks5, listen: '127.0.0.1:1080', via: [down]}
+ - {name: ready, type: socks5, listen: '127.0.0.1:1081', via: [up]}",
+	)?;
+	let url = url::Url::parse(crate::net::doctor::DEFAULT_URL)?;
+	for (lang, warning) in [
+		(Language::En, "Changes are blocked"),
+		(Language::Zh, "已阻止更改"),
+	] {
+		let net = crate::prepare(&mut config::parse(&doc)?)?;
+		probe.go.notify_one();
+		let (lines, status, allowed) = lang
+			.scope(preflight::check(net, vec![], &probe, &url))
+			.await?;
+		assert!(!allowed && status.contains(warning), "{status}");
+		assert!(lines.iter().any(|line| line.starts_with("isolated → ❌")));
+		assert!(lines.iter().any(|line| line == "ready → up"));
+		assert!(!lines.join(" ").contains("SECRET"));
+	}
+	Ok(())
+}

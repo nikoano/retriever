@@ -17,6 +17,62 @@ Apps for Windows, Linux, macOS, Android and iOS provide VPN and local proxy mode
 
 [Installation](#installation) · [Quick start](#quick-start) · [Proxies and VPN](#proxies-and-vpn) · [Mirrors](#repository-mirrors) · [Dev tools](#configuring-development-tools) · [Management](#management-and-monitoring) · [Architecture](#how-retriever-works) · [Comparison](#comparison-with-other-tools) · [Reference](#reference-and-development)
 
+<p align="center">
+	<a href="assets/screenshots/en/desktop-stats.webp"><img src="assets/screenshots/en/desktop-stats.webp" width="720" alt="Retriever Desktop on Linux showing traffic over the last minute and active connections by listener"></a>
+</p>
+
+<details>
+<summary><strong>More interfaces · Desktop, Android, CLI, TUI, web dashboard and Telegram</strong></summary>
+
+**[Desktop](desktop/README.en.md)** · Overview, profiles and setup wizard
+
+<p align="center">
+	<a href="assets/screenshots/en/desktop-home.webp"><img src="assets/screenshots/en/desktop-home.webp" width="720" alt="Desktop overview with SOCKS5, HTTP and mirror listeners and their upstream"></a>
+</p>
+
+<p align="center">
+	<a href="assets/screenshots/en/desktop-profiles.webp"><img src="assets/screenshots/en/desktop-profiles.webp" width="48%" alt="Saved Desktop profiles and connection import"></a>
+	<a href="assets/screenshots/en/desktop-wizard.webp"><img src="assets/screenshots/en/desktop-wizard.webp" width="48%" alt="Desktop setup wizard with connection templates"></a>
+</p>
+
+**[Android](android/README.en.md)** · Local proxy and VPN app selection
+
+<p align="center">
+	<a href="assets/screenshots/en/android-home.webp"><img src="assets/screenshots/en/android-home.webp" width="240" alt="Android running a local proxy with traffic counters for the current session"></a>
+	<a href="assets/screenshots/en/android-apps.webp"><img src="assets/screenshots/en/android-apps.webp" width="240" alt="Selecting Android apps for VPN routing"></a>
+</p>
+
+**CLI** · Version, configuration and listener checks
+
+<p align="center">
+	<a href="assets/screenshots/en/cli.webp"><img src="assets/screenshots/en/cli.webp" width="720" alt="CLI output for version, configuration validation and listener health checks"></a>
+</p>
+
+**[TUI](docs/en/install.md#terminal-interface)** · Main menu and live statistics
+
+<p align="center">
+	<a href="assets/screenshots/en/tui-menu.webp"><img src="assets/screenshots/en/tui-menu.webp" width="720" alt="Terminal menu for configuration, diagnostics and service management"></a>
+</p>
+
+<p align="center">
+	<a href="assets/screenshots/en/tui-stats.webp"><img src="assets/screenshots/en/tui-stats.webp" width="720" alt="Terminal charts for traffic, active connections, CPU and memory"></a>
+</p>
+
+**Web dashboard** · Traffic and connection statistics
+
+<p align="center">
+	<a href="assets/screenshots/en/web.webp"><img src="assets/screenshots/en/web.webp" width="720" alt="Read-only dashboard with traffic history and listener and upstream status"></a>
+</p>
+
+**[Telegram](docs/en/telegram.md)** · Bot previews with sample data for the main menu and Hub reports
+
+<p align="center">
+	<a href="assets/screenshots/en/bot-menu.webp"><img src="assets/screenshots/en/bot-menu.webp" width="320" alt="Telegram bot preview with connection totals and management buttons"></a>
+	<a href="assets/screenshots/en/bot-instances.webp"><img src="assets/screenshots/en/bot-instances.webp" width="320" alt="Telegram bot preview with Hub statistics and reports from two agents"></a>
+</p>
+
+</details>
+
 ## Installation
 
 [Apps](#apps) · [Linux service](#linux-service) · [Binary](#standalone-linux-binary) · [Docker and Podman](#docker-and-podman) · [Compose](#docker-compose) · [Kubernetes](#kubernetes) · [Source](#build-from-source)

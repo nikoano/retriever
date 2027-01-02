@@ -112,11 +112,24 @@ STUB
 chmod 755 "$root/bin/fake"
 
 chroot "$root" /bin/sh -eu <<'TEST'
+export LC_ALL=C
 cd /bin
 for app in sleep curl systemctl useradd userdel addgroup adduser deluser rc-service rc-update; do
 	ln -sf fake "$app"
 done
 cd /
+check_locale() {
+	if LC_ALL=$1 LC_MESSAGES=$2 LANG=$3 sh /install.sh start --unexpected 2>/language; then exit 1; fi
+	grep -Fxq "retriever: $4 --unexpected" /language
+}
+check_locale zh_CN.UTF-8 en ru '未知选项'
+check_locale '' EN-us zh 'unknown option'
+check_locale '' '' en_US.UTF-8 'unknown option'
+check_locale ru_RU.UTF-8 en zh 'неизвестный параметр'
+check_locale C zh en 'неизвестный параметр'
+check_locale '' '' '' 'неизвестный параметр'
+if LC_ALL=zh-Hans sh /install.sh start --instance 2>/language; then exit 1; fi
+grep -Fq '缺少实例名称' /language
 cat > /artifact <<'EOF'
 #!/bin/sh
 set -eu
@@ -197,7 +210,8 @@ for init in systemd openrc; do
 	rm /bad-signature
 	# Тот же релиз и более старый кандидат оставляют прежний бинарник и службу на месте.
 	: > /log
-	sh /install.sh update
+	LC_ALL=en sh /install.sh update >/language
+	grep -Fxq 'No newer release. Installed retriever 1.2.3' /language
 	cmp /signed /usr/local/bin/retriever
 	sed -i 's/retriever 1.2.3/retriever 1.2.2/' /artifact
 	rm /bin/cosign
@@ -346,8 +360,9 @@ for init in systemd openrc; do
 	grep -qx invalid /etc/retriever/config.yaml
 	if id -u retriever >/dev/null 2>&1; then exit 1; fi
 	rm /etc/retriever/config.yaml
-	sh /install.sh install 2>/warning
+	LC_ALL=zh_CN.UTF-8 sh /install.sh install 2>/warning
 	grep -q 'Cosign.*SHA-256' /warning
+	grep -Fq '未验证发布者签名' /warning
 	grep -q 127.0.0.1:1080 /etc/retriever/config.yaml
 	grep -q '/usr/local/bin/retriever' "$unit"
 	test -x /usr/local/bin/retr
@@ -370,8 +385,13 @@ for init in systemd openrc; do
 			service_started() { return 0; }
 			service_get_value() { test "$1" = child_pid && echo 123; }
 			default_status() { return 0; }
-			eerror() { :; }
+			eerror() { reported=$1; }
+			LC_ALL=en_US.UTF-8
 			if status; then exit 1; else test "$?" = 32; fi
+			test "$reported" = "Retriever exited, check $error_log"
+			LC_ALL=zh-Hans
+			if status; then exit 1; else test "$?" = 32; fi
+			test "$reported" = "Retriever 进程已退出，请检查 $error_log"
 		)
 	fi
 	sh /install.sh stop --instance test

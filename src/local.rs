@@ -1,3 +1,7 @@
+use crate::{
+	language::{Language, t},
+	tr,
+};
 // Управление относится к одному запуску и одной ревизии служб. Клиент не
 // выбирает поколение, результат Doctor или документ после проверки.
 use crate::{
@@ -23,12 +27,19 @@ use zeroize::Zeroizing;
 
 pub use crate::telegram::wizard::{Editor, EntryMode};
 
-const STALE: &str = "Состояние изменилось. Откройте раздел заново.";
+fn stale() -> &'static str {
+	t(
+		"Состояние изменилось. Откройте раздел заново.",
+		"State changed. Reopen this section.",
+		"状态已改变，请重新打开本节。",
+	)
+}
 const LIMIT: usize = 8 << 20;
 const WAIT: Duration = Duration::from_secs(90);
 
 #[derive(Serialize, Deserialize)]
 pub enum Request {
+	Language(String),
 	Health,
 	State,
 	Statistics(String),
@@ -94,7 +105,11 @@ impl Reply {
 	pub fn text(self) -> Result<String> {
 		match self {
 			Self::Text(t) => Ok(t),
-			_ => bail!("Неожиданный ответ Retriever"),
+			_ => bail!(t(
+				"Неожиданный ответ Retriever",
+				"Unexpected response from Retriever",
+				"Retriever 返回了意外响应"
+			)),
 		}
 	}
 }
@@ -110,15 +125,35 @@ fn address(path: &Path) -> Result<String> {
 
 async fn read<T: DeserializeOwned>(io: &mut UnixStream) -> Result<T> {
 	let n = io.read_u32().await? as usize;
-	ensure!(n <= LIMIT, "Сообщение больше 8 МиБ");
+	ensure!(
+		n <= LIMIT,
+		t(
+			"Сообщение больше 8 МиБ",
+			"Message exceeds 8 MiB",
+			"消息超过 8 MiB"
+		)
+	);
 	let mut bytes = Zeroizing::new(vec![0; n]);
 	io.read_exact(&mut bytes).await?;
-	serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("Неверное сообщение Retriever"))
+	serde_json::from_slice(&bytes).map_err(|_| {
+		anyhow::anyhow!(t(
+			"Неверное сообщение Retriever",
+			"Invalid Retriever message",
+			"无效的 Retriever 消息"
+		))
+	})
 }
 
 async fn write(io: &mut UnixStream, data: &impl Serialize) -> Result<()> {
 	let bytes = Zeroizing::new(serde_json::to_vec(data)?);
-	ensure!(bytes.len() <= LIMIT, "Сообщение больше 8 МиБ");
+	ensure!(
+		bytes.len() <= LIMIT,
+		t(
+			"Сообщение больше 8 МиБ",
+			"Message exceeds 8 MiB",
+			"消息超过 8 MiB"
+		)
+	);
 	io.write_u32(bytes.len() as u32).await?;
 	io.write_all(&bytes).await?;
 	Ok(())
@@ -128,11 +163,29 @@ pub struct Client(UnixStream);
 
 impl Client {
 	pub async fn connect(path: &Path) -> Result<Self> {
+		let mut client = Self::open(path).await?;
+		let lang = Language::current();
+		// Старые процессы закрывают сокет при неизвестной команде.
+		// Повторно открываем только соединение, до первой операции пользователя.
+		if lang != Language::Ru
+			&& client
+				.call(Request::Language(lang.code().into()))
+				.await
+				.is_err()
+		{
+			return Self::open(path).await;
+		}
+		Ok(client)
+	}
+
+	async fn open(path: &Path) -> Result<Self> {
 		let io = timeout(Duration::from_secs(2), UnixStream::connect(address(path)?))
 			.await?
-			.context(
+			.context(t(
 				"Нет связи с процессом. Проверьте путь к YAML, пользователя и версию Retriever.",
-			)?;
+				"Cannot reach the process. Check the YAML path, user and Retriever version.",
+				"无法连接进程，请检查 YAML 路径、用户和 Retriever 版本。",
+			))?;
 		let uid = io.peer_cred()?.uid();
 		let me = Uid::effective();
 		ensure!(
@@ -144,7 +197,11 @@ impl Client {
 						|| (path.starts_with("/etc/retriever")
 							&& User::from_name("retriever")?
 								.is_some_and(|u| u.uid.as_raw() == uid)))),
-			"Неизвестный владелец процесса Retriever"
+			t(
+				"Неизвестный владелец процесса Retriever",
+				"Unknown Retriever process owner",
+				"未知的 Retriever 进程所有者"
+			)
 		);
 		Ok(Self(io))
 	}
@@ -165,8 +222,16 @@ impl Client {
 			read::<Reply>(&mut self.0).await
 		})
 		.await
-		.context("Нет ответа. Обновите состояние экземпляра.")?
-		.context("Связь с Retriever прервана. Проверьте состояние экземпляра.")?;
+		.context(t(
+			"Нет ответа. Обновите состояние экземпляра.",
+			"No response. Refresh the instance status.",
+			"无响应，请刷新实例状态。",
+		))?
+		.context(t(
+			"Связь с Retriever прервана. Проверьте состояние экземпляра.",
+			"Lost connection to Retriever. Check the instance status.",
+			"与 Retriever 的连接已断开，请检查实例状态。",
+		))?;
 		match reply {
 			Reply::Error(e) => bail!("{e}"),
 			v => Ok(v),
@@ -174,7 +239,11 @@ impl Client {
 	}
 	pub async fn state(&mut self) -> Result<State> {
 		let Reply::State(s) = self.call(Request::State).await? else {
-			bail!("Неожиданный ответ Retriever")
+			bail!(t(
+				"Неожиданный ответ Retriever",
+				"Unexpected response from Retriever",
+				"Retriever 返回了意外响应"
+			))
 		};
 		Ok(s)
 	}
@@ -182,7 +251,7 @@ impl Client {
 
 pub async fn health(cfg: crate::Config, path: &Path) -> Result<()> {
 	// При временной замене слушателей адреса из исходного YAML уже неактуальны.
-	if let Ok(mut client) = Client::connect(path).await
+	if let Ok(mut client) = Client::open(path).await
 		&& let Reply::Health(true) = client.call(Request::Health).await?
 	{
 		return Ok(());
@@ -198,7 +267,14 @@ pub(crate) fn bind(path: &Path) -> Option<UnixListener> {
 	match address(path).and_then(|a| Ok(UnixListener::bind(a)?)) {
 		Ok(socket) => Some(socket),
 		Err(_) => {
-			tracing::warn!("Локальное управление TUI недоступно для этого пути");
+			tracing::warn!(
+				"{}",
+				t(
+					"Локальное управление TUI недоступно для этого пути",
+					"Local TUI control is unavailable for this path",
+					"此路径无法使用本地 TUI 控制"
+				)
+			);
 			None
 		}
 	}
@@ -238,6 +314,7 @@ struct Target {
 	actions: Vec<Operation>,
 }
 struct Session {
+	language: Language,
 	settings: Arc<Settings>,
 	generation: Option<u64>,
 	approval: Option<(Instant, noyalib::Value, Duration)>,
@@ -248,6 +325,7 @@ impl Session {
 	fn new(settings: Arc<Settings>) -> Self {
 		let generation = settings.control.current().map(|v| v.generation);
 		Self {
+			language: Language::Ru,
 			settings,
 			generation,
 			approval: None,
@@ -258,7 +336,7 @@ impl Session {
 		loop {
 			let req = timeout(Duration::from_secs(600), read(&mut io)).await??;
 			let reply = tokio::select! {
-				result = self.execute(req) => result.unwrap_or_else(|e| Reply::Error(e.to_string())),
+				result = self.language.scope(async { self.execute(req).await.unwrap_or_else(|e| Reply::Error(e.to_string())) }) => result,
 				// После подтверждения переключение и таймер принадлежат Supervisor.
 				_ = io.read_u8() => return Ok(()),
 			};
@@ -271,7 +349,7 @@ impl Session {
 		ensure!(
 			view.as_ref().map(|v| v.generation) == self.generation
 				&& view.as_ref().is_none_or(|v| v.ready),
-			STALE
+			stale()
 		);
 		Ok(view)
 	}
@@ -281,47 +359,75 @@ impl Session {
 			.settings
 			.control
 			.submit(self.generation, command)
-			.context("Службы заняты. Проверьте состояние экземпляра.")?;
+			.context(t(
+				"Службы заняты. Проверьте состояние экземпляра.",
+				"Services are busy. Check the instance status.",
+				"服务繁忙，请检查实例状态。",
+			))?;
 		Ok(Reply::Text(
 			rx.await
-				.context("Не удалось подтвердить переключение")?
+				.context(t(
+					"Не удалось подтвердить переключение",
+					"Could not confirm the change",
+					"无法确认切换",
+				))?
 				.to_string(),
 		))
 	}
 
 	async fn check(&mut self, yaml: String) -> Result<Reply> {
 		let control = &self.settings.control;
-		ensure!(control.trial().is_none(), "Сначала завершите текущую пробу");
+		ensure!(
+			control.trial().is_none(),
+			t(
+				"Сначала завершите текущую пробу",
+				"Finish the current trial first",
+				"请先结束当前试用"
+			)
+		);
 		let c = control.clone();
+		let lang = Language::current();
 		let (doc, diag, url, delay) = tokio::task::spawn_blocking(move || {
-			let mut doc = crate::telegram::wizard::parse(&yaml)?;
-			config::expand(&mut doc)?;
-			let diag = c.diagnostic(doc.clone())?;
-			let bot = c
-				.base()
-				.as_ref()
-				.and_then(|base| base.get("telegram"))
-				.filter(|bot| !bot.is_null())
-				.map(noyalib::from_value::<crate::telegram::Config>)
-				.transpose()?;
-			let (url, delay) = match bot {
-				Some(bot) => (bot.doctor_url()?, bot.rollback_timeout()),
-				None => (
-					url::Url::parse(crate::DEFAULT_URL)?,
-					crate::telegram::DEFAULT_ROLLBACK,
-				),
-			};
-			Ok::<_, anyhow::Error>((doc, diag, url, delay))
+			lang.sync_scope(|| {
+				let mut doc = crate::telegram::wizard::parse(&yaml)?;
+				config::expand(&mut doc)?;
+				let diag = c.diagnostic(doc.clone())?;
+				let bot = c
+					.base()
+					.as_ref()
+					.and_then(|base| base.get("telegram"))
+					.filter(|bot| !bot.is_null())
+					.map(noyalib::from_value::<crate::telegram::Config>)
+					.transpose()?;
+				let (url, delay) = match bot {
+					Some(bot) => (bot.doctor_url()?, bot.rollback_timeout()),
+					None => (
+						url::Url::parse(crate::DEFAULT_URL)?,
+						crate::telegram::DEFAULT_ROLLBACK,
+					),
+				};
+				Ok::<_, anyhow::Error>((doc, diag, url, delay))
+			})
 		})
 		.await
-		.context("Ошибка проверки")?
+		.context(t("Ошибка проверки", "Validation failed", "验证失败"))?
 		.map_err(|e| anyhow::anyhow!("{}", Failure::classify(&e, Failure::Config)))?;
 		let (mut lines, message, allowed) =
 			preflight::check(diag.net, diag.turn_udp, &preflight::Https, &url)
 				.await
-				.map_err(|_| anyhow::anyhow!("Doctor не завершил проверку"))?;
+				.map_err(|_| {
+					anyhow::anyhow!(t(
+						"Doctor не завершил проверку",
+						"Doctor did not finish",
+						"Doctor 未完成检查"
+					))
+				})?;
 		self.current()?;
-		lines.extend([message, diag.info.notice, diag.info.summary]);
+		lines.extend([
+			message,
+			diag.info.notice().to_owned(),
+			diag.info.summary().to_owned(),
+		]);
 		if allowed {
 			self.approval = Some((Instant::now(), doc, delay));
 		}
@@ -332,29 +438,46 @@ impl Session {
 		})
 	}
 	fn agent(&mut self, view: &View, name: String) -> Result<Reply> {
-		let hub = view.hub.as_ref().context("Hub выключен")?;
+		let hub = view
+			.hub
+			.as_ref()
+			.context(t("Hub выключен", "Hub is disabled", "Hub 已停用"))?;
 		let Some(state) = hub.remote(&name) else {
 			return Ok(Reply::Agent {
-				summary: "Только просмотр. Нет актуальных разрешений.".into(),
+				summary: t(
+					"Только просмотр. Нет актуальных разрешений.",
+					"Read only. No current permissions.",
+					"只读。暂无有效权限。",
+				)
+				.into(),
 				actions: vec![],
 			});
 		};
 		let caps = state.capabilities;
-		let mut summary = format!("Роль · {}", caps.role.as_str());
+		let mut summary = tr!("Роль · {}", "Role · {}", "角色 · {}", caps.role.as_str());
 		if let Some(t) = &caps.trial {
-			summary.push_str(&format!(" · Автооткат через {} с", t.remaining_secs));
+			summary.push_str(&tr!(
+				" · Автооткат через {} с",
+				" · Rollback in {} s",
+				" · {} 秒后自动回滚",
+				t.remaining_secs
+			));
 		} else if caps.temporary {
-			summary.push_str(" · Временные настройки");
+			summary.push_str(t(
+				" · Временные настройки",
+				" · Temporary settings",
+				" · 临时设置",
+			));
 		}
 		let mut busy = false;
 		if let Some(job) = state.latest {
 			busy = matches!(job.phase, Phase::Queued | Phase::Sent);
 			let phase = match job.phase {
-				Phase::Queued => "в очереди",
-				Phase::Sent => "передано",
-				Phase::Succeeded => "выполнено",
-				Phase::Failed => "ошибка",
-				Phase::Expired => "время истекло",
+				Phase::Queued => t("в очереди", "queued", "排队中"),
+				Phase::Sent => t("передано", "sent", "已发送"),
+				Phase::Succeeded => t("выполнено", "completed", "已完成"),
+				Phase::Failed => t("ошибка", "failed", "失败"),
+				Phase::Expired => t("время истекло", "expired", "已过期"),
 			};
 			summary.push_str(&format!(
 				"\n{} · {} · {phase}\n{}",
@@ -393,7 +516,10 @@ impl Session {
 			.iter()
 			.map(|op| {
 				if matches!(op, Operation::Route { .. }) {
-					("Проверить маршрут".into(), true)
+					(
+						t("Проверить маршрут", "Check route", "检查路由").into(),
+						true,
+					)
 				} else {
 					(description(op), false)
 				}
@@ -422,14 +548,28 @@ impl Session {
 		}
 		let current = self.current()?;
 		let view = current.as_deref();
-		let active = || view.context("Службы остановлены. Верните стартовую конфигурацию.");
+		let active = || {
+			view.context(t(
+				"Службы остановлены. Верните стартовую конфигурацию.",
+				"Services stopped. Restore the startup configuration.",
+				"服务已停止，请恢复启动配置。",
+			))
+		};
 		match req {
+			Request::Language(code) => {
+				self.language = Language::parse(&code).unwrap_or_default();
+				Ok(Reply::Text(self.language.code().into()))
+			}
 			Request::Health => {
 				let v = active()?;
 				if v.temporary {
 					ensure!(
 						crate::reverse_health::status(&v.net, true) == 2,
-						"Пробросы SSH не готовы"
+						t(
+							"Пробросы SSH не готовы",
+							"SSH forwards are not ready",
+							"SSH 转发尚未就绪"
+						)
 					);
 				}
 				Ok(Reply::Health(v.temporary))
@@ -464,7 +604,7 @@ impl Session {
 						.collect();
 					if let Some(info) = &v.info {
 						s.web = info.web_inputs.clone();
-						s.summary = info.summary.clone();
+						s.summary = info.summary().to_owned();
 					}
 					if let Some(hub) = &v.hub {
 						s.agents = hub
@@ -488,21 +628,22 @@ impl Session {
 					history: dashboard::day(),
 					interval: Duration::from_secs(2),
 				};
-				Ok(Reply::Text(
-					source
-						.json(Some(&query))
-						.map_err(|_| anyhow::anyhow!("Отчёт недоступен"))?,
-				))
+				Ok(Reply::Text(source.json(Some(&query)).map_err(|_| {
+					anyhow::anyhow!(t("Отчёт недоступен", "Report unavailable", "报告不可用"))
+				})?))
 			}
 			Request::Services => {
 				let v = active()?;
-				let mut text = format!(
+				let mut text = tr!(
 					"DNS\n{}\n\nЗеркало\n{}\n\nSmartDNS и GeoIP\n",
+					"DNS\n{}\n\nMirror\n{}\n\nSmartDNS and GeoIP\n",
+					"DNS\n{}\n\n镜像\n{}\n\nSmartDNS 和 GeoIP\n",
 					v.net.dns_status(),
-					v.info
-						.as_ref()
-						.and_then(|i| i.mirror.as_deref())
-						.unwrap_or("Выключено")
+					v.info.as_ref().and_then(|i| i.mirror()).unwrap_or(t(
+						"Выключено",
+						"Disabled",
+						"已停用"
+					))
 				);
 				if let Some(rules) = &v.rules {
 					text.push_str(&rules.status());
@@ -511,58 +652,81 @@ impl Session {
 						text.push_str(&source);
 					}
 				} else {
-					text.push_str("Нет активных правил SNI");
+					text.push_str(t(
+						"Нет активных правил SNI",
+						"No active SNI rules",
+						"没有生效的 SNI 规则",
+					));
 				}
 				Ok(Reply::Text(text))
 			}
 			Request::Diagnose(input) => {
 				let v = active()?;
-				let host = report::domain(&input)
-					.context("Нужен домен или ссылка HTTP(S) без реквизитов")?;
+				let host = report::domain(&input).context(t(
+					"Нужен домен или ссылка HTTP(S) без реквизитов",
+					"Enter a domain or HTTP(S) URL without credentials",
+					"请输入域名或不含凭据的 HTTP(S) 链接",
+				))?;
 				let diagnostic = report::Diagnostic {
 					net: &v.net,
 					rules: v.rules.as_deref(),
-					info: v.info.as_ref().context(STALE)?,
+					info: v.info.as_ref().context(stale())?,
 				};
 				Ok(Reply::Text(diagnostic.page(&host).await.text))
 			}
 			Request::Refresh => {
 				let v = active()?;
-				let rules = v.rules.as_ref().context("Нет активных правил SmartDNS")?;
-				let _guard = control
-					.refreshing
-					.try_lock()
-					.context("Обновление уже выполняется")?;
+				let rules = v.rules.as_ref().context(t(
+					"Нет активных правил SmartDNS",
+					"No active SmartDNS rules",
+					"没有生效的 SmartDNS 规则",
+				))?;
+				let _guard = control.refreshing.try_lock().context(t(
+					"Обновление уже выполняется",
+					"Update already in progress",
+					"正在更新",
+				))?;
 				let status = tokio::select! {
-					_ = v.net.shutdown.stop.cancelled() => bail!(STALE),
+					_ = v.net.shutdown.stop.cancelled() => bail!(stale()),
 					result = rules.refresh() => if result.is_ok() {
-						"Обновление завершено"
+						t("Обновление завершено", "Update complete", "更新完成")
 					} else {
-						"Не все источники обновлены"
+						t("Не все источники обновлены", "Some sources could not be updated", "部分来源未能更新")
 					},
 				};
 				self.current()?;
 				Ok(Reply::Text(format!("{status}\n{}", rules.status())))
 			}
 			Request::ClearDns | Request::ClearMirror | Request::Reconnect(_) => {
-				let _guard = control.cache_guard().context("Службы переключаются")?;
-				let v = self.current()?.context(STALE)?;
+				let _guard = control.cache_guard().context(t(
+					"Службы переключаются",
+					"Switching services",
+					"正在切换服务",
+				))?;
+				let v = self.current()?.context(stale())?;
 				let text = match req {
 					Request::ClearDns => {
 						v.net.clear_dns_cache();
-						"Кеш DNS очищен".to_owned()
+						t("Кеш DNS очищен", "DNS cache cleared", "DNS 缓存已清除").to_owned()
 					}
 					Request::ClearMirror => {
-						let cache = v
-							.cache
-							.as_ref()
-							.and_then(|c| c.upgrade())
-							.context("Кеш зеркала выключен")?;
-						let count = cache
-							.clear()
-							.await
-							.map_err(|_| anyhow::anyhow!("Не удалось полностью очистить кеш"))?;
-						format!("Удалено объектов из кеша · {count}")
+						let cache = v.cache.as_ref().and_then(|c| c.upgrade()).context(t(
+							"Кеш зеркала выключен",
+							"Mirror cache is disabled",
+							"镜像缓存已停用",
+						))?;
+						let count = cache.clear().await.map_err(|_| {
+							anyhow::anyhow!(t(
+								"Не удалось полностью очистить кеш",
+								"Could not clear the entire cache",
+								"未能清除全部缓存"
+							))
+						})?;
+						tr!(
+							"Удалено объектов из кеша · {count}",
+							"Cached objects removed · {count}",
+							"已清除的缓存对象 · {count}"
+						)
 					}
 					Request::Reconnect(name) => {
 						let i = v
@@ -572,11 +736,19 @@ impl Session {
 							.position(|(i, (_, _, pool))| {
 								pool.is_some() && v.net.upstream_name(i) == name
 							})
-							.context(STALE)?;
-						v.net
-							.reconnect_ssh(i)
-							.map_err(|_| anyhow::anyhow!("Не удалось переподключить SSH"))?;
-						format!("Запрошено переподключение «{name}»")
+							.context(stale())?;
+						v.net.reconnect_ssh(i).map_err(|_| {
+							anyhow::anyhow!(t(
+								"Не удалось переподключить SSH",
+								"Could not reconnect SSH",
+								"无法重新连接 SSH"
+							))
+						})?;
+						tr!(
+							"Запрошено переподключение «{name}»",
+							"Reconnect requested for “{name}”",
+							"已请求重新连接“{name}”"
+						)
 					}
 					_ => unreachable!(),
 				};
@@ -585,41 +757,67 @@ impl Session {
 			Request::Web(ref name)
 			| Request::Link(ref name, _)
 			| Request::Enable(ref name, _, _) => {
-				let _guard = control.cache_guard().context("Службы переключаются")?;
-				let v = self.current()?.context(STALE)?;
+				let _guard = control.cache_guard().context(t(
+					"Службы переключаются",
+					"Switching services",
+					"正在切换服务",
+				))?;
+				let v = self.current()?.context(stale())?;
 				let web = telegram_web_access(&v.document)
-					.map_err(|_| anyhow::anyhow!(STALE))?
+					.map_err(|_| anyhow::anyhow!(stale()))?
 					.into_iter()
 					.find(|w| w.name == *name && w.online())
-					.context(STALE)?;
+					.context(stale())?;
 				match req {
 					Request::Link(_, id) => Ok(Reply::Text(
 						web.link(&id)
-							.map_err(|_| anyhow::anyhow!("Ссылка недоступна. Обновите список."))?
+							.map_err(|_| {
+								anyhow::anyhow!(t(
+									"Ссылка недоступна. Обновите список.",
+									"Link unavailable. Refresh the list.",
+									"链接不可用，请刷新列表。"
+								))
+							})?
 							.to_string(),
 					)),
 					Request::Enable(_, id, enabled) => {
 						web.set_enabled(&id, enabled)
-							.map_err(|_| anyhow::anyhow!(STALE))?;
-						Ok(Reply::Text("Состояние доступа изменено".into()))
+							.map_err(|_| anyhow::anyhow!(stale()))?;
+						Ok(Reply::Text(
+							t(
+								"Состояние доступа изменено",
+								"Access status changed",
+								"访问状态已更改",
+							)
+							.into(),
+						))
 					}
 					_ => Ok(Reply::Web {
-						keys: web.list().map_err(|_| anyhow::anyhow!(STALE))?,
+						keys: web.list().map_err(|_| anyhow::anyhow!(stale()))?,
 						domain: web.domain,
 					}),
 				}
 			}
 			Request::Export { base } => {
 				let doc = if base {
-					control.base().context(STALE)?
+					control.base().context(stale())?
 				} else {
 					active()?.document.clone()
 				};
-				let yaml = noyalib::to_string(doc.as_ref())
-					.map_err(|_| anyhow::anyhow!("Ошибка выгрузки YAML"))?;
+				let yaml = noyalib::to_string(doc.as_ref()).map_err(|_| {
+					anyhow::anyhow!(t(
+						"Ошибка выгрузки YAML",
+						"Could not export YAML",
+						"导出 YAML 失败"
+					))
+				})?;
 				ensure!(
 					noyalib::from_str::<noyalib::Value>(&yaml).is_ok_and(|v| v == *doc),
-					"Ошибка выгрузки YAML"
+					t(
+						"Ошибка выгрузки YAML",
+						"Could not export YAML",
+						"导出 YAML 失败"
+					)
 				);
 				Ok(Reply::Text(yaml))
 			}
@@ -627,8 +825,12 @@ impl Session {
 			Request::Apply { timed } => {
 				let (_, document, delay) = approval
 					.filter(|(at, _, _)| at.elapsed() < WAIT)
-					.context("Снова запустите Doctor")?;
-				ensure!(!timed || view.is_some(), STALE);
+					.context(t(
+						"Снова запустите Doctor",
+						"Run Doctor again",
+						"请重新运行 Doctor",
+					))?;
+				ensure!(!timed || view.is_some(), stale());
 				self.change(Command::Apply {
 					document,
 					trial: timed.then_some((-1, delay)),
@@ -638,27 +840,37 @@ impl Session {
 			Request::Keep(id) => self.change(Command::Keep(id)).await,
 			Request::Undo(id) => self.change(Command::Undo(id)).await,
 			Request::Restore => {
-				ensure!(view.is_none_or(|v| v.temporary && v.trial.is_none()), STALE);
+				ensure!(
+					view.is_none_or(|v| v.temporary && v.trial.is_none()),
+					stale()
+				);
 				self.change(Command::Restore).await
 			}
 			Request::Agent(name) => self.agent(active()?, name),
 			Request::Dispatch { index, domain } => {
-				let (_, t) = target
+				let (_, target) = target
 					.filter(|(at, _)| at.elapsed() < WAIT)
-					.context(STALE)?;
-				let mut op = t.actions.get(index).cloned().context(STALE)?;
+					.context(stale())?;
+				let mut op = target.actions.get(index).cloned().context(stale())?;
 				if let Operation::Route { domain: host } = &mut op {
-					*host = domain.context("Укажите домен")?;
+					*host = domain.context(t("Укажите домен", "Enter a domain", "请输入域名"))?;
 				}
-				let _guard = control.cache_guard().context("Службы переключаются")?;
-				let v = self.current()?.context(STALE)?;
-				let id = v
-					.hub
-					.as_ref()
-					.context(STALE)?
-					.enqueue(&t.name, &t.boot, t.revision, op)?;
-				Ok(Reply::Text(format!(
+				let _guard = control.cache_guard().context(t(
+					"Службы переключаются",
+					"Switching services",
+					"正在切换服务",
+				))?;
+				let v = self.current()?.context(stale())?;
+				let id = v.hub.as_ref().context(stale())?.enqueue(
+					&target.name,
+					&target.boot,
+					target.revision,
+					op,
+				)?;
+				Ok(Reply::Text(tr!(
 					"Задание {} в очереди. Обновите карточку для получения результата.",
+					"Job {} queued. Refresh the card for the result.",
+					"任务 {} 已加入队列，请刷新卡片查看结果。",
 					&id[..8]
 				)))
 			}
@@ -681,6 +893,198 @@ mod tests {
 			control,
 			storage: Arc::default(),
 		}))
+	}
+
+	#[tokio::test]
+	async fn language_is_per_control_connection() -> Result<()> {
+		let _guard = crate::ssh::tests::PORT_REBIND.read().await;
+		let (addr, _reserved) = reserve_tcp()?;
+		let doc = noyalib::from_str(&format!("metrics: {{listen: '{addr}'}}"))?;
+		let (control, _service) = Supervisor::new(doc, None).await?;
+		let path = tempfile::NamedTempFile::new()?;
+		let _listener = listen(bind(path.path()).unwrap(), control).unwrap();
+		let connect = |lang: Language| lang.scope(Client::connect(path.path()));
+		let (en, zh, ru) = tokio::join!(
+			connect(Language::En),
+			connect(Language::Zh),
+			connect(Language::Ru)
+		);
+		for (client, heading, error) in [
+			(en, "Mirror", "No active SmartDNS rules"),
+			(zh, "镜像", "没有生效的 SmartDNS 规则"),
+			(ru, "Зеркало", "Нет активных правил SmartDNS"),
+		] {
+			let mut client = client?;
+			assert!(
+				client
+					.call(Request::Services)
+					.await?
+					.text()?
+					.contains(heading)
+			);
+			let failure = client.call(Request::Refresh).await.err().unwrap();
+			assert_eq!(failure.to_string(), error);
+		}
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn older_control_socket_reconnects_without_repeating_an_action() -> Result<()> {
+		let path = tempfile::NamedTempFile::new()?;
+		let socket = bind(path.path()).unwrap();
+		let server = async {
+			let (mut first, _) = socket.accept().await?;
+			assert!(matches!(
+				read::<Request>(&mut first).await?,
+				Request::Language(_)
+			));
+			drop(first);
+			let (mut second, _) = socket.accept().await?;
+			assert!(matches!(
+				read::<Request>(&mut second).await?,
+				Request::ClearDns
+			));
+			write(&mut second, &Reply::Text("OK".into())).await
+		};
+		let client = Language::En.scope(async {
+			let mut c = Client::connect(path.path()).await?;
+			assert_eq!(c.call(Request::ClearDns).await?.text()?, "OK");
+			Ok(())
+		});
+		timeout(Duration::from_secs(5), async {
+			tokio::try_join!(server, client)
+		})
+		.await??;
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn agent_trial_controls_and_permissions_follow_the_viewer() -> Result<()> {
+		let _guard = crate::ssh::tests::PORT_REBIND.read().await;
+		let (addr, _reserved) = reserve_tcp()?;
+		let doc = noyalib::from_str(&format!(
+			"management:
+  hub:
+    listen: '{addr}'
+    clients: [{{name: branch, token: '0123456789abcdef0123456789abcdef'}}]"
+		))?;
+		let (control, _service) = Supervisor::new(doc, None).await?;
+		let hub = control.current().unwrap().hub.clone().unwrap();
+		hub.update("branch", Report::default());
+		let mut session = session(control);
+		let Reply::State(state) = session.execute(Request::State).await? else {
+			panic!()
+		};
+		assert_eq!(state.agents, [("branch".into(), "online".into())]);
+		let mut caps = Capabilities {
+			role: Role::Admin,
+			revision: 1,
+			temporary: true,
+			..Default::default()
+		};
+		let card = || Request::Agent("branch".into());
+		hub.set_remote("branch", caps.clone());
+		let Reply::Agent { summary, .. } = Language::En.scope(session.execute(card())).await?
+		else {
+			panic!()
+		};
+		assert!(summary.contains("Temporary settings"));
+		caps.trial = Some(crate::management::RemoteTrial {
+			id: 8,
+			remaining_secs: 90,
+		});
+		hub.set_remote("branch", caps);
+		for (lang, timer, keep, undo) in [
+			(
+				Language::En,
+				"Rollback in",
+				"Keep trial profile",
+				"Roll back trial profile",
+			),
+			(
+				Language::Zh,
+				"秒后自动回滚",
+				"保留试运行配置",
+				"回滚试运行配置",
+			),
+			(
+				Language::Ru,
+				"Автооткат через",
+				"Оставить пробный профиль",
+				"Откатить пробный профиль",
+			),
+		] {
+			let Reply::Agent { summary, actions } = lang.scope(session.execute(card())).await?
+			else {
+				panic!()
+			};
+			assert!(summary.contains(timer), "{summary}");
+			assert_eq!(actions.len(), 4);
+			assert_eq!(actions[2].0, keep);
+			assert_eq!(actions[3].0, undo);
+		}
+		assert!(hub.remote("branch").unwrap().latest.is_none());
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn local_errors_and_cache_counts_are_localized_without_exposing_credentials() -> Result<()>
+	{
+		let _guard = crate::ssh::tests::PORT_REBIND.read().await;
+		let dir = tempfile::tempdir()?;
+		let (addr, _reserved) = reserve_tcp()?;
+		let doc = noyalib::from_str(&format!(
+			"mirror: {{listen: '{addr}', publicUrl: 'http://{addr}', auth: {{password: 'fixture-secret'}}}}
+cache: {{enabled: true, directory: '{}', maxSize: 1MiB}}
+upstreams: [{{type: direct}}]",dir.path().display()
+		))?;
+		let (control, _service) = Supervisor::new(doc, None).await?;
+		let mut session = session(control);
+		for (lang, removed, stale) in [
+			(Language::Zh, "已清除的缓存对象 · 0", "状态已改变"),
+			(Language::En, "Cached objects removed · 0", "State changed"),
+		] {
+			let reply = lang.scope(session.execute(Request::ClearMirror)).await?;
+			assert_eq!(reply.text()?, removed);
+			let failure = lang
+				.scope(session.execute(Request::Reconnect("fixture-secret".into())))
+				.await
+				.err()
+				.unwrap()
+				.to_string();
+			assert!(failure.contains(stale) && !failure.contains("fixture-secret"));
+			let services = lang
+				.scope(session.execute(Request::Services))
+				.await?
+				.text()?;
+			assert!(services.contains(&addr.to_string()) && !services.contains("fixture-secret"));
+		}
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn invalid_control_frames_keep_the_client_language() -> Result<()> {
+		let (mut client, mut server) = UnixStream::pair()?;
+		server.write_u32((LIMIT + 1) as u32).await?;
+		let too_large = Language::Zh
+			.scope(read::<Reply>(&mut client))
+			.await
+			.err()
+			.unwrap();
+		assert_eq!(too_large.to_string(), "消息超过 8 MiB");
+		server.write_u32(1).await?;
+		server.write_u8(b'{').await?;
+		let invalid = Language::En
+			.scope(read::<Reply>(&mut client))
+			.await
+			.err()
+			.unwrap();
+		assert_eq!(invalid.to_string(), "Invalid Retriever message");
+		let failure = Language::En
+			.sync_scope(|| Reply::Health(true).text())
+			.unwrap_err();
+		assert_eq!(failure.to_string(), "Unexpected response from Retriever");
+		Ok(())
 	}
 
 	#[tokio::test]

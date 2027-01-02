@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use retriever_core::updates::{Client, REPOSITORY};
+use retriever_core::{language::t, tr};
 use std::{
 	path::{Path, PathBuf},
 	process::Command,
@@ -8,21 +9,21 @@ use std::{
 
 #[derive(clap::Args)]
 pub struct Update {
-	/// Only check for a newer stable release
+	#[arg(help = t("Только проверить наличие новой стабильной версии", "Only check for a newer stable release", "仅检查是否有新的稳定版本"))]
 	#[arg(long, conflicts_with_all = ["from", "mirror"])]
 	check: bool,
-	/// Select the YAML with the update route (the binary is shared by all instances)
+	#[arg(help = t("Файл YAML с маршрутом обновления для общего бинарника", "Select the YAML with the update route (the binary is shared by all instances)", "指定包含更新路由的 YAML 文件（所有实例共用二进制文件）"))]
 	#[arg(short, long, env = "RETR_CONFIG")]
 	config: Option<PathBuf>,
 	#[arg(long, hide = true, conflicts_with_all = ["from", "mirror", "check"])]
 	expected: Option<String>,
-	/// Copy a trusted local Retriever binary without downloading a release
+	#[arg(help = t("Скопировать доверенный локальный бинарник Retriever без загрузки выпуска", "Copy a trusted local Retriever binary without downloading a release", "复制受信任的本地 Retriever 二进制文件，无需下载"))]
 	#[arg(long, value_name = "PATH", conflicts_with = "mirror")]
 	from: Option<PathBuf>,
-	/// Download from an HTTPS release directory ending in /vX.Y.Z
+	#[arg(help = t("Загрузить из каталога HTTPS с адресом, оканчивающимся на /vX.Y.Z", "Download from an HTTPS release directory ending in /vX.Y.Z", "从以 /vX.Y.Z 结尾的 HTTPS 发布目录下载"))]
 	#[arg(long, value_name = "URL")]
 	mirror: Option<String>,
-	/// Use a dedicated curl netrc file to authenticate to the mirror
+	#[arg(help = t("Отдельный файл netrc для аутентификации curl на зеркале", "Use a dedicated curl netrc file to authenticate to the mirror", "使用单独的 curl netrc 文件在镜像上进行身份验证"))]
 	#[arg(long, value_name = "PATH", requires = "mirror")]
 	netrc_file: Option<PathBuf>,
 }
@@ -57,7 +58,11 @@ async fn check_trials() -> Result<()> {
 		if let Ok(mut process) = retriever_core::local::Client::connect(&path).await {
 			ensure!(
 				process.state().await?.trial.is_none(),
-				"В экземпляре {name} идёт пробный запуск. Сначала завершите его."
+				tr!(
+					"В экземпляре {name} идёт пробный запуск. Сначала завершите его.",
+					"Trial in progress on {name}. Finish it first.",
+					"实例 {name} 正在试用，请先结束试用。"
+				)
 			);
 		}
 	}
@@ -69,28 +74,58 @@ async fn github(options: Update) -> Result<()> {
 	let Some(v) = client.available().await? else {
 		ensure!(
 			options.expected.is_none(),
-			"Выпуск изменился, повторите проверку"
+			t(
+				"Выпуск изменился, повторите проверку",
+				"Release changed. Check again.",
+				"版本已更改，请重新检查"
+			)
 		);
-		println!("Retriever {CURRENT} · новых стабильных версий нет");
+		println!(
+			"{}",
+			tr!(
+				"Retriever {CURRENT} · новых стабильных версий нет",
+				"Retriever {CURRENT} · no newer stable release",
+				"Retriever {CURRENT} · 没有更新的稳定版本"
+			)
+		);
 		return Ok(());
 	};
-	println!("Доступно обновление Retriever {CURRENT} → {v}");
+	println!(
+		"{}",
+		tr!(
+			"Доступно обновление Retriever {CURRENT} → {v}",
+			"Retriever update available: {CURRENT} → {v}",
+			"有可用的 Retriever 更新：{CURRENT} → {v}"
+		)
+	);
 	if options.check {
 		return Ok(());
 	}
 	ensure!(
 		options.expected.is_none_or(|value| value == v.to_string()),
-		"Выпуск изменился, повторите проверку"
+		t(
+			"Выпуск изменился, повторите проверку",
+			"Release changed. Check again.",
+			"版本已更改，请重新检查"
+		)
 	);
 	#[cfg(target_os = "linux")]
 	ensure!(
 		nix::unistd::Uid::effective().is_root(),
-		"Для установки нужны права root"
+		t(
+			"Для установки нужны права root",
+			"Installation requires root privileges",
+			"安装需要 root 权限"
+		)
 	);
 	let asset = match std::env::consts::ARCH {
 		"x86_64" => "retriever-linux-amd64",
 		"aarch64" => "retriever-linux-arm64",
-		_ => anyhow::bail!("Поддерживаются Linux amd64 и arm64"),
+		_ => anyhow::bail!(t(
+			"Поддерживаются Linux amd64 и arm64",
+			"Supported platforms: Linux amd64 and arm64",
+			"支持 Linux amd64 和 arm64"
+		)),
 	};
 	let dir = tempfile::tempdir()?;
 	let binary = dir.path().join(asset);
@@ -132,10 +167,18 @@ async fn github(options: Update) -> Result<()> {
 	}
 	let result = tokio::time::timeout(Duration::from_secs(90), verify.output())
 		.await?
-		.context("Для проверки подписи нужен Cosign 3")?;
+		.context(t(
+			"Для проверки подписи нужен Cosign 3",
+			"Signature verification requires Cosign 3",
+			"验证签名需要 Cosign 3",
+		))?;
 	ensure!(
 		result.status.success(),
-		"Не удалось подтвердить подпись Retriever {v}"
+		tr!(
+			"Не удалось подтвердить подпись Retriever {v}",
+			"Could not verify the signature of Retriever {v}",
+			"无法验证 Retriever {v} 的签名"
+		)
 	);
 	drop(client);
 	#[cfg(target_os = "linux")]
@@ -148,7 +191,14 @@ async fn github(options: Update) -> Result<()> {
 		.arg(CURRENT)
 		.arg(v.to_string());
 	run(shell, "update")?;
-	println!("Retriever обновлён до {v}");
+	println!(
+		"{}",
+		tr!(
+			"Retriever обновлён до {v}",
+			"Retriever updated to {v}",
+			"Retriever 已更新到 {v}"
+		)
+	);
 	Ok(())
 }
 
@@ -211,9 +261,11 @@ pub fn manage(command: &str, instance: Option<&str>, purge: bool) -> Result<()> 
 }
 
 fn run(mut shell: Command, command: &str) -> Result<()> {
-	let status = shell
-		.status()
-		.context("не удалось выполнить команду службы")?;
+	let status = shell.status().context(t(
+		"не удалось выполнить команду службы",
+		"could not run the service command",
+		"无法执行服务命令",
+	))?;
 	ensure!(status.success(), "retriever {command}: {status}");
 	Ok(())
 }

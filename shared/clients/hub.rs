@@ -17,8 +17,13 @@ pub struct Snapshot {
 
 impl Connection {
 	pub async fn fetch(&self) -> Result<Snapshot> {
-		let endpoint = catalog::endpoint(&self.url, &self.token)
-			.map_err(|_| anyhow::anyhow!("Проверьте HTTPS-адрес Hub и токен чтения"))?;
+		let endpoint = catalog::endpoint(&self.url, &self.token).map_err(|_| {
+			anyhow::anyhow!(t(
+				"Проверьте HTTPS-адрес Hub и токен чтения",
+				"Check the Hub HTTPS URL and read token",
+				"请检查 Hub HTTPS 地址和读取令牌"
+			))
+		})?;
 		let mut builder = reqwest::Client::builder()
 			.no_proxy()
 			.https_only(true)
@@ -27,20 +32,45 @@ impl Connection {
 			.timeout(Duration::from_secs(12));
 		if !self.ca_file.is_empty() {
 			let path = Path::new(&self.ca_file);
-			ensure!(path.is_absolute(), "Укажите абсолютный путь к PEM");
-			let meta = tokio::fs::metadata(path)
-				.await
-				.context("Не удалось открыть файл CA")?;
+			ensure!(
+				path.is_absolute(),
+				t(
+					"Укажите абсолютный путь к PEM",
+					"Enter an absolute path to the PEM file",
+					"请输入 PEM 文件的绝对路径"
+				)
+			);
+			let meta = tokio::fs::metadata(path).await.context(t(
+				"Не удалось открыть файл CA",
+				"Could not open CA file",
+				"无法打开 CA 文件",
+			))?;
 			ensure!(
 				meta.is_file() && meta.len() <= 1024 * 1024,
-				"Ожидался файл CA до 1 МиБ"
+				t(
+					"Ожидался файл CA до 1 МиБ",
+					"Expected a CA file of at most 1 MiB",
+					"CA 文件不能超过 1 MiB"
+				)
 			);
-			let pem = tokio::fs::read(path)
-				.await
-				.context("Не удалось прочитать файл CA")?;
-			let certs =
-				reqwest::Certificate::from_pem_bundle(&pem).context("Проверьте формат PEM")?;
-			ensure!(!certs.is_empty(), "В файле CA нет сертификатов");
+			let pem = tokio::fs::read(path).await.context(t(
+				"Не удалось прочитать файл CA",
+				"Could not read CA file",
+				"无法读取 CA 文件",
+			))?;
+			let certs = reqwest::Certificate::from_pem_bundle(&pem).context(t(
+				"Проверьте формат PEM",
+				"Check PEM format",
+				"请检查 PEM 格式",
+			))?;
+			ensure!(
+				!certs.is_empty(),
+				t(
+					"В файле CA нет сертификатов",
+					"No certificates in the CA file",
+					"CA 文件中没有证书"
+				)
+			);
 			builder = builder.tls_certs_only(certs);
 		}
 		let mut response = builder
@@ -49,7 +79,13 @@ impl Connection {
 			.bearer_auth(&self.token)
 			.send()
 			.await
-			.map_err(|_| anyhow::anyhow!("Нет связи с Hub. Проверьте адрес и сертификат"))?;
+			.map_err(|_| {
+				anyhow::anyhow!(t(
+					"Нет связи с Hub. Проверьте адрес и сертификат",
+					"Cannot connect to Hub. Check the address and certificate",
+					"无法连接到 Hub。请检查地址和证书"
+				))
+			})?;
 		let status = response.status();
 		ensure!(
 			status == reqwest::StatusCode::OK,
@@ -60,22 +96,35 @@ impl Connection {
 			response
 				.content_length()
 				.is_none_or(|n| n <= catalog::MAX_BYTES as u64),
-			"Слишком большой ответ Hub"
+			t(
+				"Слишком большой ответ Hub",
+				"Hub response too large",
+				"Hub 响应过大"
+			)
 		);
 		let mut body = Vec::new();
-		while let Some(chunk) = response
-			.chunk()
-			.await
-			.context("Загрузка каталога прервалась")?
-		{
+		while let Some(chunk) = response.chunk().await.context(t(
+			"Загрузка каталога прервалась",
+			"Catalog download interrupted",
+			"目录下载中断",
+		))? {
 			ensure!(
 				body.len() + chunk.len() <= catalog::MAX_BYTES,
-				"Слишком большой ответ Hub"
+				t(
+					"Слишком большой ответ Hub",
+					"Hub response too large",
+					"Hub 响应过大"
+				)
 			);
 			body.extend_from_slice(&chunk);
 		}
-		let catalog =
-			Catalog::decode(&body).map_err(|_| anyhow::anyhow!("Некорректный каталог Hub"))?;
+		let catalog = Catalog::decode(&body).map_err(|_| {
+			anyhow::anyhow!(t(
+				"Некорректный каталог Hub",
+				"Invalid Hub catalog",
+				"Hub 目录无效"
+			))
+		})?;
 		Ok(Snapshot {
 			connection: self.clone(),
 			catalog,

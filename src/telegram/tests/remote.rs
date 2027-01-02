@@ -259,10 +259,10 @@ agent:
 "#,
 	)?;
 	let info = Info::describe(&settings)?;
-	assert!(info.notice.contains("удалённые действия с правами admin"));
-	assert!(info.summary.contains("Agent · admin"));
+	assert!(info.notice().contains("удалённые действия с правами admin"));
+	assert!(info.summary().contains("Agent · admin"));
 	for hidden in ["never-shown", "private-profile", "127.0.0.1:8082"] {
-		assert!(!info.summary.contains(hidden) && !info.notice.contains(hidden));
+		assert!(!info.summary().contains(hidden) && !info.notice().contains(hidden));
 	}
 	Ok(())
 }
@@ -303,5 +303,111 @@ async fn remote_confirmation_names_only_the_client_and_profile() -> Result<()> {
 	] {
 		assert!(!text.contains(hidden));
 	}
+	Ok(())
+}
+
+#[tokio::test]
+async fn localized_client_trial_keeps_the_same_target_and_permissions() -> Result<()> {
+	let _lock = PORT_REBIND.read().await;
+	for (code, manage, restore, keep, warning, confirm, queued, refresh) in [
+		(
+			"en",
+			"Manage client",
+			"Restore startup configuration",
+			"Keep trial profile",
+			"timer will be canceled",
+			"Confirm",
+			"queued",
+			"Refresh",
+		),
+		(
+			"zh-CN",
+			"管理客户端",
+			"恢复启动配置",
+			"保留试运行配置",
+			"回滚计时器将取消",
+			"确认",
+			"已排队",
+			"刷新",
+		),
+	] {
+		let mut chat = Chat::start(Role::Admin).await?;
+		chat.hub.update(
+			"desktop",
+			Report {
+				uptime_secs: 75,
+				partial: true,
+				..Report::default()
+			},
+		);
+		let mut caps = permissions(Role::Admin);
+		caps.temporary = true;
+		chat.hub.set_remote("desktop", caps.clone());
+		let localized = |mut event: Value| {
+			event["callback_query"]["from"]["language_code"] = json!(code);
+			event
+		};
+		chat.update(localized(press(&chat.bot, 17, "instances")))
+			.await?;
+		chat.update(localized(callback(
+			17,
+			&instance_button(&chat.mock, "desktop"),
+		)))
+		.await?;
+		let open = instance_button(&chat.mock, manage);
+		chat.update(localized(callback(17, &open))).await?;
+		assert!(chat.page().contains(restore));
+		caps.trial = Some(RemoteTrial {
+			id: 4,
+			remaining_secs: 90,
+		});
+		chat.hub.set_remote("desktop", caps);
+		chat.update(localized(callback(17, &open))).await?;
+		assert!(!chat.page().contains(restore));
+		chat.update(localized(callback(17, &instance_button(&chat.mock, keep))))
+			.await?;
+		assert!(last_text(&chat.mock).contains(warning));
+		assert!(chat.pending().is_none());
+		for label in [confirm, refresh] {
+			chat.update(localized(callback(17, &instance_button(&chat.mock, label))))
+				.await?;
+			assert!(last_text(&chat.mock).contains(queued));
+			assert_eq!(chat.pending(), Some(Operation::Keep { trial: 4 }));
+		}
+	}
+	Ok(())
+}
+
+#[tokio::test]
+async fn contention_returns_localized_errors_without_queuing_a_second_action() -> Result<()> {
+	use crate::runtime::Command;
+	let _lock = PORT_REBIND.read().await;
+	let chat = Chat::start(Role::Admin).await?;
+	let control = chat.bot.control.as_ref().unwrap();
+	let panel = Panel {
+		chat: 17,
+		message: Some(MENU_ID),
+	};
+	let _cache = control.cache_guard()?;
+	assert!(
+		Language::En
+			.sync_scope(|| chat.bot.mirror().text)
+			.contains("Cache busy")
+	);
+	Language::Zh
+		.scope(
+			chat.bot
+				.execute(Action::Purge, &mut Dialog::default(), panel),
+		)
+		.await?;
+	assert!(last_text(&chat.mock).contains("请稍后再清除缓存"));
+	// В тестовом Hub обработчик команд ещё не запущен, первая команда остаётся в очереди.
+	let revision = control.current().map(|view| view.generation);
+	let mut first = control.submit(revision, Command::Restore)?;
+	Language::En
+		.scope(chat.bot.switch(panel, revision, Command::Restore))
+		.await?;
+	assert!(last_text(&chat.mock).contains("Services are already switching"));
+	assert!(futures_util::poll!(&mut first).is_pending());
 	Ok(())
 }

@@ -4,6 +4,16 @@
 
 Android 10 и новее, ARM64 и x86-64. Приложение на Kotlin передаёт пакеты из Android VpnService в [общее ядро Rust](../docs/tun.md).
 
+<details>
+<summary><strong>Скриншоты Android · Локальный прокси и выбор приложений для VPN</strong></summary>
+
+<p align="center">
+	<a href="../assets/screenshots/ru/android-home.webp"><img src="../assets/screenshots/ru/android-home.webp" width="240" alt="Локальный прокси на Android и счётчики трафика за сеанс"></a>
+	<a href="../assets/screenshots/ru/android-apps.webp"><img src="../assets/screenshots/ru/android-apps.webp" width="240" alt="Выбор приложений Android для маршрутизации через VPN"></a>
+</p>
+
+</details>
+
 ## Установка и обновление
 
 Раздел **Обновления** проверяет GitHub Releases вручную и раз в сутки при открытом приложении и отключённом подключении. Ежедневную проверку можно отключить. В режиме «Авто» используется выбранный профиль, а при его отсутствии — прямое подключение. «Только профиль» исключает прямой резервный маршрут. Для зеркала Retriever указывается корневой адрес HTTPS. Логин и пароль нужны только при включённой авторизации. Проверка использует сохранённые настройки.

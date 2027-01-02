@@ -16,6 +16,7 @@ use ratatui::{
 	text::Line,
 	widgets::{Block, List, ListItem, ListState, Paragraph, Wrap},
 };
+use retriever_core::{language::t, tr};
 use std::{
 	env, fmt, fs,
 	future::Future,
@@ -29,7 +30,7 @@ use unicode_width::UnicodeWidthStr;
 pub(super) struct Cancelled;
 impl fmt::Display for Cancelled {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		f.write_str("Действие отменено")
+		f.write_str(t("Действие отменено", "Action cancelled", "操作已取消"))
 	}
 }
 impl std::error::Error for Cancelled {}
@@ -55,9 +56,19 @@ impl Drop for Ui {
 	}
 }
 
+// Для CJK длина в символах отличается от ширины столбца терминала.
+pub(super) fn column(text: &str, width: usize) -> String {
+	let padding = width.saturating_sub(text.width());
+	format!("{text}{:padding$}", "")
+}
+
 pub(super) fn page(frame: &mut Frame, title: &str, keys: &str) -> Rect {
+	let hints = Paragraph::new(format!(" {keys}"))
+		.cyan()
+		.wrap(Wrap { trim: false });
+	let lines = hints.line_count(frame.area().width).clamp(1, 2) as u16;
 	let [heading, content, help] =
-		Layout::vertical([Length(1), Min(1), Length(1)]).areas(frame.area());
+		Layout::vertical([Length(1), Min(1), Length(lines)]).areas(frame.area());
 	let header = Line::from(vec![
 		" Retriever ".black().on_cyan().bold(),
 		format!(" {}  ", env!("CARGO_PKG_VERSION")).dark_gray(),
@@ -67,7 +78,7 @@ pub(super) fn page(frame: &mut Frame, title: &str, keys: &str) -> Rect {
 	let block = Block::bordered().border_style(Color::DarkGray);
 	let inner = block.inner(content);
 	frame.render_widget(block, content);
-	frame.render_widget(Line::from(format!(" {keys}")).cyan(), help);
+	frame.render_widget(hints, help);
 	inner
 }
 
@@ -87,7 +98,11 @@ impl Ui {
 	pub(super) fn new() -> Result<Self> {
 		ensure!(
 			io::stdin().is_terminal() && io::stdout().is_terminal(),
-			"Для мастера нужен интерактивный терминал (TTY)"
+			t(
+				"Для мастера нужен интерактивный терминал (TTY)",
+				"Setup requires an interactive terminal (TTY)",
+				"配置向导需要交互式终端 (TTY)"
+			)
 		);
 		let mut ui = Self {
 			terminal: Terminal::new(CrosstermBackend::new(io::stdout()))?,
@@ -123,9 +138,20 @@ impl Ui {
 				.arg(tmp.path())
 				.status()
 				.with_context(|| {
-					format!("Не удалось открыть {editor:?}. В EDITOR нужен путь к программе")
+					tr!(
+						"Не удалось открыть {editor:?}. В EDITOR нужен путь к программе",
+						"Could not open {editor:?}. Set EDITOR to an executable path",
+						"无法打开 {editor:?}。请将 EDITOR 设为可执行文件的路径"
+					)
 				})?;
-			ensure!(result.success(), "Редактор завершился с ошибкой");
+			ensure!(
+				result.success(),
+				t(
+					"Редактор завершился с ошибкой",
+					"Editor exited with an error",
+					"编辑器异常退出"
+				)
+			);
 			Ok(fs::read_to_string(tmp.path())?)
 		})
 	}
@@ -165,7 +191,7 @@ impl Ui {
 
 	pub(super) fn status(&mut self, message: &str) -> Result<()> {
 		self.draw(|frame| {
-			let rect = page(frame, "Выполняется", "");
+			let rect = page(frame, t("Выполняется", "In progress", "正在执行"), "");
 			frame.render_widget(Paragraph::new(message).wrap(Wrap { trim: false }), rect);
 		})
 	}
@@ -174,7 +200,7 @@ impl Ui {
 		if error.is::<Cancelled>() {
 			return Err(error);
 		}
-		self.show("Ошибка", &format!("{error:#}"))
+		self.show(t("Ошибка", "Error", "错误"), &format!("{error:#}"))
 	}
 
 	pub(super) fn menu(
@@ -204,7 +230,11 @@ impl Ui {
 	) -> Result<bool> {
 		ensure!(
 			items.len() == checked.len(),
-			"Размер списка не совпадает с числом отметок"
+			t(
+				"Размер списка не совпадает с числом отметок",
+				"List length does not match the number of checkboxes",
+				"列表长度与复选框数量不符"
+			)
 		);
 		Ok(self
 			.list(title, "", items, 0, Some(checked), None)?
@@ -213,9 +243,20 @@ impl Ui {
 
 	pub(super) fn trial_menu(&mut self, seconds: u64) -> Result<Option<usize>> {
 		self.list(
-			"До автоотката",
+			t(
+				"До автоотката",
+				"Time to automatic rollback",
+				"自动回滚倒计时",
+			),
 			"",
-			&["Оставить до перезапуска", "Откатить сейчас"],
+			&[
+				t(
+					"Оставить до перезапуска",
+					"Keep until restart",
+					"保留到重启",
+				),
+				t("Откатить сейчас", "Roll back now", "立即回滚"),
+			],
 			0,
 			None,
 			Some(Duration::from_secs(seconds)),
@@ -232,7 +273,7 @@ impl Ui {
 		countdown: Option<Duration>,
 	) -> Result<Option<usize>> {
 		if items.is_empty() {
-			self.show(title, "Список пуст")?;
+			self.show(title, t("Список пуст", "Empty list", "列表为空"))?;
 			return Ok(None);
 		}
 		let last = items.len() - 1;
@@ -246,12 +287,21 @@ impl Ui {
 				let left = limit.saturating_sub(opened.elapsed());
 				if left.is_zero() {
 					self.show(
-						"Таймер истёк",
-						"Проверьте результат возврата в разделе управления процессом.",
+						t("Таймер истёк", "Timer expired", "倒计时结束"),
+						t(
+							"Проверьте результат возврата в разделе управления процессом.",
+							"Check the rollback result under Process and agent management.",
+							"请在“进程与 Agent 管理”中查看回滚结果。",
+						),
 					)?;
 					return Ok(None);
 				}
-				timer = format!("{title} · {} с", left.as_secs() + 1);
+				timer = tr!(
+					"{title} · {} с",
+					"{title} · {} s",
+					"{title} · {} 秒",
+					left.as_secs() + 1
+				);
 				&timer
 			} else {
 				title
@@ -259,12 +309,14 @@ impl Ui {
 			state.select(Some(at));
 			self.draw(|frame| {
 				let toggle = if checked.is_some() {
-					"Пробел выбор   "
+					t("Пробел выбор   ", "Space select   ", "空格 选择   ")
 				} else {
 					""
 				};
-				let help = format!(
+				let help = tr!(
 					"↑↓ {}/{}   {toggle}Enter далее   → подробнее   Esc назад",
+					"↑↓ {}/{}   {toggle}Enter next   → details   Esc back",
+					"↑↓ {}/{}   {toggle}Enter 下一步   → 详情   Esc 返回",
 					at + 1,
 					items.len()
 				);
@@ -316,9 +368,17 @@ impl Ui {
 
 	fn read(&mut self, title: &str, text: &str, confirm: bool) -> Result<bool> {
 		let keys = if confirm {
-			"Y / Д подтвердить   N / Esc отменить   ↑↓ PgUp PgDn"
+			t(
+				"Y / Д подтвердить   N / Esc отменить   ↑↓ PgUp PgDn",
+				"Y confirm   N / Esc cancel   ↑↓ PgUp PgDn",
+				"Y 确认   N / Esc 取消   ↑↓ PgUp PgDn",
+			)
 		} else {
-			"Enter / Esc назад   ↑↓ PgUp PgDn прокрутка"
+			t(
+				"Enter / Esc назад   ↑↓ PgUp PgDn прокрутка",
+				"Enter / Esc back   ↑↓ PgUp PgDn scroll",
+				"Enter / Esc 返回   ↑↓ PgUp PgDn 滚动",
+			)
 		};
 		let (mut top, mut last, mut step) = (0, 0, 1);
 		let text = text.replace('\t', "    ");
@@ -354,8 +414,12 @@ impl Ui {
 			self.draw(|frame| {
 				let area = page(
 					frame,
-					"Ввод",
-					"Enter принять   Esc назад   Ctrl+U очистить   ← → курсор",
+					t("Ввод", "Input", "输入"),
+					t(
+						"Enter принять   Esc назад   Ctrl+U очистить   ← → курсор",
+						"Enter accept   Esc back   Ctrl+U clear   ← → move cursor",
+						"Enter 确认   Esc 返回   Ctrl+U 清空   ← → 移动光标",
+					),
 				);
 				let prompt = Paragraph::new(title).wrap(Wrap { trim: false });
 				let n = prompt

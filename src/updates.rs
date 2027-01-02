@@ -1,3 +1,4 @@
+use crate::{language::t, tr};
 // Канал обновлений использует исходный профиль и не открывает его входы или обратные порты.
 use crate::{
 	config::{self, Login, Upstream},
@@ -77,11 +78,19 @@ impl Config {
 }
 
 pub fn mirror_base(mirror: &str) -> Result<Url> {
-	let url = Url::parse(mirror).context("Некорректный адрес зеркала обновлений")?;
+	let url = Url::parse(mirror).context(t(
+		"Некорректный адрес зеркала обновлений",
+		"Invalid update mirror URL",
+		"更新镜像地址无效",
+	))?;
 	net::doctor::validate(&url)?;
 	ensure!(
 		url.query().is_none(),
-		"Зеркало обновлений не должно содержать параметры"
+		t(
+			"Зеркало обновлений не должно содержать параметры",
+			"Update mirror URL must not contain query parameters",
+			"更新镜像地址不能包含查询参数"
+		)
 	);
 	Ok(Url::parse(&format!(
 		"{}/",
@@ -90,10 +99,18 @@ pub fn mirror_base(mirror: &str) -> Result<Url> {
 }
 
 pub fn version(text: &str) -> Result<Version> {
-	let v = Version::parse(text).context("Ожидается стабильная версия X.Y.Z")?;
+	let v = Version::parse(text).context(t(
+		"Ожидается стабильная версия X.Y.Z",
+		"Expected a stable version X.Y.Z",
+		"应为稳定版本 X.Y.Z",
+	))?;
 	ensure!(
 		v.pre.is_empty() && v.build.is_empty(),
-		"Ожидается стабильная версия X.Y.Z"
+		t(
+			"Ожидается стабильная версия X.Y.Z",
+			"Expected a stable version X.Y.Z",
+			"应为稳定版本 X.Y.Z"
+		)
 	);
 	Ok(v)
 }
@@ -104,13 +121,25 @@ fn latest(data: &[u8], github: bool) -> Result<Version> {
 		value = serde_json::from_slice::<serde_json::Value>(data)?;
 		ensure!(
 			value["draft"] == false && value["prerelease"] == false,
-			"Ожидается стабильный выпуск"
+			t(
+				"Ожидается стабильный выпуск",
+				"Expected a stable release",
+				"应为稳定版本"
+			)
 		);
-		value["tag_name"].as_str().context("Нет тега выпуска")?
+		value["tag_name"].as_str().context(t(
+			"Нет тега выпуска",
+			"Missing release tag",
+			"缺少发布标签",
+		))?
 	} else {
 		std::str::from_utf8(data)?.trim()
 	};
-	version(tag.strip_prefix('v').context("Ожидается тег vX.Y.Z")?)
+	version(tag.strip_prefix('v').context(t(
+		"Ожидается тег vX.Y.Z",
+		"Expected a vX.Y.Z tag",
+		"应为 vX.Y.Z 标签",
+	))?)
 }
 
 pub struct Client {
@@ -220,7 +249,11 @@ impl Client {
 			if let Some(login) = &self.options.auth {
 				ensure!(
 					self.options.mirror.is_some() && self.root()?.origin() == url.origin(),
-					"Неверный адрес зеркала"
+					t(
+						"Неверный адрес зеркала",
+						"Invalid mirror URL",
+						"镜像地址无效"
+					)
 				);
 				req = req.header(header::AUTHORIZATION, net::basic(login));
 			}
@@ -228,15 +261,27 @@ impl Client {
 				.net
 				.agent_socket(&url, &self.tls, true)
 				.await
-				.context("Ошибка подключения к источнику обновлений")?
-				.context("Нет соединения с источником обновлений")?;
+				.context(t(
+					"Ошибка подключения к источнику обновлений",
+					"Could not connect to the update source",
+					"连接更新源失败",
+				))?
+				.context(t(
+					"Нет соединения с источником обновлений",
+					"No connection to the update source",
+					"无法连接到更新源",
+				))?;
 			let response = net::exchange(socket, req.body(Body::empty())?).await?;
 			if response.status().is_redirection() {
 				let next = url.join(
 					response
 						.headers()
 						.get(header::LOCATION)
-						.context("Нет адреса перенаправления")?
+						.context(t(
+							"Нет адреса перенаправления",
+							"Missing redirect URL",
+							"缺少重定向地址",
+						))?
 						.to_str()?,
 				)?;
 				net::doctor::validate(&next)?;
@@ -253,19 +298,31 @@ impl Client {
 										| "github-releases.githubusercontent.com"
 								)
 							)),
-					"Недопустимый адрес перенаправления"
+					t(
+						"Недопустимый адрес перенаправления",
+						"Invalid redirect URL",
+						"重定向地址无效"
+					)
 				);
 				url = next;
 				continue;
 			}
 			ensure!(
 				response.status() == StatusCode::OK,
-				"Источник обновлений вернул HTTP {}",
-				response.status()
+				tr!(
+					"Источник обновлений вернул HTTP {}",
+					"Update source returned HTTP {}",
+					"更新源返回 HTTP {}",
+					response.status()
+				)
 			);
 			return Ok(Body::new(response.into_body()));
 		}
-		bail!("Слишком много перенаправлений")
+		bail!(t(
+			"Слишком много перенаправлений",
+			"Too many redirects",
+			"重定向次数过多"
+		))
 	}
 
 	pub async fn available(&self) -> Result<Option<Version>> {
@@ -281,7 +338,11 @@ impl Client {
 			Ok::<_, anyhow::Error>(to_bytes(self.get(url).await?, MANIFEST_LIMIT).await?)
 		})
 		.await
-		.context("Истёк срок проверки обновлений")??;
+		.context(t(
+			"Истёк срок проверки обновлений",
+			"Update check timed out",
+			"检查更新超时",
+		))??;
 		let v = latest(&data, github)?;
 		Ok((v > version(env!("CARGO_PKG_VERSION"))?).then_some(v))
 	}
@@ -291,14 +352,18 @@ impl Client {
 		let v = version(desired)?;
 		ensure!(
 			v > version(env!("CARGO_PKG_VERSION"))?,
-			"Версия не новее установленной"
+			t(
+				"Версия не новее установленной",
+				"Version is not newer than the installed one",
+				"版本不高于已安装的版本"
+			)
 		);
 		ensure!(
 			asset.starts_with("retriever-")
 				&& asset
 					.bytes()
 					.all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b)),
-			"Некорректное имя файла"
+			t("Некорректное имя файла", "Invalid filename", "文件名无效")
 		);
 		let base = self.root()?.join(&format!("download/v{v}/"))?;
 		timeout(Duration::from_secs(600), async {
@@ -311,19 +376,30 @@ impl Client {
 			while let Some(chunk) = body.next().await {
 				let chunk = chunk?;
 				size += chunk.len() as u64;
-				ensure!(size <= ASSET_LIMIT, "Слишком большой пакет");
+				ensure!(
+					size <= ASSET_LIMIT,
+					t("Слишком большой пакет", "Package too large", "软件包过大")
+				);
 				sha.update(&chunk);
 				file.write_all(&chunk).await?;
 			}
 			ensure!(
 				size > 0 && sha.finalize().as_slice() == hash,
-				"Не совпала контрольная сумма пакета"
+				t(
+					"Не совпала контрольная сумма пакета",
+					"Package checksum mismatch",
+					"软件包校验和不匹配"
+				)
 			);
 			file.sync_all().await?;
 			Ok(())
 		})
 		.await
-		.context("Истёк срок загрузки обновления")?
+		.context(t(
+			"Истёк срок загрузки обновления",
+			"Update download timed out",
+			"下载更新超时",
+		))?
 	}
 
 	pub async fn signature(&self, v: &Version, asset: &str) -> Result<Vec<u8>> {
@@ -343,13 +419,21 @@ fn checksum(text: &str, asset: &str) -> Result<[u8; 32]> {
 		.lines()
 		.filter_map(|line| line.split_once("  "))
 		.filter(|(_, name)| *name == asset);
-	let (hash, _) = matches.next().context("Нет контрольной суммы пакета")?;
+	let (hash, _) = matches.next().context(t(
+		"Нет контрольной суммы пакета",
+		"Missing package checksum",
+		"缺少软件包校验和",
+	))?;
 	let mut bytes = [0; 32];
 	ensure!(
 		matches.next().is_none()
 			&& hash.len() == 64
 			&& base16ct::mixed::decode(hash, &mut bytes).is_ok(),
-		"Некорректная контрольная сумма"
+		t(
+			"Некорректная контрольная сумма",
+			"Invalid checksum",
+			"校验和无效"
+		)
 	);
 	Ok(bytes)
 }
@@ -375,13 +459,25 @@ pub(crate) fn monitor(
 						&& let Some(v) = &next
 					{
 						tracing::info!(
-							"Доступна новая версия Retriever {v} (установлена {})",
-							env!("CARGO_PKG_VERSION")
+							"{}",
+							tr!(
+								"Доступна новая версия Retriever {v} (установлена {})",
+								"Retriever {v} available (installed: {})",
+								"Retriever {v} 可用（已安装 {}）",
+								env!("CARGO_PKG_VERSION")
+							)
 						);
 					}
 					*current = next;
 				}
-				Err(_) => tracing::warn!("Не удалось проверить обновления Retriever"),
+				Err(_) => tracing::warn!(
+					"{}",
+					t(
+						"Не удалось проверить обновления Retriever",
+						"Could not check for Retriever updates",
+						"检查 Retriever 更新失败"
+					)
+				),
 			}
 			tokio::time::sleep(DAY).await;
 		}
@@ -543,6 +639,8 @@ mod tests {
 				("download/v99.0.0/SHA256SUMS", &manifest),
 				("download/v99.0.0/retriever-android.apk", "tampered"),
 				("latest/download/latest.txt", "redirect"),
+				("latest/download/latest.txt", "missing"),
+				("latest/download/latest.txt", "failure"),
 			] {
 				let mut conn = acceptor.accept(listener.accept().await?.0).await?;
 				let mut request = Vec::new();
@@ -552,10 +650,11 @@ mod tests {
 				let request = std::str::from_utf8(&request)?;
 				assert!(request.starts_with(&format!("GET {prefix}/{file} HTTP/1.1")));
 				assert!(request.contains("Basic cmVhZGVyOnNlY3JldA=="));
-				let status = if body == "redirect" {
-					"302 Found\r\nLocation: https://other.example.org/"
-				} else {
-					"200 OK"
+				let status = match body {
+					"redirect" => "302 Found\r\nLocation: https://other.example.org/",
+					"missing" => "302 Found",
+					"failure" => "503 Service Unavailable",
+					_ => "200 OK",
 				};
 				conn.write_all(
 					format!(
@@ -590,6 +689,21 @@ mod tests {
 					.to_string()
 					.contains("перенаправления")
 			);
+			use crate::language::Language;
+			for (lang, expected) in [
+				(Language::En, "Missing redirect URL"),
+				(Language::Zh, "更新源返回 HTTP 503"),
+			] {
+				let message = lang
+					.scope(client.available())
+					.await
+					.unwrap_err()
+					.to_string();
+				assert!(
+					message.starts_with(expected) && !message.contains("secret"),
+					"{message}"
+				);
+			}
 			Ok::<_, anyhow::Error>(())
 		};
 		timeout(Duration::from_secs(8), async {

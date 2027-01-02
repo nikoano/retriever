@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, bail, ensure};
 use retriever_core::{engine, fields as spec};
+use retriever_core::{language::t, tr};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, net::SocketAddr, path::Path};
 
@@ -611,7 +612,14 @@ fn value<'a>(map: &'a Values, key: &str) -> &'a str {
 
 fn required<'a>(map: &'a Values, key: &str) -> Result<&'a str> {
 	let v = value(map, key);
-	ensure!(!v.is_empty(), "Не заполнено поле {key}");
+	ensure!(
+		!v.is_empty(),
+		tr!(
+			"Не заполнено поле {key}",
+			"Missing value for {key}",
+			"未填写字段 {key}"
+		)
+	);
 	Ok(v)
 }
 
@@ -628,7 +636,7 @@ fn append(root: &mut Value, key: &str, entry: Value) -> Result<()> {
 	}
 	root[key]
 		.as_array_mut()
-		.context("Ожидается список")?
+		.context(t("Ожидается список", "Expected a list", "需要列表"))?
 		.push(entry);
 	Ok(())
 }
@@ -696,10 +704,12 @@ fn routes(root: &mut Value, names: &[String], via: &str) -> Result<Vec<String>> 
 		match names {
 			[] => (),
 			[_] => return Ok(yaml_names(root, names)),
-			_ => bail!(
+			_ => bail!(tr!(
 				"Выберите выход из списка {}",
+				"Select an upstream from {}",
+				"请从 {} 中选择出口",
 				yaml_names(root, names).join(", ")
-			),
+			)),
 		}
 	}
 	if (selection.is_empty() || selection.contains(&"direct"))
@@ -725,9 +735,11 @@ fn login(item: &mut Value, values: &Values) -> Result<()> {
 
 fn ssh(values: &Values, name: &str) -> Result<Value> {
 	let get = |k| value(values, k);
-	let port = required(values, "port")?
-		.parse::<u16>()
-		.context("Проверьте порт SSH")?;
+	let port = required(values, "port")?.parse::<u16>().context(t(
+		"Проверьте порт SSH",
+		"Check the SSH port",
+		"请检查 SSH 端口",
+	))?;
 	let mut item = json!({"name":name,"type":"ssh","host":required(values,"host")?,
 		"username":required(values,"username")?,"port":port});
 	if get("keyMode") == "agent" {
@@ -740,7 +752,11 @@ fn ssh(values: &Values, name: &str) -> Result<Value> {
 	}
 	ensure!(
 		get("knownHosts").is_empty() || get("serverHostKey").is_empty(),
-		"Укажите known_hosts или ключ хоста"
+		t(
+			"Укажите known_hosts или ключ хоста",
+			"Specify known_hosts or a host key",
+			"请指定 known_hosts 或主机密钥"
+		)
 	);
 	for key in ["knownHosts", "serverHostKey"] {
 		if !get(key).is_empty() {
@@ -753,12 +769,20 @@ fn ssh(values: &Values, name: &str) -> Result<Value> {
 fn reverse(root: &mut Value, names: &[String], values: &Values, name: &str) -> Result<()> {
 	let rule = json!({"listen":required(values,"listen")?,"target":required(values,"target")?});
 	if value(values, "reuse") == "existing" {
-		let index = names
-			.iter()
-			.position(|v| v == name)
-			.context("Не найден SSH-выход с таким именем")?;
+		let index = names.iter().position(|v| v == name).context(t(
+			"Не найден SSH-выход с таким именем",
+			"No SSH upstream with this name",
+			"找不到此名称的 SSH 出口",
+		))?;
 		let existing = &mut root["upstreams"][index];
-		ensure!(existing["type"] == "ssh", "Выход {name} не использует SSH");
+		ensure!(
+			existing["type"] == "ssh",
+			tr!(
+				"Выход {name} не использует SSH",
+				"Upstream {name} does not use SSH",
+				"出口 {name} 未使用 SSH"
+			)
+		);
 		append(existing, "reverse", rule)
 	} else {
 		let mut item = ssh(values, name)?;
@@ -770,14 +794,29 @@ fn reverse(root: &mut Value, names: &[String], values: &Values, name: &str) -> R
 fn add_bot(root: &mut Value, names: &[String], v: &Values) -> Result<()> {
 	ensure!(
 		!names.is_empty() || root.get("server").is_some() || root.get("listeners").is_some(),
-		"Сначала настройте вход или туннель"
+		t(
+			"Сначала настройте вход или туннель",
+			"Set up a listener or tunnel first",
+			"请先配置入口或隧道"
+		)
 	);
-	ensure!(root["telegram"].is_null(), "В этом профиле уже есть бот");
+	ensure!(
+		root["telegram"].is_null(),
+		t(
+			"В этом профиле уже есть бот",
+			"This profile already has a bot",
+			"此配置已有机器人"
+		)
+	);
 	let admins = list(required(v, "admins")?)
 		.into_iter()
 		.map(str::parse::<i64>)
 		.collect::<std::result::Result<Vec<_>, _>>()
-		.context("Проверьте ID администраторов")?;
+		.context(t(
+			"Проверьте ID администраторов",
+			"Check the admin IDs",
+			"请检查管理员 ID",
+		))?;
 	let mut bot = json!({"token":required(v,"token")?, "admins":admins});
 	if !value(v, "instance").is_empty() {
 		bot["instanceName"] = json!(value(v, "instance"));
@@ -803,14 +842,24 @@ fn plain_dns(v: &Values, name: &str, via: &[String], smart: bool) -> Result<Valu
 		let domains = list(value(v, "domains"));
 		ensure!(
 			!profiles.is_empty() || !domains.is_empty(),
-			"Укажите домены или готовые профили"
+			t(
+				"Укажите домены или готовые профили",
+				"Specify domains or predefined profiles",
+				"请指定域名或预设配置"
+			)
 		);
-		let sni = required(v, "sni")?
-			.parse::<SocketAddr>()
-			.context("Проверьте адрес SNI")?;
+		let sni = required(v, "sni")?.parse::<SocketAddr>().context(t(
+			"Проверьте адрес SNI",
+			"Check the SNI address",
+			"请检查 SNI 地址",
+		))?;
 		ensure!(
 			sni.ip().to_canonical().is_loopback() || !allow.is_empty(),
-			"Для сетевого SNI укажите разрешённые сети"
+			t(
+				"Для сетевого SNI укажите разрешённые сети",
+				"Specify allowed networks for non-local SNI",
+				"请为非本地 SNI 指定允许的网络"
+			)
 		);
 		item["sni"] = json!({"listen":sni});
 		if !allow.is_empty() {
@@ -825,22 +874,42 @@ fn plain_dns(v: &Values, name: &str, via: &[String], smart: bool) -> Result<Valu
 fn telegram_web(root: &mut Value, names: &[String], v: &Values, name: &str) -> Result<Value> {
 	let get = |key| value(v, key);
 	let req = |key| required(v, key);
-	let domain = spec::normalize_domain(get("domain"))
-		.context("Укажите домен Telegram WEB без схемы, пути и порта")?;
+	let domain = spec::normalize_domain(get("domain")).context(t(
+		"Укажите домен Telegram WEB без схемы, пути и порта",
+		"Enter the Telegram WEB domain without a scheme, path or port",
+		"请输入不含协议、路径和端口的 Telegram WEB 域名",
+	))?;
 	let key_name = req("keyName")?;
 	ensure!(
 		get("secret").is_empty() || spec::valid_telegram_web_secret(get("secret")),
-		"Секрет должен начинаться с dd, за которым следуют 32 шестнадцатеричные цифры"
+		t(
+			"Секрет должен начинаться с dd, за которым следуют 32 шестнадцатеричные цифры",
+			"The secret must start with dd followed by 32 hexadecimal digits",
+			"密钥必须以 dd 开头，后跟 32 位十六进制数字"
+		)
 	);
-	let listen = get("listen")
-		.parse::<SocketAddr>()
-		.context("Проверьте адрес и порт входа Telegram WEB")?;
-	ensure!(listen.port() != 0, "Порт входа должен быть больше нуля");
+	let listen = get("listen").parse::<SocketAddr>().context(t(
+		"Проверьте адрес и порт входа Telegram WEB",
+		"Check the Telegram WEB listener address and port",
+		"请检查 Telegram WEB 入口地址和端口",
+	))?;
+	ensure!(
+		listen.port() != 0,
+		t(
+			"Порт входа должен быть больше нуля",
+			"Listener port must be greater than zero",
+			"入口端口必须大于零"
+		)
+	);
 
 	let tls = match req("tlsMode")? {
 		"auto" => json!({"mode":"auto"}),
 		"manual" => json!({"mode":"manual","cert":req("cert")?,"key":req("key")?}),
-		_ => bail!("Выберите режим TLS"),
+		_ => bail!(t(
+			"Выберите режим TLS",
+			"Select a TLS mode",
+			"请选择 TLS 模式"
+		)),
 	};
 	let site = if get("siteMode") == "directory" {
 		json!({"directory":req("directory")?})
@@ -857,12 +926,20 @@ fn telegram_web(root: &mut Value, names: &[String], v: &Values, name: &str) -> R
 		"existing" => {
 			ensure!(
 				!names.is_empty(),
-				"В профиле нет выходов. Выберите прямой выход или SSH"
+				t(
+					"В профиле нет выходов. Выберите прямой выход или SSH",
+					"No upstreams in this profile. Choose direct or SSH",
+					"此配置没有出口。请选择直连或 SSH"
+				)
 			);
 			let selection = list(get("via"));
 			ensure!(
 				selection.iter().all(|n| names.iter().any(|name| name == n)),
-				"Выберите выходы из профиля"
+				t(
+					"Выберите выходы из профиля",
+					"Select upstreams from the profile",
+					"请从配置中选择出口"
+				)
 			);
 			routes(root, names, get("via"))?
 		}
@@ -870,12 +947,16 @@ fn telegram_web(root: &mut Value, names: &[String], v: &Values, name: &str) -> R
 			if let Some(i) = names.iter().position(|n| n == "direct") {
 				ensure!(
 					root["upstreams"][i]["type"] == "direct",
-					"Имя direct уже занято другим выходом"
+					t(
+						"Имя direct уже занято другим выходом",
+						"Another upstream already uses the name direct",
+						"其他出口已使用名称 direct"
+					)
 				);
 			}
 			routes(root, names, "direct")?
 		}
-		_ => bail!("Выберите выход"),
+		_ => bail!(t("Выберите выход", "Select an upstream", "请选择出口")),
 	};
 	let mut item = json!({
 		"name":name, "type":"telegramWeb", "domain":domain, "listen":listen,
@@ -892,7 +973,13 @@ fn telegram_web(root: &mut Value, names: &[String], v: &Values, name: &str) -> R
 				.parse::<usize>()
 				.ok()
 				.filter(|n| (1..=max).contains(n))
-				.with_context(|| format!("Для поля {key} укажите число от 1 до {max}"))?;
+				.with_context(|| {
+					tr!(
+						"Для поля {key} укажите число от 1 до {max}",
+						"Enter a number from 1 to {max} for {key}",
+						"请为 {key} 输入 1 到 {max} 之间的数字"
+					)
+				})?;
 			item["limits"][key] = json!(n);
 		}
 	}
@@ -923,7 +1010,11 @@ fn configure(root: &mut Value, id: &str, v: &Values, names: &[String]) -> Result
 		add_upstream(root, names, ssh(v, name)?)?;
 		ensure!(
 			!get("socks").is_empty() || !get("http").is_empty(),
-			"Нужен хотя бы один локальный порт"
+			t(
+				"Нужен хотя бы один локальный порт",
+				"At least one local port is required",
+				"至少需要一个本地端口"
+			)
 		);
 		for (key, kind) in [("socks", "socks5"), ("http", "http")] {
 			if !get(key).is_empty() {
@@ -985,12 +1076,16 @@ fn configure(root: &mut Value, id: &str, v: &Values, names: &[String]) -> Result
 				if !get("maxSize").is_empty() {
 					ensure!(
 						root.get("cache").is_none(),
-						"Настройки кеша уже заданы в YAML"
+						t(
+							"Настройки кеша уже заданы в YAML",
+							"Cache settings are already defined in the YAML",
+							"YAML 中已指定缓存设置"
+						)
 					);
 					root["cache"] = json!({"enabled":true,"maxSize":get("maxSize")});
 				}
 			}
-			_ => bail!("Неизвестный сценарий"),
+			_ => bail!(t("Неизвестный сценарий", "Unknown scenario", "未知场景")),
 		}
 	}
 	append(root, "listeners", item)
@@ -1011,9 +1106,21 @@ pub fn build_profile(
 	} else {
 		let layout = engine::describe_profile(&engine::document(existing)?, disabled)?;
 		// В YAML сохраняем исходные ссылки на переменные окружения, а не значения секретов.
-		let doc = noyalib::from_str::<Value>(existing)
-			.map_err(|_| anyhow::anyhow!("Проверьте YAML в редакторе"))?;
-		ensure!(doc.is_object(), "Ожидается конфигурация YAML");
+		let doc = noyalib::from_str::<Value>(existing).map_err(|_| {
+			anyhow::anyhow!(t(
+				"Проверьте YAML в редакторе",
+				"Check the YAML in the editor",
+				"请在编辑器中检查 YAML"
+			))
+		})?;
+		ensure!(
+			doc.is_object(),
+			t(
+				"Ожидается конфигурация YAML",
+				"Expected a YAML configuration",
+				"需要 YAML 配置"
+			)
+		);
 		(
 			doc,
 			layout.exits.into_iter().map(|(name, _)| name).collect(),
@@ -1055,13 +1162,28 @@ pub fn external_profile(yaml: &str, disabled: &[String]) -> Result<Vec<String>> 
 
 pub fn import(alias: &str) -> Result<Values> {
 	use std::io::Read;
-	let home = std::env::home_dir().context("Укажите домашний каталог")?;
+	let home = std::env::home_dir().context(t(
+		"Укажите домашний каталог",
+		"Set the home directory",
+		"请设置主目录",
+	))?;
 	let mut file = String::new();
 	std::fs::File::open(home.join(".ssh/config"))
-		.context("Не удалось открыть ~/.ssh/config")?
+		.context(t(
+			"Не удалось открыть ~/.ssh/config",
+			"Could not open ~/.ssh/config",
+			"无法打开 ~/.ssh/config",
+		))?
 		.take(1024 * 1024 + 1)
 		.read_to_string(&mut file)?;
-	ensure!(file.len() <= 1024 * 1024, "Файл ~/.ssh/config больше 1 MiB");
+	ensure!(
+		file.len() <= 1024 * 1024,
+		t(
+			"Файл ~/.ssh/config больше 1 MiB",
+			"File ~/.ssh/config exceeds 1 MiB",
+			"文件 ~/.ssh/config 超过 1 MiB"
+		)
+	);
 	ssh_host(&home, &file, alias.trim())
 }
 
@@ -1104,7 +1226,14 @@ fn ssh_excluded(pattern: &str, alias: &str) -> bool {
 
 // Импортируем только явно названный Host. Match, Include и команды не выполняем.
 fn ssh_host(home: &Path, text: &str, alias: &str) -> Result<Values> {
-	ensure!(!alias.is_empty(), "Введите имя Host из ~/.ssh/config");
+	ensure!(
+		!alias.is_empty(),
+		t(
+			"Введите имя Host из ~/.ssh/config",
+			"Enter a Host name from ~/.ssh/config",
+			"请输入 ~/.ssh/config 中的 Host 名称"
+		)
+	);
 	let mut values = Values::new();
 	let mut selected = false;
 	let mut found = false;
@@ -1145,14 +1274,24 @@ fn ssh_host(home: &Path, text: &str, alias: &str) -> Result<Values> {
 		};
 		let value = ssh_value(value)
 			.filter(|v| !v.is_empty() && !v.contains(['$', '%', '`', '"']))
-			.with_context(|| format!("Параметр {key} нужно указать вручную"))?;
+			.with_context(|| {
+				tr!(
+					"Параметр {key} нужно указать вручную",
+					"Set {key} manually",
+					"请手动设置 {key}"
+				)
+			})?;
 		let item = if field == "privateKey" {
 			if let Some(suffix) = value.strip_prefix("~/") {
 				home.join(suffix).display().to_string()
 			} else {
 				ensure!(
 					Path::new(value).is_absolute(),
-					"Укажите абсолютный путь к ключу вручную"
+					t(
+						"Укажите абсолютный путь к ключу вручную",
+						"Enter the absolute key path manually",
+						"请手动输入密钥的绝对路径"
+					)
 				);
 				value.to_owned()
 			}
@@ -1161,7 +1300,14 @@ fn ssh_host(home: &Path, text: &str, alias: &str) -> Result<Values> {
 		};
 		values.entry(field.into()).or_insert(item);
 	}
-	ensure!(found, "Такой Host отсутствует в ~/.ssh/config");
+	ensure!(
+		found,
+		t(
+			"Такой Host отсутствует в ~/.ssh/config",
+			"Host not found in ~/.ssh/config",
+			"~/.ssh/config 中没有此 Host"
+		)
+	);
 	values.entry("host".into()).or_insert(alias.into());
 	values.entry("port".into()).or_insert("22".into());
 	Ok(values)

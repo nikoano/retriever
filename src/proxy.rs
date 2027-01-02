@@ -661,6 +661,7 @@ async fn forward(
 // TCP-проба создала бы клиентскую сессию, а в туннеле ещё и подключение к цели.
 #[cfg(target_os = "linux")]
 pub fn healthcheck(addrs: &[SocketAddr], udp: bool) -> Result<()> {
+	use crate::language::t;
 	use std::{collections::HashMap, fmt::Write, io::BufRead};
 	let (tables, state) = if udp {
 		(["/proc/self/net/udp", "/proc/self/net/udp6"], "07")
@@ -694,14 +695,20 @@ pub fn healthcheck(addrs: &[SocketAddr], udp: bool) -> Result<()> {
 				&& fields.nth(1) == Some(state)
 				&& let Some(addr) = pending.remove(local)
 			{
-				println!("{addr}: listening");
+				println!(
+					"{addr}: {}",
+					t("принимает подключения", "listening", "正在监听")
+				);
 				if pending.is_empty() {
 					break;
 				}
 			}
 		}
 		if let Some(addr) = pending.values().next() {
-			bail!("{addr}: not listening");
+			bail!(
+				"{addr}: {}",
+				t("порт не прослушивается", "not listening", "未监听")
+			);
 		}
 	}
 	Ok(())

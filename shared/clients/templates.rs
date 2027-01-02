@@ -53,11 +53,18 @@ impl Output {
 		self.preview != self.content
 	}
 	pub fn save(&self, path: &Path) -> Result<()> {
-		let mut tmp = tempfile::NamedTempFile::new_in(path.parent().context("Проверьте путь")?)?;
+		let mut tmp = tempfile::NamedTempFile::new_in(path.parent().context(t(
+			"Проверьте путь",
+			"Check the path",
+			"请检查路径",
+		))?)?;
 		tmp.write_all(self.content.as_bytes())?;
 		tmp.as_file().sync_all()?;
-		tmp.persist_noclobber(path)
-			.context("Укажите новое имя файла")?;
+		tmp.persist_noclobber(path).context(t(
+			"Укажите новое имя файла",
+			"Specify a new file name",
+			"请指定新文件名",
+		))?;
 		Ok(())
 	}
 }
@@ -129,7 +136,11 @@ impl Target {
 		};
 		let proxy = proxy.as_ref().map(|u| u.as_str().trim_end_matches('/'));
 		if self == Self::Environment {
-			let url = proxy.context("Укажите HTTP(S)-прокси")?;
+			let url = proxy.context(t(
+				"Укажите HTTP(S)-прокси",
+				"Specify an HTTP(S) proxy",
+				"请指定 HTTP(S) 代理",
+			))?;
 			let mut sh = String::new();
 			let mut ps = String::new();
 			for (key, value) in [
@@ -158,13 +169,21 @@ impl Target {
 						.unwrap()
 						.chars()
 						.all(|c| c.is_ascii_alphanumeric() || ".-_[]:".contains(c)),
-				"Для сервера укажите домен HTTPS без пути"
+				t(
+					"Для сервера укажите домен HTTPS без пути",
+					"Specify the server HTTPS domain without a path",
+					"请指定不含路径的服务器 HTTPS 域名"
+				)
 			);
 		}
 		if self == Self::Engine {
 			ensure!(
 				proxy.is_some() || url.is_some(),
-				"Нужен адрес зеркала или прокси"
+				t(
+					"Нужен адрес зеркала или прокси",
+					"Mirror or proxy address required",
+					"需要镜像或代理地址"
+				)
 			);
 			let mut config = json!({});
 			if let Some(url) = url {
@@ -182,7 +201,7 @@ impl Target {
 			);
 			return Ok(out);
 		}
-		let url = url.context("Укажите зеркало")?;
+		let url = url.context(t("Укажите зеркало", "Specify a mirror", "请指定镜像"))?;
 		let base = url.as_str().trim_end_matches('/');
 		let host = base.strip_prefix("https://").unwrap();
 		let basic = STANDARD.encode(format!("reader:{pass}"));
@@ -195,7 +214,11 @@ impl Target {
 					.all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c))
 				&& !param.contains("..")
 				&& !param.starts_with(['.', '-']),
-			"Проверьте имя источника или версию"
+			t(
+				"Проверьте имя источника или версию",
+				"Check source name or version",
+				"请检查来源名称或版本"
+			)
 		);
 		match self {
 			Self::BuildKit => {
@@ -292,7 +315,14 @@ impl Target {
 				add("pod-spec.yaml", pod);
 			}
 			Self::Helm | Self::Argo => {
-				ensure!(!param.is_empty(), "Укажите ключ из mirror.sources.helm");
+				ensure!(
+					!param.is_empty(),
+					t(
+						"Укажите ключ из mirror.sources.helm",
+						"Specify a key from mirror.sources.helm",
+						"请指定 mirror.sources.helm 中的键"
+					)
+				);
 				let repo = format!("{base}/helm/{param}/");
 				if self == Self::Helm {
 					add(
@@ -322,7 +352,11 @@ impl Target {
 			Self::Debian | Self::Ubuntu => {
 				ensure!(
 					!param.is_empty(),
-					"Укажите кодовое имя выпуска Debian или Ubuntu"
+					t(
+						"Укажите кодовое имя выпуска Debian или Ubuntu",
+						"Specify the Debian or Ubuntu release codename",
+						"请指定 Debian 或 Ubuntu 发行版代号"
+					)
 				);
 				let distro = if self == Self::Debian {
 					"debian"
@@ -347,7 +381,11 @@ impl Target {
 					!param.is_empty()
 						&& param.split('.').count() == 2
 						&& param.split('.').all(|s| s.parse::<u16>().is_ok()),
-					"Укажите версию Alpine в формате 3.24"
+					t(
+						"Укажите версию Alpine в формате 3.24",
+						"Specify the Alpine version in the format 3.24",
+						"请按 3.24 的格式指定 Alpine 版本"
+					)
 				);
 				add(
 					"/etc/apk/repositories",
@@ -360,7 +398,11 @@ impl Target {
 				if auth {
 					ensure!(
 						!pass.contains(['$', '#', ';', '\\']),
-						"Пароль содержит специальные символы DNF"
+						t(
+							"Пароль содержит специальные символы DNF",
+							"Password contains special DNF characters",
+							"密码包含 DNF 特殊字符"
+						)
 					);
 					text += &format!("username=reader\npassword={pass}\n");
 				}

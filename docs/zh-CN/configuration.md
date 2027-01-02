@@ -196,7 +196,7 @@ SmartDNS 为可选项。去掉示例中的 `smartDns` 后，其余四个域名�
 
 在 Desktop 或终端向导 `retriever setup` 中，**Telegram WEB** 可设置公开网站、TLS、传输方式和限制。出口可选择直连、新建 SSH 或已有出口。新建 SSH 出口的队列允许 512 个请求，使用已有出口时保留原来的连接池设置。第一个密钥默认命名为 `main`，密钥值留空时自动生成。
 
-终端中的 **Telegram WEB · доступы и QR-коды** 显示运行中进程的有效密钥，包括临时配置。草稿中的更改不会影响此列表。离线时可从草稿获取链接。如果检测到相同地址和域名的入口使用不同密钥列表，则禁止导出。Linux 仅允许同一网络命名空间中的进程所有者和 root 操作。Tab 切换全屏二维码，C 通过 OSC 52 请求复制到剪贴板，Enter 或 Esc 隐藏凭据。[机器人](telegram.md#telegram-web)也提供模板和连接链接。
+终端中的 **Telegram WEB · 访问权限与二维码** 显示运行中进程的有效密钥，包括临时配置。草稿中的更改不会影响此列表。离线时可从草稿获取链接。如果检测到相同地址和域名的入口使用不同密钥列表，则禁止导出。Linux 仅允许同一网络命名空间中的进程所有者和 root 操作。Tab 切换全屏二维码，C 通过 OSC 52 请求复制到剪贴板，Enter 或 Esc 隐藏凭据。[机器人](telegram.md#telegram-web)也提供模板和连接链接。
 
 `TG_WEB_DOMAIN` 是专用域名，不含协议和端口。公网 TCP 443 必须指向 TLS 监听地址，该地址可以与[其他入口共用](#共用-tls-端口)。`tls.mode: auto` 使用 `domain` 申请证书，手动模式需要 `cert` 和 `key`。普通请求由 `site` 处理。网站与 WEB 同源，`site.directory` 中只能放置可信文件。
 
@@ -439,11 +439,11 @@ DoH 失败时，当前出口不会回退到系统 DNS。如果明确将 `direct`
 
 [统计面板](dashboard.md)使用单独的端口。可通过 `dashboard.listen`、`RETR_DASHBOARD__LISTEN` 或 `--dashboard-listen 127.0.0.1:9091` 设置。浏览器页面位于 `/stats`，数据快照位于 `/stats.json`。面板有自己的 `auth` 和 `tls` 设置。如果未指定用户名和密码，能访问该端口的任何人都可以读取统计信息。启用 Hub 后，面板监听非回环地址时必须设置 `dashboard.auth.password`。只设置 `password` 时，任意用户名配合正确的密码都能通过认证。只设置 `username` 时，必须使用指定用户名和空密码。建议设置密码并配置 TLS 或在网络层限制访问。
 
-在 Telegram 中，点击 **Статистика**（统计）查看汇总信息，或点击 **Выходы**（出口）查看出口状态。使用机器人或面板不会自动启用 `/metrics`。
+在 Telegram 中，点击 **统计**查看汇总信息，或点击 **出口**查看出口状态。使用机器人或面板不会自动启用 `/metrics`。
 
 ### 多实例监控与管理
 
-可在 `management` 中单独或同时启用 [Hub 和 Agent](management.md)。两者默认均关闭。Hub 网页面板保持只读。若 Agent 已授权，管理员可以在 [Hub 的 Telegram 机器人](telegram.md)中点击 **Экземпляры**（实例），然后选择客户端。即使 Hub 不可达，其他服务仍会继续运行。
+可在 `management` 中单独或同时启用 [Hub 和 Agent](management.md)。两者默认均关闭。Hub 网页面板保持只读。若 Agent 已授权，管理员可以在 [Hub 的 Telegram 机器人](telegram.md)中点击 **实例**，然后选择客户端。即使 Hub 不可达，其他服务仍会继续运行。
 
 - `hub.listen` 指定用于接收报告和轮询任务的端口。监听非回环地址时需要配置 `hub.tls`。`hub.clients` 可配置 1–256 个 Agent，每个 Agent 的 `name` 和 `token` 都必须唯一。
 - `agent.url` 是不含路径的 HTTPS 地址，例如 `https://hub.example.org:9200`。`agent.token` 应填写 `hub.clients` 中对应的令牌。使用私有 CA 时，可在 `agent.caFile` 中指定其 PEM 文件路径。`agent.via` 设置出口的使用顺序。直连需要配置 `type: direct` 出口。

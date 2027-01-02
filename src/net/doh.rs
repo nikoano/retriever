@@ -1,4 +1,5 @@
 use super::{Exit, exchange, public, tls};
+use crate::tr;
 use anyhow::{Context, Result, ensure};
 use axum::body::{Body, to_bytes};
 use hickory_proto::{
@@ -327,7 +328,12 @@ impl Resolver {
 			.iter()
 			.filter(|v| v.is_some_and(|t| t > Instant::now()))
 			.count();
-		format!("DoH: {last}, пауза {blocked}/{}", self.servers.len())
+		tr!(
+			"DoH: {last}, пауза {blocked}/{}",
+			"DoH: {last}, paused {blocked}/{}",
+			"DoH: {last}，已暂停 {blocked}/{}",
+			self.servers.len()
+		)
 	}
 
 	pub(super) fn new(servers: Arc<[Endpoint]>) -> Self {

@@ -52,9 +52,10 @@ fn check_page(page: &Page) {
 #[test]
 fn templates_are_literal_cancelable_and_complete() {
 	for (label, _) in TEMPLATES {
+		let label = label();
 		let mut w = wizard("{}");
 		click(&mut w, &["Шаблоны", label]);
-		if *label == "Telegram WEB" {
+		if label == "Telegram WEB" {
 			w.input("web.example.org");
 			click(
 				&mut w,
@@ -395,12 +396,12 @@ fn rejected_changes_keep_the_original_value() {
 	let levels = DEPTH - 2;
 	let fragment = format!("{}x{}", "[".repeat(levels), "]".repeat(levels));
 	assert!(parse(&fragment).is_ok());
-	assert!(w.input(&fragment).text.contains(LIMIT));
+	assert!(w.input(&fragment).text.contains(limit()));
 	assert!(w.waiting());
 	assert_eq!(w.value()["telegram"]["admins"][0].as_u64(), Some(42));
 	let mut w = wizard("socks: {listen: SECRET}");
 	click(&mut w, &["socks", "listen", "Ввести значение"]);
-	assert!(w.input(&"x".repeat(MAX_BYTES)).text.contains(LIMIT));
+	assert!(w.input(&"x".repeat(MAX_BYTES)).text.contains(limit()));
 	assert_eq!(w.value()["socks"]["listen"].as_str(), Some("SECRET"));
 }
 
@@ -817,4 +818,29 @@ fn dedicated_sources_have_names_modes_and_typed_settings() {
 		w.value()["mirror"]["sources"]["oci"]["registry"]["auth"]["mode"].as_str(),
 		Some("passthrough")
 	);
+}
+
+#[test]
+fn web_template_values_survive_language_switches() {
+	use crate::language::Language;
+	let mut w = wizard("{}");
+	Language::En.sync_scope(|| {
+		click(&mut w, &["Templates", "Telegram WEB"]);
+		assert!(w.input("https://invalid").text.contains("Enter a domain"));
+		w.input("web.example.org");
+		click(&mut w, &["auto", "Custom directory"]);
+		w.input("/srv/public");
+	});
+	Language::Zh.sync_scope(|| {
+		click(&mut w, &["https-lanes", "直连", "默认值"]);
+		assert!(w.page().text.contains("草稿"));
+	});
+	let root = w.value();
+	assert_eq!(root["upstreams"][0]["type"].as_str(), Some("direct"));
+	assert_eq!(
+		root["listeners"][0]["site"]["directory"].as_str(),
+		Some("/srv/public")
+	);
+	assert!(root["listeners"][0].get("limits").is_none());
+	noyalib::from_value::<crate::config::Config>(root).unwrap();
 }

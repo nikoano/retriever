@@ -1,3 +1,4 @@
+use crate::{language::t, tr};
 mod history;
 mod profiles;
 mod snapshot;
@@ -241,7 +242,12 @@ impl Rules {
 				entry.route,
 				explain.then(|| {
 					let wildcard = if name.starts_with('.') { "*" } else { "" };
-					format!("домен {wildcard}{name}, {}", entry.origin)
+					tr!(
+						"домен {wildcard}{name}, {}",
+						"domain {wildcard}{name}, {}",
+						"域名 {wildcard}{name}，{}",
+						entry.origin
+					)
 				}),
 			);
 		}
@@ -249,7 +255,14 @@ impl Rules {
 			if let Some((network, entry)) = current.cidr(ip) {
 				return (
 					entry.route,
-					explain.then(|| format!("сеть {network}, {}", entry.origin)),
+					explain.then(|| {
+						tr!(
+							"сеть {network}, {}",
+							"network {network}, {}",
+							"网段 {network}，{}",
+							entry.origin
+						)
+					}),
 				);
 			}
 			if let Some(code) = self
@@ -260,13 +273,19 @@ impl Rules {
 			{
 				return (
 					entry.route,
-					explain.then(|| format!("страна {code}, GeoIP")),
+					explain.then(|| {
+						tr!(
+							"страна {code}, GeoIP",
+							"country {code}, GeoIP",
+							"国家/地区 {code}，GeoIP"
+						)
+					}),
 				);
 			}
 		}
 		(
 			self.config.default,
-			explain.then(|| "по умолчанию".to_owned()),
+			explain.then(|| t("по умолчанию", "default", "默认").to_owned()),
 		)
 	}
 
@@ -316,14 +335,20 @@ impl Rules {
 		let state = self.state.read().unwrap();
 		let s = &state.snapshot;
 		let result = if state.failed {
-			"ошибка, сохранены предыдущие правила"
+			t(
+				"ошибка, сохранены предыдущие правила",
+				"failed, previous rules retained",
+				"更新失败，保留原规则",
+			)
 		} else if state.cached {
-			"из кеша"
+			t("из кеша", "cached", "来自缓存")
 		} else {
-			"успешно"
+			t("успешно", "success", "成功")
 		};
-		let mut text = format!(
+		let mut text = tr!(
 			"SmartDNS · по умолчанию {}\nДоменов {} · сетей {} · стран {}\nПроверка {} ({result}) · успех {} · изменение правил {}",
+			"SmartDNS · default {}\nDomains {} · networks {} · countries {}\nChecked {} ({result}) · success {} · rules changed {}",
+			"SmartDNS · 默认 {}\n域名 {} · 网段 {} · 国家/地区 {}\n检查 {}（{result}）· 成功 {} · 规则更改 {}",
 			self.config.default,
 			s.domains.len(),
 			s.cidrs.len(),

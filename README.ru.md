@@ -17,6 +17,62 @@
 
 [Установка](#установка) · [Быстрый старт](#быстрый-старт) · [Прокси и VPN](#прокси-и-vpn) · [Зеркала](#зеркала-репозиториев) · [Инструменты](#настройка-инструментов-разработки) · [Управление](#управление-и-мониторинг) · [Архитектура](#как-устроен-retriever) · [Сравнение](#сравнение-с-другими-решениями) · [Справочник](#справочник-и-разработка)
 
+<p align="center">
+	<a href="assets/screenshots/ru/desktop-stats.webp"><img src="assets/screenshots/ru/desktop-stats.webp" width="720" alt="Retriever Desktop в Linux. Трафик за минуту и активные подключения по входам"></a>
+</p>
+
+<details>
+<summary><strong>Другие интерфейсы · Desktop, Android, CLI, TUI, веб-панель и Telegram</strong></summary>
+
+**[Desktop](desktop/README.md)** · Обзор, профили и мастер настройки
+
+<p align="center">
+	<a href="assets/screenshots/ru/desktop-home.webp"><img src="assets/screenshots/ru/desktop-home.webp" width="720" alt="Обзор Desktop. Входы SOCKS5, HTTP и зеркала, выбранный выход"></a>
+</p>
+
+<p align="center">
+	<a href="assets/screenshots/ru/desktop-profiles.webp"><img src="assets/screenshots/ru/desktop-profiles.webp" width="48%" alt="Сохранённые профили Desktop и импорт подключений"></a>
+	<a href="assets/screenshots/ru/desktop-wizard.webp"><img src="assets/screenshots/ru/desktop-wizard.webp" width="48%" alt="Мастер Desktop с шаблонами подключений"></a>
+</p>
+
+**[Android](android/README.md)** · Локальный прокси и выбор приложений для VPN
+
+<p align="center">
+	<a href="assets/screenshots/ru/android-home.webp"><img src="assets/screenshots/ru/android-home.webp" width="240" alt="Локальный прокси на Android и счётчики трафика за сеанс"></a>
+	<a href="assets/screenshots/ru/android-apps.webp"><img src="assets/screenshots/ru/android-apps.webp" width="240" alt="Выбор приложений Android для маршрутизации через VPN"></a>
+</p>
+
+**CLI** · Версия, проверка конфигурации и портов
+
+<p align="center">
+	<a href="assets/screenshots/ru/cli.webp"><img src="assets/screenshots/ru/cli.webp" width="720" alt="Вывод CLI с версией, результатами проверки конфигурации и состоянием портов"></a>
+</p>
+
+**[TUI](docs/install.md#терминальный-интерфейс)** · Главное меню и статистика в реальном времени
+
+<p align="center">
+	<a href="assets/screenshots/ru/tui-menu.webp"><img src="assets/screenshots/ru/tui-menu.webp" width="720" alt="Меню терминала с настройками, диагностикой и управлением службой"></a>
+</p>
+
+<p align="center">
+	<a href="assets/screenshots/ru/tui-stats.webp"><img src="assets/screenshots/ru/tui-stats.webp" width="720" alt="Графики трафика, подключений, нагрузки на процессор и памяти в терминале"></a>
+</p>
+
+**Веб-панель** · Трафик и подключения
+
+<p align="center">
+	<a href="assets/screenshots/ru/web.webp"><img src="assets/screenshots/ru/web.webp" width="720" alt="График трафика и состояние входов и выходов на веб-панели"></a>
+</p>
+
+**[Telegram](docs/telegram.md)** · Превью главного меню и отчёта Hub на тестовых данных
+
+<p align="center">
+	<a href="assets/screenshots/ru/bot-menu.webp"><img src="assets/screenshots/ru/bot-menu.webp" width="320" alt="Превью главного меню бота Telegram со статистикой подключений и кнопками управления"></a>
+	<a href="assets/screenshots/ru/bot-instances.webp"><img src="assets/screenshots/ru/bot-instances.webp" width="320" alt="Превью ответа бота Telegram со статистикой Hub и отчётами двух агентов"></a>
+</p>
+
+</details>
+
 ## Установка
 
 [Приложения](#приложения) · [Служба Linux](#служба-linux) · [Бинарник](#бинарник-linux-без-установки) · [Docker и Podman](#docker-и-podman) · [Compose](#docker-compose) · [Kubernetes](#kubernetes) · [Исходники](#сборка-из-исходников)

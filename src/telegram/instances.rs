@@ -3,26 +3,52 @@ use crate::{
 	dashboard::Sample,
 	management::{Hub, Instance, Report},
 };
+use crate::{language::t, tr};
 use std::{collections::BTreeMap, sync::Arc};
 
 const PER_PAGE: usize = 6;
 
 fn elapsed(seconds: u64) -> String {
 	match seconds {
-		0..60 => format!("{seconds} с"),
-		60..3600 => format!("{} мин. {} с", seconds / 60, seconds % 60),
-		3600..86400 => format!("{} ч. {} мин.", seconds / 3600, seconds % 3600 / 60),
-		_ => format!("{} д. {} ч.", seconds / 86400, seconds % 86400 / 3600),
+		0..60 => tr!("{seconds} с", "{seconds} s", "{seconds} 秒"),
+		60..3600 => tr!(
+			"{} мин. {} с",
+			"{} min {} s",
+			"{} 分 {} 秒",
+			seconds / 60,
+			seconds % 60
+		),
+		3600..86400 => tr!(
+			"{} ч. {} мин.",
+			"{} h {} min",
+			"{} 小时 {} 分",
+			seconds / 3600,
+			seconds % 3600 / 60
+		),
+		_ => tr!(
+			"{} д. {} ч.",
+			"{} d {} h",
+			"{} 天 {} 小时",
+			seconds / 86400,
+			seconds % 86400 / 3600
+		),
 	}
 }
 
 fn status(instance: &Instance) -> (&'static str, &'static str) {
 	match instance.state {
-		"online" => ("🟢", "в сети"),
-		"idle" => ("💤", "простой"),
-		"stale" => ("🟡", "данные устарели"),
-		"offline" => ("🔴", "нет связи"),
-		_ => ("⚪", "ожидается первый отчёт"),
+		"online" => ("🟢", t("в сети", "online", "在线")),
+		"idle" => ("💤", t("простой", "idle", "空闲")),
+		"stale" => ("🟡", t("данные устарели", "stale", "数据已过期")),
+		"offline" => ("🔴", t("нет связи", "offline", "离线")),
+		_ => (
+			"⚪",
+			t(
+				"ожидается первый отчёт",
+				"waiting for first report",
+				"等待首次上报",
+			),
+		),
 	}
 }
 
@@ -30,7 +56,7 @@ fn last_seen(instance: &Instance) -> String {
 	let (icon, label) = status(instance);
 	let seen = instance
 		.last_seen_secs
-		.map(|s| format!(" · {} назад", elapsed(s)))
+		.map(|s| tr!(" · {} назад", " · {} ago", " · {}前", elapsed(s)))
 		.unwrap_or_default();
 	format!("{icon} {} · {label}{seen}", instance.name)
 }
@@ -45,11 +71,14 @@ impl Page {
 	) -> Self {
 		let mut nav = Vec::new();
 		if start > 0 {
-			nav.push(("← Предыдущие".into(), key(start.saturating_sub(step))));
+			nav.push((
+				t("← Предыдущие", "← Previous", "← 上一页").into(),
+				key(start.saturating_sub(step)),
+			));
 		}
-		nav.push(("Обновить".into(), key(start)));
+		nav.push((t("Обновить", "Refresh", "刷新").into(), key(start)));
 		if start + step < n {
-			nav.push(("Далее →".into(), key(start + step)));
+			nav.push((t("Далее →", "Next →", "下一页 →").into(), key(start + step)));
 		}
 		self.rows.push(nav);
 		self
@@ -64,7 +93,12 @@ impl Bot {
 
 	pub(super) fn instances(&self, key: &str) -> Page {
 		let Some((revision, hub)) = self.hub() else {
-			return Page::new("Мониторинг клиентов на этом сервере выключен.").back("menu");
+			return Page::new(t(
+				"Мониторинг клиентов на этом сервере выключен.",
+				"Client monitoring is disabled on this server.",
+				"此服务器已禁用客户端监控。",
+			))
+			.back("menu");
 		};
 		self.instance_page(&hub, revision, key)
 	}
@@ -72,8 +106,14 @@ impl Bot {
 	pub(super) fn instance_page(&self, hub: &Hub, revision: u64, key: &str) -> Page {
 		// Список клиентов фиксирован в пределах поколения настроек Hub.
 		let list = hub.instances();
-		let stale =
-			|| Page::new("Список экземпляров изменился. Откройте его заново.").back("instances");
+		let stale = || {
+			Page::new(t(
+				"Список экземпляров изменился. Откройте его заново.",
+				"The instance list has changed. Reopen it.",
+				"实例列表已更改。请重新打开。",
+			))
+			.back("instances")
+		};
 		if key.is_empty() {
 			return self.overview(&list, revision, 0);
 		}
@@ -102,32 +142,42 @@ impl Bot {
 		let key =
 			|section: &str, offset: usize| format!("i-{revision:x}-{i:x}-{section}-{offset:x}");
 		let remote = hub.remote(&instance.name);
-		let role = remote.as_ref().map_or("только чтение", |state| {
-			state.capabilities.role.as_str()
-		});
-		let head = format!("Клиент · {role}\n{}", last_seen(instance));
+		let role = remote.as_ref().map_or(
+			t("только чтение", "read only", "只读"),
+			|state| state.capabilities.role.as_str(),
+		);
+		let head = tr!(
+			"Клиент · {role}\n{}",
+			"Client · {role}\n{}",
+			"客户端 · {role}\n{}",
+			last_seen(instance)
+		);
 		let back = |page: Page| {
 			let list = list_key(revision, i / PER_PAGE * PER_PAGE);
 			if tab == "m" {
 				page.back(&list)
 			} else {
-				page.row([("Все экземпляры", &list)]).back(&key("m", 0))
+				page.row([(t("Все экземпляры", "All instances", "所有实例"), &list)])
+					.back(&key("m", 0))
 			}
 		};
 		let Some((report, history)) =
 			hub.details(&instance.name, if tab == "m" { 3600 } else { 0 })
 		else {
-			return back(Page::new(head).row([("Обновить", &key("m", 0))]));
+			return back(Page::new(head).row([(t("Обновить", "Refresh", "刷新"), &key("m", 0))]));
 		};
 		let nav = |offset| key(tab, offset);
 		let mut page = match tab {
 			"m" => summary(&report, &history)
-				.row([("Входы", &key("in", 0)), ("Выходы", &key("out", 0))])
 				.row([
-					("Сессии SSH", &key("ssh", 0)),
-					("Сертификаты", &key("tls", 0)),
+					(t("Входы", "Listeners", "监听器"), &key("in", 0)),
+					(t("Выходы", "Upstreams", "出口"), &key("out", 0)),
 				])
-				.row([("Обновить", &key("m", 0))]),
+				.row([
+					(t("Сессии SSH", "SSH sessions", "SSH 会话"), &key("ssh", 0)),
+					(t("Сертификаты", "Certificates", "证书"), &key("tls", 0)),
+				])
+				.row([(t("Обновить", "Refresh", "刷新"), &key("m", 0))]),
 			"in" | "out" => Self::port_table(&report.metrics, tab == "in", start, None, nav),
 			"ssh" => sessions(&report, start, nav),
 			"tls" => certificates(&report, start, nav),
@@ -135,7 +185,10 @@ impl Bot {
 		};
 		page.text = format!("{head}\n\n{}", page.text);
 		if tab == "m" && remote.is_some() {
-			page = page.row([("Управление клиентом", &format!("agent-{revision:x}-{i:x}"))]);
+			page = page.row([(
+				t("Управление клиентом", "Manage client", "管理客户端"),
+				&format!("agent-{revision:x}-{i:x}"),
+			)]);
 		}
 		back(page)
 	}
@@ -161,18 +214,23 @@ impl Bot {
 				tx += u128::from(instance.tx);
 			}
 		}
-		let mut page = Page::new(format!(
+		let mut page = Page::new(tr!(
 			"Локальный Hub · {} · {} · активных {local_active}\n↓ {}  ↑ {}\n\nКлиенты · {} · свежих отчётов {fresh}\nТрафик по последним отчётам ({seen})\n↓ {}  ↑ {}",
+			"Local Hub · {} · {} · active {local_active}\n↓ {}  ↑ {}\n\nClients · {} · recent reports {fresh}\nTraffic from latest reports ({seen})\n↓ {}  ↑ {}",
+			"本地 Hub · {} · {} · 活跃 {local_active}\n↓ {}  ↑ {}\n\n客户端 · {} · 最新报告 {fresh}\n上次报告的流量（{seen}）\n↓ {}  ↑ {}",
 			env!("CARGO_PKG_VERSION"), std::env::consts::OS, binary_size(local_rx), binary_size(local_tx),
 			list.len(), binary_size(rx), binary_size(tx)
 		))
-		.row([("Статистика сервера", "stats")]);
+		.row([(t("Статистика сервера", "Server statistics", "服务器统计"), "stats")]);
 		for (i, instance) in list.iter().enumerate().skip(start).take(PER_PAGE) {
 			page.text.push_str(&format!("\n\n{}", last_seen(instance)));
 			if let (Some(os), Some(version)) = (&instance.os, &instance.version) {
-				page.text.push_str(&format!(
+				page.text.push_str(&tr!(
 					"\n{os} · {version} · активных {} · ошибок {}",
-					instance.active, instance.errors
+					"\n{os} · {version} · active {} · errors {}",
+					"\n{os} · {version} · 活跃 {} · 错误 {}",
+					instance.active,
+					instance.errors
 				));
 			}
 			page.rows.push(vec![(
@@ -191,7 +249,7 @@ fn list_key(revision: u64, start: usize) -> String {
 
 fn summary(report: &Report, history: &[Sample]) -> Page {
 	let metrics = &report.metrics;
-	let t = &metrics.totals;
+	let totals = &metrics.totals;
 	let dns = &metrics.dns;
 	let udp = &metrics.udp;
 	let current = &report.current;
@@ -200,28 +258,38 @@ fn summary(report: &Report, history: &[Sample]) -> Page {
 		.map_or_else(|| "—".into(), |v| format!("{v:.1}%"));
 	let rss = current.rss_bytes.map_or_else(|| "—".into(), binary_size);
 	let trial = if report.temporary {
-		"⚠️ Временная конфигурация клиента\n"
+		t(
+			"⚠️ Временная конфигурация клиента\n",
+			"⚠️ Temporary client configuration\n",
+			"⚠️ 客户端正在使用临时配置\n",
+		)
 	} else {
 		""
 	};
 	let partial = if report.partial {
-		"⚠️ Показана часть данных из-за размера отчёта.\n"
+		t(
+			"⚠️ Показана часть данных из-за размера отчёта.\n",
+			"⚠️ Partial data due to report size.\n",
+			"⚠️ 报告过大，仅显示部分数据。\n",
+		)
 	} else {
 		""
 	};
-	let mut text = format!(
+	let mut text = tr!(
 		"{trial}{partial}Retriever {} · {} {}\nВремя работы · {}\nCPU {cpu} · RSS {rss}\nВходов {} · выходов {}\nПодключений {} · активных {} · ошибок {}\nТрафик ↓ {}  ↑ {}\nСкорость ↓ {}/с  ↑ {}/с\nDNS · запросов {}, через прокси {}, ошибок {}\nUDP · ассоциаций {} · датаграммы ↓ {} ↑ {}",
+		"{trial}{partial}Retriever {} · {} {}\nUptime · {}\nCPU {cpu} · RSS {rss}\nListeners {} · upstreams {}\nConnections {} · active {} · errors {}\nTraffic ↓ {}  ↑ {}\nSpeed ↓ {}/s  ↑ {}/s\nDNS · requests {}, proxied {}, errors {}\nUDP · associations {} · datagrams ↓ {} ↑ {}",
+		"{trial}{partial}Retriever {} · {} {}\n运行时间 · {}\nCPU {cpu} · RSS {rss}\n监听器 {} · 出口 {}\n连接 {} · 活跃 {} · 错误 {}\n流量 ↓ {}  ↑ {}\n速度 ↓ {}/s  ↑ {}/s\nDNS · 请求 {}，代理 {}，错误 {}\nUDP · 关联 {} · 数据报 ↓ {} ↑ {}",
 		report.version,
 		report.os,
 		report.arch,
 		elapsed(report.uptime_secs),
 		metrics.listeners.len(),
 		metrics.upstreams.len(),
-		t.total,
-		t.active,
-		t.errors,
-		binary_size(t.rx),
-		binary_size(t.tx),
+		totals.total,
+		totals.active,
+		totals.errors,
+		binary_size(totals.rx),
+		binary_size(totals.tx),
 		binary_size(current.rx_per_sec),
 		binary_size(current.tx_per_sec),
 		dns.requests,
@@ -232,8 +300,10 @@ fn summary(report: &Report, history: &[Sample]) -> Page {
 		udp.packets_out,
 	);
 	if let Some(c) = &metrics.cache {
-		text.push_str(&format!(
+		text.push_str(&tr!(
 			"\nКеш · {} · файлов {}, в работе {}\nПопаданий {} · промахов {}",
+			"\nCache · {} · files {}, pending {}\nHits {} · misses {}",
+			"\n缓存 · {} · 文件 {}，处理中 {}\n命中 {} · 未命中 {}",
 			binary_size(c.bytes),
 			c.files,
 			c.pending,
@@ -241,11 +311,17 @@ fn summary(report: &Report, history: &[Sample]) -> Page {
 			c.misses
 		));
 	} else {
-		text.push_str("\nКеш зеркала выключен");
+		text.push_str(t(
+			"\nКеш зеркала выключен",
+			"\nMirror cache disabled",
+			"\n镜像缓存已禁用",
+		));
 	}
 	if history.len() > 1 {
-		text.push_str(&format!(
+		text.push_str(&tr!(
 			"\n\nСкорость за час до последнего отчёта\n↓ {}\n↑ {}",
+			"\n\nSpeed in the hour before the latest report\n↓ {}\n↑ {}",
+			"\n\n上次报告前一小时的速度\n↓ {}\n↑ {}",
 			sparkline(history, |s| s.rx_per_sec),
 			sparkline(history, |s| s.tx_per_sec)
 		));
@@ -263,7 +339,12 @@ fn sparkline(history: &[Sample], value: fn(&Sample) -> u64) -> String {
 			['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'][level]
 		})
 		.collect::<String>();
-	format!("{graph} {}/с", binary_size(peak))
+	tr!(
+		"{graph} {}/с",
+		"{graph} {}/s",
+		"{graph} {}/s",
+		binary_size(peak)
+	)
 }
 
 fn sessions(report: &Report, start: usize, key: impl Fn(usize) -> String) -> Page {
@@ -277,14 +358,20 @@ fn sessions(report: &Report, start: usize, key: impl Fn(usize) -> String) -> Pag
 		.map(|(_, pool)| pool.sessions.len())
 		.sum::<usize>();
 	let start = if start < n { start } else { 0 };
-	let mut page = Page::new(format!("Сессии SSH · {n}"));
+	let mut page = Page::new(tr!(
+		"Сессии SSH · {n}",
+		"SSH sessions · {n}",
+		"SSH 会话 · {n}"
+	));
 	for (name, s) in pools
 		.flat_map(|(name, pool)| pool.sessions.iter().map(move |s| (name, s)))
 		.skip(start)
 		.take(PER_PAGE)
 	{
-		page.text.push_str(&format!(
+		page.text.push_str(&tr!(
 			"\n\n{name} · #{} · {}\nКаналов {} · RTT {} мкс · открытие {} мкс\n↓ {}  ↑ {}",
+			"\n\n{name} · #{} · {}\nChannels {} · RTT {} µs · open {} µs\n↓ {}  ↑ {}",
+			"\n\n{name} · #{} · {}\n通道 {} · RTT {} 微秒 · 打开耗时 {} 微秒\n↓ {}  ↑ {}",
 			s.id,
 			elapsed(s.age_secs),
 			s.channels,
@@ -300,12 +387,17 @@ fn sessions(report: &Report, start: usize, key: impl Fn(usize) -> String) -> Pag
 fn certificates(report: &Report, start: usize, key: impl Fn(usize) -> String) -> Page {
 	let certs = &report.certificates;
 	let start = if start < certs.len() { start } else { 0 };
-	let mut page = Page::new(format!("Сертификаты · {}", certs.len()));
+	let mut page = Page::new(tr!(
+		"Сертификаты · {}",
+		"Certificates · {}",
+		"证书 · {}",
+		certs.len()
+	));
 	for c in certs.iter().skip(start).take(PER_PAGE) {
 		let state = match c.days_left {
-			Some(left) if left < 0 => "истёк".to_owned(),
-			Some(left) => format!("осталось {left} д."),
-			None => "срок неизвестен".to_owned(),
+			Some(left) if left < 0 => t("истёк", "expired", "已过期").to_owned(),
+			Some(left) => tr!("осталось {left} д.", "{left} days left", "剩余 {left} 天"),
+			None => t("срок неизвестен", "expiry unknown", "到期时间未知").to_owned(),
 		};
 		page.text.push_str(&format!(
 			"\n\n{} · {}\n{} · {state}",
@@ -382,17 +474,27 @@ impl Changes {
 			.take(12)
 		{
 			let state = if online {
-				"🟢 связь восстановлена"
+				t(
+					"🟢 связь восстановлена",
+					"🟢 connection restored",
+					"🟢 连接已恢复",
+				)
 			} else {
-				"🔴 нет связи"
+				t("🔴 нет связи", "🔴 offline", "🔴 离线")
 			};
-			text.push_str(&format!("Клиент {name} · {state}\n"));
+			text.push_str(&tr!(
+				"Клиент {name} · {state}\n",
+				"Client {name} · {state}\n",
+				"客户端 {name} · {state}\n"
+			));
 			batch.push(name.clone());
 		}
 		(!batch.is_empty()).then(|| {
 			(
 				batch,
-				Page::new(text).row([("Экземпляры", "instances")]).home(),
+				Page::new(text)
+					.row([(t("Экземпляры", "Instances", "实例"), "instances")])
+					.home(),
 			)
 		})
 	}

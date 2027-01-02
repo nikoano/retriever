@@ -1,4 +1,5 @@
 use super::{Config, Entry, Origin, Route};
+use crate::{language::t, tr};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
@@ -47,17 +48,28 @@ impl Record {
 			entry.route,
 			entry.origin,
 			match self.outcome {
-				Outcome::Failed => "ошибка",
-				Outcome::Cached => "из кеша",
+				Outcome::Failed => t("ошибка", "failed", "失败"),
+				Outcome::Cached => t("из кеша", "cached", "来自缓存"),
 				Outcome::Success => "OK",
-				Outcome::Skipped => "не проверен, вышло время",
+				Outcome::Skipped => t(
+					"не проверен, вышло время",
+					"not checked, timed out",
+					"未检查，已超时"
+				),
 			}
 		);
 		if let Some(cached) = self.cached_at {
-			line.push_str(&format!(" · активный кеш {}", age(Some(cached))));
+			line.push_str(&tr!(
+				" · активный кеш {}",
+				" · active cache {}",
+				" · 当前缓存 {}",
+				age(Some(cached))
+			));
 		}
-		line.push_str(&format!(
+		line.push_str(&tr!(
 			"\nПопытка {} · успех {} · изменение {}",
+			"\nAttempt {} · success {} · change {}",
+			"\n尝试 {} · 成功 {} · 变更 {}",
 			age(self.dates.attempted),
 			age(self.dates.success),
 			age(self.dates.observed)
@@ -71,7 +83,7 @@ impl Record {
 			line.push_str(&format!(" · {kind} {}", age(Some(modified))));
 		}
 		if self.digest != self.active {
-			line.push_str(" · не применено");
+			line.push_str(t(" · не применено", " · not applied", " · 未应用"));
 		}
 		line
 	}
@@ -85,10 +97,22 @@ pub(crate) fn age(time: Option<SystemTime>) -> String {
 		return "—".into();
 	};
 	match s {
-		0..60 => format!("{s} с назад"),
-		60..3600 => format!("{} мин назад", s / 60),
-		3600..86400 => format!("{} ч {} мин назад", s / 3600, s % 3600 / 60),
-		_ => format!("{} д {} ч назад", s / 86400, s % 86400 / 3600),
+		0..60 => tr!("{s} с назад", "{s}s ago", "{s} 秒前"),
+		60..3600 => tr!("{} мин назад", "{}m ago", "{} 分钟前", s / 60),
+		3600..86400 => tr!(
+			"{} ч {} мин назад",
+			"{}h {}m ago",
+			"{} 小时 {} 分钟前",
+			s / 3600,
+			s % 3600 / 60
+		),
+		_ => tr!(
+			"{} д {} ч назад",
+			"{}d {}h ago",
+			"{} 天 {} 小时前",
+			s / 86400,
+			s % 86400 / 3600
+		),
 	}
 }
 

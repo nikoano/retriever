@@ -35,6 +35,12 @@ pub struct Options {
 	pub adapter: String,
 }
 
+impl Options {
+	fn locale(&self) -> Language {
+		Language::parse(&self.language).unwrap_or_default()
+	}
+}
+
 #[derive(Default, Clone)]
 pub struct Listener {
 	pub name: String,
@@ -145,7 +151,11 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use noyalib::Value;
-use retriever_core::engine::{self, Engine};
+use retriever_core::{
+	engine::{self, Engine},
+	language::{Language, t},
+	tr,
+};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 
@@ -377,7 +387,11 @@ impl Worker {
 	async fn start_vpn(&mut self, doc: &Value) -> Result<()> {
 		ensure!(
 			!self.state.running && !self.state.recovery_pending,
-			"Сначала остановите службы и восстановите сеть"
+			t(
+				"Сначала остановите службы и восстановите сеть",
+				"Stop services and restore the network first",
+				"请先停止服务并恢复网络"
+			)
 		);
 		self.updates.shutdown().await;
 		self.state.updating = false;
@@ -405,7 +419,11 @@ impl Worker {
 		{
 			ensure!(
 				crate::apple_vpn::supported(),
-				"Установите сборку Retriever с подписанным расширением VPN"
+				t(
+					"Установите сборку Retriever с подписанным расширением VPN",
+					"Install a Retriever build with a signed VPN extension",
+					"请安装包含已签名 VPN 扩展的 Retriever 版本"
+				)
 			);
 			let payload = crate::apple_vpn::payload(doc, &self.settings.options)?;
 			tokio::task::spawn_blocking(move || retriever_apple::start(payload)).await??;
@@ -461,12 +479,23 @@ impl Worker {
 				Ok(()) => {
 					self.state.vpn_active = true;
 					self.state.vpn_blocked = false;
-					self.state
-						.log("VPN восстановлен после изменения сети", false);
+					self.state.log(
+						t(
+							"VPN восстановлен после изменения сети",
+							"VPN restored after a network change",
+							"网络更改后 VPN 已恢复",
+						),
+						false,
+					);
 				}
-				Err(e) => self
-					.state
-					.log(format!("Не удалось восстановить VPN: {e:#}"), true),
+				Err(e) => self.state.log(
+					tr!(
+						"Не удалось восстановить VPN: {e:#}",
+						"Could not restore VPN: {e:#}",
+						"无法恢复 VPN：{e:#}"
+					),
+					true,
+				),
 			}
 			self.publish();
 		}
@@ -499,7 +528,11 @@ impl Worker {
 				self.engine
 					.as_ref()
 					.is_some_and(|e| !e.is_finished() && e.generation().is_some()),
-				"Автопрофиль остановлен при запуске"
+				t(
+					"Автопрофиль остановлен при запуске",
+					"The automatic profile stopped during startup",
+					"自动连接的配置在启动时停止"
+				)
 			);
 		}
 		Ok(())
@@ -522,16 +555,28 @@ impl Worker {
 		if matches!(result, Update::Downloaded(_)) {
 			ensure!(
 				!self.state.temporary && !self.vpn_running() && !self.state.recovery_pending,
-				"Установка отменена из-за смены режима"
+				t(
+					"Установка отменена из-за смены режима",
+					"Installation canceled because the mode changed",
+					"模式已更改，安装已取消"
+				)
 			);
 		}
 		let message = match result {
 			Update::Checked(version) => {
 				self.state.available = version;
 				if self.state.available.is_some() {
-					"Доступна новая версия"
+					t(
+						"Доступна новая версия",
+						"A new version is available",
+						"发现新版本",
+					)
 				} else {
-					"Установлена актуальная версия"
+					t(
+						"Установлена актуальная версия",
+						"Retriever is up to date",
+						"Retriever 已是最新版本",
+					)
 				}
 			}
 			#[cfg(windows)]
@@ -547,7 +592,11 @@ impl Worker {
 					self.stop().await?;
 					self.state.exit = true;
 				}
-				"Обновление передано установщику"
+				t(
+					"Обновление передано установщику",
+					"Update handed off to the installer",
+					"更新已交给安装程序",
+				)
 			}
 		};
 		self.state.log(message, false);
@@ -562,14 +611,25 @@ impl Worker {
 
 	fn refresh_subscription(&mut self) -> Result<()> {
 		let p = self.settings.profile();
-		let source = p.subscription.clone().context("Нет подписки")?;
+		let source =
+			p.subscription
+				.clone()
+				.context(t("Нет подписки", "No subscription", "没有订阅"))?;
 		ensure!(
 			self.transfers.reloads.is_empty(),
-			"Подписка уже обновляется"
+			t(
+				"Подписка уже обновляется",
+				"Subscription refresh already in progress",
+				"订阅正在更新"
+			)
 		);
 		ensure!(
 			!self.state.temporary && !self.state.recovery_pending,
-			"Обновление подписки приостановлено"
+			t(
+				"Обновление подписки приостановлено",
+				"Subscription refresh paused",
+				"订阅更新已暂停"
+			)
 		);
 		let yaml = p.yaml.clone();
 		self.transfers
@@ -581,7 +641,11 @@ impl Worker {
 	async fn replace_subscription(&mut self, yaml: String) -> Result<()> {
 		ensure!(
 			!self.state.temporary && !self.state.recovery_pending,
-			"Обновление подписки приостановлено"
+			t(
+				"Обновление подписки приостановлено",
+				"Subscription refresh paused",
+				"订阅更新已暂停"
+			)
 		);
 		let mut next = self.settings.clone();
 		next.profiles[next.active].yaml = yaml;
@@ -592,7 +656,7 @@ impl Worker {
 		mut self,
 		mut queue: mpsc::UnboundedReceiver<(u64, Action)>,
 	) -> Option<install::Prepared> {
-		match self.startup().await {
+		match self.settings.options.locale().scope(self.startup()).await {
 			Ok(()) => {
 				self.state.startup = Startup::Ready;
 				if self.settings.options.check_updates && !self.vpn_running() {
@@ -640,6 +704,7 @@ impl Worker {
 			if !self.state.running {
 				resume.reset();
 			}
+			let language = self.settings.options.locale();
 			tokio::select! {
 				biased;
 				action = queue.recv() => {
@@ -647,31 +712,35 @@ impl Worker {
 					let quit=matches!(action,Action::Quit);
 					self.state.busy=true;
 					self.publish();
-					match self.dispatch(revision,action).await {
+					let locale = match &action {
+						Action::Options(options) => options.locale(),
+						_ => language,
+					};
+					match locale.scope(self.dispatch(revision, action)).await {
 						Ok(Some(text))=>self.state.log(text,false),
 						Ok(None)=>(),
-						Err(e)=>self.state.log(e.to_string(),true),
+						Err(e)=>self.state.log(locale.sync_scope(|| e.to_string()),true),
 					}
 					self.state.busy=false;
-					if let Err(e)=self.refresh().await {self.state.log(e.to_string(),true);}
+					if let Err(e)=locale.scope(self.refresh()).await {self.state.log(e.to_string(),true);}
 					self.publish();
 					if self.state.exit || (quit && queue.is_closed()){break;}
 				}
 				Some(result) = self.transfers.previews.join_next() => {
 					self.state.previewing = false;
-					match result.unwrap_or_else(|_| Err(anyhow::anyhow!("Ошибка чтения подключения"))) {
+					match result.unwrap_or_else(|_| Err(anyhow::anyhow!(language.select("Ошибка чтения подключения", "Could not read the connection", "无法读取连接信息")))) {
 						Ok(preview) => self.state.preview = Some(Arc::new(preview)),
 						Err(error) => self.state.log(error.to_string(), true),
 					}
 					self.publish();
 				}
 				Some(result) = self.transfers.reloads.join_next() => {
-					match result.unwrap_or_else(|_| Err(anyhow::anyhow!("Ошибка обновления подписки"))) {
-						Ok(Some(yaml)) => match self.replace_subscription(yaml).await {
-							Ok(()) => self.state.log("Подписка обновлена", false),
+					match result.unwrap_or_else(|_| Err(anyhow::anyhow!(language.select("Ошибка обновления подписки", "Could not refresh the subscription", "无法更新订阅")))) {
+						Ok(Some(yaml)) => match language.scope(self.replace_subscription(yaml)).await {
+							Ok(()) => self.state.log(language.select("Подписка обновлена", "Subscription updated", "订阅已更新"), false),
 							Err(e) => self.state.log(e.to_string(), true),
 						},
-						Ok(None) => self.state.log("Подписка не изменилась", false),
+						Ok(None) => self.state.log(language.select("Подписка не изменилась", "Subscription unchanged", "订阅未发生变化"), false),
 						Err(error) => self.state.log(error.to_string(), true),
 					}
 					self.publish();
@@ -681,7 +750,7 @@ impl Worker {
 					self.publish();
 				}
 				_ = subscription_timer.tick(), if !self.vpn_running() && source.is_some() && self.transfers.reloads.is_empty() && !self.state.temporary && !self.state.recovery_pending => {
-					if let Err(error) = self.refresh_subscription() {
+					if let Err(error) = language.sync_scope(|| self.refresh_subscription()) {
 						self.state.log(error.to_string(), true);
 						self.publish();
 					}
@@ -689,7 +758,7 @@ impl Worker {
 				Some(result)=self.updates.join_next(), if !self.updates.is_empty()=>{
 					self.state.updating=false;
 					let result=result.unwrap_or_else(|e|Err(e.into()));
-					match self.finish_update(result).await {
+					match language.scope(self.finish_update(result)).await {
 						Ok(Some(package))=>{self.publish(); return Some(package);}
 						Ok(None)=>(),
 						Err(error)=>self.state.log(error.to_string(),true),
@@ -699,7 +768,7 @@ impl Worker {
 				}
 				() = resume.changed(), if self.state.running => {
 					if self.vpn_running() {
-						self.recover_vpn().await;
+						language.scope(self.recover_vpn()).await;
 						resume.reset();
 					} else if let Some(engine) = &self.engine {
 						engine.recover();
@@ -715,8 +784,8 @@ impl Worker {
 							&& i!=self.settings.active{
 							let mut next=self.settings.clone();
 							next.active=i;
-							match self.commit(next,self.engine.is_some()).await{
-								Ok(())=>self.state.log("Выбран профиль Wi-Fi",false),
+							match language.scope(self.commit(next,self.engine.is_some())).await{
+								Ok(())=>self.state.log(language.select("Выбран профиль Wi-Fi", "Wi-Fi profile selected", "已选择 Wi-Fi 配置文件"),false),
 								Err(e)=>self.state.log(e.to_string(),true),
 							}
 							self.publish();
@@ -725,7 +794,7 @@ impl Worker {
 				}
 				_ = timer.tick() => {
 					if self.state.running || self.engine.is_some(){
-						if let Err(error)=self.refresh().await {self.state.log(error.to_string(),true);}
+						if let Err(error)=language.scope(self.refresh()).await {self.state.log(error.to_string(),true);}
 						self.publish();
 					}
 				}
@@ -741,7 +810,11 @@ impl Worker {
 			if !tokio::task::spawn_blocking(retriever_apple::connected).await?? {
 				self.state.running = false;
 				self.state.vpn_active = false;
-				bail!("macOS отключила VPN. Проверьте состояние сети");
+				bail!(t(
+					"macOS отключила VPN. Проверьте состояние сети",
+					"macOS disconnected the VPN. Check the network connection.",
+					"macOS 已断开 VPN。请检查网络连接。"
+				));
 			}
 			return Ok(());
 		}
@@ -750,13 +823,21 @@ impl Worker {
 			if self.state.vpn_active && session.failed() {
 				self.state.vpn_active = false;
 				self.state.vpn_blocked = true;
-				bail!("Туннель прерван. Kill Switch остаётся включённым");
+				bail!(t(
+					"Туннель прерван. Kill Switch остаётся включённым",
+					"Tunnel interrupted. Kill Switch remains enabled.",
+					"隧道已中断。Kill Switch 仍处于启用状态。"
+				));
 			}
 			return Ok(());
 		}
 		if self.engine.as_ref().is_some_and(Engine::is_finished) {
 			self.stop().await?;
-			bail!("Службы неожиданно остановлены")
+			bail!(t(
+				"Службы неожиданно остановлены",
+				"Services stopped unexpectedly",
+				"服务意外停止"
+			))
 		}
 		self.synchronize().await?;
 		let Some(engine) = &self.engine else {
@@ -812,7 +893,11 @@ impl Worker {
 		) {
 			ensure!(
 				revision == self.state.revision,
-				"Профиль изменился. Проверьте выбранный профиль и повторите действие"
+				t(
+					"Профиль изменился. Проверьте выбранный профиль и повторите действие",
+					"The profile changed. Check the selected profile and try again.",
+					"配置文件已更改。请检查所选配置文件并重试。"
+				)
 			);
 		}
 		self.perform(action).await
@@ -825,7 +910,11 @@ impl Worker {
 					action,
 					Action::Stop | Action::Quit | Action::ClearLog | Action::CancelPreview
 				),
-				"Сначала отключите VPN или восстановите сеть"
+				t(
+					"Сначала отключите VPN или восстановите сеть",
+					"Disconnect the VPN or restore the network first",
+					"请先断开 VPN 或恢复网络"
+				)
 			);
 		}
 		if self.settings.options.vpn {
@@ -834,7 +923,11 @@ impl Worker {
 					action,
 					Action::Try(_) | Action::Toggle(_) | Action::Keep | Action::Restore
 				),
-				"Отключите режим VPN для запуска локальных служб"
+				t(
+					"Отключите режим VPN для запуска локальных служб",
+					"Turn off VPN mode to start local services",
+					"请关闭 VPN 模式以启动本地服务"
+				)
 			);
 		}
 		// Только публикация уже проверенного файла может запустить установщик.
@@ -851,11 +944,11 @@ impl Worker {
 		let active_index = next.active;
 		let message = match action {
 			Action::WebEnabled(index, id, enabled) => {
-				let input = self
-					.state
-					.web_inputs
-					.get(index)
-					.context("Вход Telegram WEB изменился")?;
+				let input = self.state.web_inputs.get(index).context(t(
+					"Вход Telegram WEB изменился",
+					"The Telegram WEB listener changed",
+					"Telegram WEB 监听器已更改",
+				))?;
 				ensure!(self.state.web_online(input), WEB_OFFLINE);
 				input
 					.set_enabled(&id, enabled)
@@ -869,9 +962,17 @@ impl Worker {
 				self.settings = next;
 				self.state.clients = Arc::new(self.settings.clients.clone());
 				if saved {
-					"Каталог Hub сохранён в Desktop"
+					t(
+						"Каталог Hub сохранён в Desktop",
+						"Hub catalog saved in Desktop",
+						"Hub 目录已保存至 Desktop",
+					)
 				} else {
-					"Подключение к Hub удалено из Desktop"
+					t(
+						"Подключение к Hub удалено из Desktop",
+						"Hub connection removed from Desktop",
+						"已从 Desktop 移除 Hub 连接",
+					)
 				}
 			}
 			Action::ClientPaths(tool, executable, config) => {
@@ -882,7 +983,11 @@ impl Worker {
 				self.store.save(&next).await?;
 				self.settings = next;
 				self.state.clients = Arc::new(self.settings.clients.clone());
-				"Пути сохранены в Retriever"
+				t(
+					"Пути сохранены в Retriever",
+					"Paths saved in Retriever",
+					"路径已保存至 Retriever",
+				)
 			}
 			Action::Clients(plan) => {
 				plan.check()?;
@@ -894,35 +999,47 @@ impl Worker {
 				self.settings = next;
 				self.state.clients = Arc::new(self.settings.clients.clone());
 				plan.write()?;
-				"Изменения записаны. Предыдущее состояние сохранено"
+				t(
+					"Изменения записаны. Предыдущее состояние сохранено",
+					"Changes written. Previous state saved.",
+					"更改已写入，之前的状态已保存。",
+				)
 			}
 			Action::Start => {
-				let doc = active(next.profile())?.context("Нет включённых входов")?;
+				let doc = active(next.profile())?.context(t(
+					"Нет включённых входов",
+					"No listeners enabled",
+					"未启用任何监听器",
+				))?;
 				if next.options.vpn {
 					self.start_vpn(&doc).await?;
-					"VPN запущен"
+					t("VPN запущен", "VPN started", "VPN 已启动")
 				} else {
 					self.activate(doc, None).await?;
-					"Профиль запущен"
+					t("Профиль запущен", "Profile started", "配置文件已启动")
 				}
 			}
 			Action::Stop => {
 				self.stop().await?;
-				"Остановлено"
+				t("Остановлено", "Stopped", "已停止")
 			}
 			Action::Quit => {
 				self.state.exit = true;
 				self.stop().await?;
-				"Выход"
+				t("Выход", "Exiting", "正在退出")
 			}
 			Action::Toggle(name) => {
 				ensure!(
 					!self.state.temporary,
-					"Сначала сохраните временную конфигурацию"
+					t(
+						"Сначала сохраните временную конфигурацию",
+						"Save the temporary configuration first",
+						"请先保存临时配置"
+					)
 				);
 				ensure!(
 					self.state.listeners.iter().any(|l| l.name == name),
-					"Неизвестный вход"
+					t("Неизвестный вход", "Unknown listener", "未知监听器")
 				);
 				let keys = &mut next.profiles[active_index].disabled;
 				let enabling = keys.contains(&name);
@@ -933,13 +1050,16 @@ impl Worker {
 				}
 				self.commit(next, running || enabling).await?;
 				if enabling {
-					"Вход включён"
+					t("Вход включён", "Listener enabled", "监听器已启用")
 				} else {
-					"Вход выключен"
+					t("Вход выключен", "Listener disabled", "监听器已禁用")
 				}
 			}
 			Action::Save(yaml) => {
-				ensure!(!yaml.trim().is_empty(), "Пустой профиль");
+				ensure!(
+					!yaml.trim().is_empty(),
+					t("Пустой профиль", "Empty profile", "配置文件为空")
+				);
 				let p = &mut next.profiles[active_index];
 				let names =
 					engine::describe_profile(&engine::document(&yaml)?, &p.disabled)?.entries;
@@ -947,22 +1067,41 @@ impl Worker {
 				p.subscription = None;
 				p.disabled.retain(|n| names.iter().any(|e| e.name == *n));
 				self.commit(next, running).await?;
-				"Профиль сохранён"
+				t("Профиль сохранён", "Profile saved", "配置文件已保存")
 			}
 			Action::Try(yaml) => {
 				self.activate(engine::document(&yaml)?, Some(yaml)).await?;
-				"Временная конфигурация запущена"
+				t(
+					"Временная конфигурация запущена",
+					"Temporary configuration started",
+					"临时配置已启动",
+				)
 			}
 			Action::Keep => {
-				let engine = self.engine.as_ref().context("Нет запущенных служб")?;
+				let engine = self.engine.as_ref().context(t(
+					"Нет запущенных служб",
+					"No services running",
+					"没有正在运行的服务",
+				))?;
 				ensure!(
 					self.state.temporary && self.generation == engine.generation(),
-					"Конфигурация уже изменилась"
+					t(
+						"Конфигурация уже изменилась",
+						"The configuration has already changed",
+						"配置已更改"
+					)
 				);
 				let yaml = match self.live.as_ref().and_then(|l| l.yaml.as_ref()) {
 					Some(y) => y.clone(),
 					None => noyalib::to_string(
-						engine.current().context("Нет активного профиля")?.as_ref(),
+						engine
+							.current()
+							.context(t(
+								"Нет активного профиля",
+								"No active profile",
+								"没有活动配置文件",
+							))?
+							.as_ref(),
 					)?,
 				};
 				let name = (1..)
@@ -972,7 +1111,11 @@ impl Worker {
 				next.add(&name, false)?;
 				next.profiles[next.active].yaml = yaml;
 				self.commit(next, true).await?;
-				"Сохранено в новом профиле"
+				t(
+					"Сохранено в новом профиле",
+					"Saved as a new profile",
+					"已保存为新配置文件",
+				)
 			}
 			Action::Restore => {
 				if let Some(v) = active(next.profile())? {
@@ -980,16 +1123,24 @@ impl Worker {
 				} else {
 					self.stop().await?;
 				}
-				"Стартовый профиль восстановлен"
+				t(
+					"Стартовый профиль восстановлен",
+					"Startup profile restored",
+					"启动配置文件已恢复",
+				)
 			}
 			Action::Select(name) => {
 				next.active = next
 					.profiles
 					.iter()
 					.position(|p| p.name == name)
-					.context("Профиль не найден")?;
+					.context(t(
+						"Профиль не найден",
+						"Profile not found",
+						"找不到配置文件",
+					))?;
 				self.commit(next, running).await?;
-				"Профиль выбран"
+				t("Профиль выбран", "Profile selected", "已选择配置文件")
 			}
 			Action::Preview(link) => {
 				self.cancel_preview().await;
@@ -1009,7 +1160,11 @@ impl Worker {
 					.preview
 					.as_ref()
 					.filter(|p| p.id == id)
-					.context("Повторите проверку ссылки")?;
+					.context(t(
+						"Повторите проверку ссылки",
+						"Check the link again",
+						"请重新检查链接",
+					))?;
 				let (yaml, subscription) = preview.select(index)?;
 				next.add(&name, false)?;
 				let p = &mut next.profiles[next.active];
@@ -1025,30 +1180,48 @@ impl Worker {
 					.map(|p| p.name.clone())
 					.collect();
 				self.state.preview = None;
-				"Профиль добавлен без запуска"
+				t(
+					"Профиль добавлен без запуска",
+					"Profile added without starting it",
+					"配置文件已添加，尚未启动",
+				)
 			}
 			Action::RefreshSubscription(name) => {
-				ensure!(next.profile().name == name, "Профиль изменился");
+				ensure!(
+					next.profile().name == name,
+					t("Профиль изменился", "Profile changed", "配置文件已更改")
+				);
 				self.refresh_subscription()?;
-				"Обновление подписки…"
+				t(
+					"Обновление подписки…",
+					"Refreshing subscription…",
+					"正在更新订阅…",
+				)
 			}
 			Action::Unsubscribe(name) => {
-				ensure!(next.profile().name == name, "Профиль изменился");
+				ensure!(
+					next.profile().name == name,
+					t("Профиль изменился", "Profile changed", "配置文件已更改")
+				);
 				next.profiles[active_index].subscription = None;
 				self.store.save(&next).await?;
 				self.settings = next;
 				self.state.subscription = None;
-				"Подписка отключена, профиль сохранён"
+				t(
+					"Подписка отключена, профиль сохранён",
+					"Subscription disabled. Profile saved.",
+					"已停用订阅，配置文件已保存。",
+				)
 			}
 			Action::Create(name) => {
 				next.add(&name, false)?;
 				self.commit(next, false).await?;
-				"Профиль создан"
+				t("Профиль создан", "Profile created", "配置文件已创建")
 			}
 			Action::Duplicate(name) => {
 				next.add(&name, true)?;
 				self.commit(next, running).await?;
-				"Профиль скопирован"
+				t("Профиль скопирован", "Profile duplicated", "配置文件已复制")
 			}
 			Action::Delete => {
 				let last = next.profiles.len() == 1;
@@ -1058,7 +1231,7 @@ impl Worker {
 					self.cancel_preview().await;
 					self.state.reset += 1;
 				}
-				"Профиль удалён"
+				t("Профиль удалён", "Profile deleted", "配置文件已删除")
 			}
 			Action::Reset => {
 				self.cancel_preview().await;
@@ -1077,7 +1250,11 @@ impl Worker {
 					self.state.log(warning, true);
 					return Ok(None);
 				}
-				"Настройки сброшены"
+				self.settings.options.locale().select(
+					"Настройки сброшены",
+					"Settings reset",
+					"设置已重置",
+				)
 			}
 			Action::ClearCache => {
 				let n = if let Some(engine) = &self.engine {
@@ -1085,24 +1262,40 @@ impl Worker {
 				} else {
 					engine::clear_cache(&engine::document(&next.profile().yaml)?).await?
 				};
-				return Ok(Some(format!("Удалено объектов кеша: {n}")));
+				return Ok(Some(tr!(
+					"Удалено объектов кеша: {n}",
+					"Cached objects removed: {n}",
+					"已移除缓存对象：{n}"
+				)));
 			}
 			Action::Doctor => {
 				let value = match self.engine.as_ref().and_then(Engine::current) {
 					Some(v) => v,
-					None => Arc::new(active(next.profile())?.context("Нет включённых входов")?),
+					None => Arc::new(active(next.profile())?.context(t(
+						"Нет включённых входов",
+						"No listeners enabled",
+						"未启用任何监听器",
+					))?),
 				};
 				let lines = engine::diagnose(&value).await?;
 				for line in lines {
 					let failed = line.ends_with("unavailable");
 					self.state.log(line, failed);
 				}
-				"Диагностика завершена. Подробности в журнале."
+				t(
+					"Диагностика завершена. Подробности в журнале.",
+					"Diagnostics complete. See the activity log for details.",
+					"诊断完成。详情请查看日志。",
+				)
 			}
 			Action::Wifi(value) => {
 				ensure!(
 					value.len() <= 32 && !value.chars().any(char::is_control),
-					"SSID должен занимать до 32 байт"
+					t(
+						"SSID должен занимать до 32 байт",
+						"SSID must be at most 32 bytes",
+						"SSID 不得超过 32 字节"
+					)
 				);
 				ensure!(
 					value.is_empty()
@@ -1111,18 +1304,37 @@ impl Worker {
 							.iter()
 							.enumerate()
 							.any(|(i, p)| i != active_index && p.wifi == value),
-					"Эта сеть уже связана с другим профилем"
+					t(
+						"Эта сеть уже связана с другим профилем",
+						"This network is already linked to another profile",
+						"此网络已关联其他配置文件"
+					)
 				);
 				next.profiles[active_index].wifi = value.clone();
 				self.store.save(&next).await?;
 				self.settings = next;
 				self.state.wifi = value;
-				"Настройки Wi-Fi сохранены"
+				t(
+					"Настройки Wi-Fi сохранены",
+					"Wi-Fi settings saved",
+					"Wi-Fi 设置已保存",
+				)
 			}
 			Action::Address(i) => {
-				let engine = self.engine.as_ref().context("Нет запущенных служб")?;
+				let engine = self.engine.as_ref().context(t(
+					"Нет запущенных служб",
+					"No services running",
+					"没有正在运行的服务",
+				))?;
 				let (ip, ms) = engine
-					.address(self.generation.context("Нет запущенных служб")?, i)
+					.address(
+						self.generation.context(t(
+							"Нет запущенных служб",
+							"No services running",
+							"没有正在运行的服务",
+						))?,
+						i,
+					)
 					.await?;
 				return Ok(Some(format!(
 					"{} · {ip} · {ms} ms",
@@ -1132,9 +1344,24 @@ impl Worker {
 			Action::Reconnect(i) => {
 				self.engine
 					.as_ref()
-					.context("Нет запущенных служб")?
-					.reconnect(self.generation.context("Нет запущенных служб")?, i)?;
-				"Переподключение SSH запрошено"
+					.context(t(
+						"Нет запущенных служб",
+						"No services running",
+						"没有正在运行的服务",
+					))?
+					.reconnect(
+						self.generation.context(t(
+							"Нет запущенных служб",
+							"No services running",
+							"没有正在运行的服务",
+						))?,
+						i,
+					)?;
+				t(
+					"Переподключение SSH запрошено",
+					"SSH reconnection requested",
+					"已请求重新连接 SSH",
+				)
 			}
 			Action::Check(yaml) => {
 				if let Some(doc) = engine::active_listeners(
@@ -1143,7 +1370,11 @@ impl Worker {
 				)? {
 					engine::validate(&doc)?;
 				}
-				"Конфигурация корректна"
+				t(
+					"Конфигурация корректна",
+					"Configuration is valid",
+					"配置有效",
+				)
 			}
 			Action::ClearLog => {
 				self.state.logs.clear();
@@ -1156,18 +1387,30 @@ impl Worker {
 				if o.vpn {
 					ensure!(
 						crate::apple_vpn::supported(),
-						"Для VPN требуется подписанное расширение Retriever"
+						t(
+							"Для VPN требуется подписанное расширение Retriever",
+							"VPN requires a signed Retriever extension",
+							"VPN 需要已签名的 Retriever 扩展"
+						)
 					);
 					crate::apple_vpn::validate(&o)?;
 				}
 				ensure!(
 					!o.vpn || !(o.system_proxy || o.system_dns),
-					"Режим VPN управляет сетью отдельно"
+					t(
+						"Режим VPN управляет сетью отдельно",
+						"VPN mode manages the network separately",
+						"VPN 模式单独管理网络"
+					)
 				);
 				ensure!(
 					o.vpn == next.options.vpn
 						|| !self.state.running && !self.state.recovery_pending,
-					"Сначала остановите службы и восстановите сеть"
+					t(
+						"Сначала остановите службы и восстановите сеть",
+						"Stop services and restore the network first",
+						"请先停止服务并恢复网络"
+					)
 				);
 				#[cfg(any(windows, target_os = "linux"))]
 				if o.vpn {
@@ -1194,25 +1437,47 @@ impl Worker {
 				self.settings = next;
 				self.state.options = o;
 				self.state.available = None;
-				"Настройки сохранены"
+				t("Настройки сохранены", "Settings saved", "设置已保存")
 			}
 			Action::CheckUpdates => {
-				ensure!(self.updates.is_empty(), "Обновление уже выполняется");
+				ensure!(
+					self.updates.is_empty(),
+					t(
+						"Обновление уже выполняется",
+						"Update already in progress",
+						"正在更新"
+					)
+				);
 				self.check_updates(false);
-				"Проверяю наличие обновлений…"
+				t(
+					"Проверяю наличие обновлений…",
+					"Checking for updates…",
+					"正在检查更新…",
+				)
 			}
 			Action::Update => {
 				ensure!(
 					!self.state.temporary && !self.state.recovery_pending,
-					"Сначала завершите пробный запуск или восстановите сеть"
+					t(
+						"Сначала завершите пробный запуск или восстановите сеть",
+						"Finish the trial or restore the network first",
+						"请先结束试运行或恢复网络"
+					)
 				);
 				let yaml = self.settings.profile().yaml.clone();
-				ensure!(self.updates.is_empty(), "Обновление уже выполняется");
-				let version = self
-					.state
-					.available
-					.clone()
-					.context("Сначала проверьте наличие обновлений")?;
+				ensure!(
+					self.updates.is_empty(),
+					t(
+						"Обновление уже выполняется",
+						"Update already in progress",
+						"正在更新"
+					)
+				);
+				let version = self.state.available.clone().context(t(
+					"Сначала проверьте наличие обновлений",
+					"Check for updates first",
+					"请先检查更新",
+				))?;
 				let o = self.settings.options.clone();
 				self.state.updating = true;
 				self.updates.spawn(async move {
@@ -1220,7 +1485,11 @@ impl Worker {
 						.await
 						.map(Update::Downloaded)
 				});
-				"Загрузка обновления…"
+				t(
+					"Загрузка обновления…",
+					"Downloading update…",
+					"正在下载更新…",
+				)
 			}
 		};
 		Ok(Some(message.into()))
@@ -1253,6 +1522,38 @@ mod tests {
 			updates: Default::default(),
 			transfers: Default::default(),
 		}
+	}
+	#[tokio::test]
+	async fn status_and_log_follow_the_new_language_without_renaming_profiles() -> Result<()> {
+		let _guard = crate::TEST_FORK.read().await;
+		let dir = tempfile::tempdir()?;
+		let mut settings = Settings::default();
+		settings.profiles[0].name = "Работа".into();
+		let (mut controller, worker) =
+			Controller::start(crate::store::fixture(dir.path()), settings);
+		for (code, saved, empty) in [
+			("en", "Settings saved", "No listeners enabled"),
+			("zh-CN", "设置已保存", "未启用任何监听器"),
+			("ru", "Настройки сохранены", "Нет включённых входов"),
+		] {
+			let mut options = controller.snapshot().options.clone();
+			options.language = code.into();
+			controller.send(Action::Options(options));
+			controller.send(Action::Start);
+			let state = tokio::time::timeout(
+				Duration::from_secs(5),
+				controller
+					.state
+					.wait_for(|s| s.error && s.options.language == code && !s.busy),
+			)
+			.await??;
+			assert_eq!(state.profile, "Работа");
+			assert_eq!(state.status, empty);
+			assert!(state.logs.ends_with(&[saved.to_owned(), empty.to_owned()]));
+		}
+		controller.send(Action::Quit);
+		tokio::time::timeout(Duration::from_secs(3), worker).await??;
+		Ok(())
 	}
 	#[tokio::test]
 	async fn reset_discards_input_drafts_even_when_saved_values_are_defaults() -> Result<()> {

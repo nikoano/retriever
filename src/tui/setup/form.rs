@@ -1,9 +1,14 @@
 use super::{Ui, document};
+use crate::tui::ui::column;
 use crate::wizard::{self, Field};
 use anyhow::{Context, Result, ensure};
 use retriever_core::{
 	engine,
 	local::{Editor, EntryMode},
+};
+use retriever_core::{
+	language::{Language, t},
+	tr,
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, net::SocketAddr};
@@ -48,9 +53,11 @@ fn bot(values: &Values, existing: &str) -> Result<String> {
 	if adding {
 		root["telegram"] = json!({});
 	}
-	let bot = root["telegram"]
-		.as_object_mut()
-		.context("Проверьте раздел telegram")?;
+	let bot = root["telegram"].as_object_mut().context(t(
+		"Проверьте раздел telegram",
+		"Check the telegram section",
+		"请检查 telegram 部分",
+	))?;
 	for (key, value) in values {
 		if key == "via" && values["transport"] == "direct" {
 			bot.remove("via");
@@ -85,8 +92,12 @@ fn bot(values: &Values, existing: &str) -> Result<String> {
 	}
 	let yaml = noyalib::to_string(&root)?;
 	engine::validate(&engine::document(&yaml)?).map_err(|_| {
- anyhow::anyhow!("Проверьте токен, ID администраторов, транспорт, выходы, IP, HTTPS-адрес, таймер и файлы конфигурации.")
- })?;
+		anyhow::anyhow!(t(
+			"Проверьте токен, ID администраторов, транспорт, выходы, IP, HTTPS-адрес, таймер и файлы конфигурации.",
+			"Check the token, admin IDs, transport, upstreams, IP, HTTPS URL, timer and configuration files.",
+			"请检查令牌、管理员 ID、传输方式、出口、IP、HTTPS 地址、定时器和配置文件。",
+		))
+	})?;
 	Ok(yaml)
 }
 
@@ -98,18 +109,30 @@ fn build(id: &str, values: &Values, existing: &str) -> Result<String> {
 		return wizard::build(id, values, existing);
 	}
 	let mut root = document(existing)?;
-	ensure!(root.get(id).is_none(), "Секция {id} уже существует");
-	let listen = values["listen"]
-		.trim()
-		.parse::<SocketAddr>()
-		.context("Проверьте адрес и порт")?;
+	ensure!(
+		root.get(id).is_none(),
+		tr!(
+			"Секция {id} уже существует",
+			"Section {id} already exists",
+			"{id} 部分已存在"
+		)
+	);
+	let listen = values["listen"].trim().parse::<SocketAddr>().context(t(
+		"Проверьте адрес и порт",
+		"Check the address and port",
+		"请检查地址和端口",
+	))?;
 	let user = values["username"].trim();
 	let password = &values["password"];
 	let mut section = json!({"listen": listen});
 	if !listen.ip().to_canonical().is_loopback() || !user.is_empty() || !password.is_empty() {
 		ensure!(
 			!user.is_empty() && !password.trim().is_empty(),
-			"Для авторизации нужны имя и пароль. Без них доступен только локальный адрес"
+			t(
+				"Для авторизации нужны имя и пароль. Без них доступен только локальный адрес",
+				"Authentication requires a username and password. Without them, only a loopback address is allowed",
+				"身份验证需要用户名和密码。否则只能使用回环地址"
+			)
 		);
 		section["auth"] = json!({"username":user,"password":password});
 	}
@@ -121,38 +144,56 @@ fn build(id: &str, values: &Values, existing: &str) -> Result<String> {
 
 fn fields(id: &str) -> Vec<Field> {
 	if id == "telegram" {
-		let mut fields = wizard::fields(id, "ru");
+		let mut fields = wizard::fields(id, Language::current().code());
 		for field in &mut fields {
 			match field.id {
 				"instance" => field.id = "instanceName",
-				"via" => field.placeholder = "Имена через запятую, пусто — все выходы",
+				"via" => {
+					field.placeholder = t(
+						"Имена через запятую, пусто — все выходы",
+						"Comma-separated names, blank for all upstreams",
+						"名称用逗号分隔，留空使用所有出口",
+					)
+				}
 				_ => (),
 			}
 		}
 		for (id, label, default, placeholder, choices) in [
 			(
 				"transport",
-				"Транспорт",
+				t("Транспорт", "Transport", "传输方式"),
 				"upstreams",
 				"",
 				retriever_core::fields::choices(&["telegram", "transport"]),
 			),
 			(
 				"notifications",
-				"Уведомления",
+				t("Уведомления", "Notifications", "通知"),
 				"false",
 				"",
 				&["false", "true"][..],
 			),
-			("serverIp", "IP сервера", "", "Необязательно", &[][..]),
+			(
+				"serverIp",
+				t("IP сервера", "Server IP", "服务器 IP"),
+				"",
+				t("Необязательно", "Optional", "可选"),
+				&[][..],
+			),
 			(
 				"doctorUrl",
-				"Адрес Doctor",
+				t("Адрес Doctor", "Doctor URL", "Doctor 地址"),
 				"",
 				retriever_core::DEFAULT_URL,
 				&[][..],
 			),
-			("rollbackTimeout", "Таймер возврата", "", "5m", &[][..]),
+			(
+				"rollbackTimeout",
+				t("Таймер возврата", "Rollback timer", "回滚定时器"),
+				"",
+				"5m",
+				&[][..],
+			),
 		] {
 			fields.push(Field {
 				id,
@@ -174,9 +215,9 @@ fn fields(id: &str) -> Vec<Field> {
 	let addr = match id {
 		"dashboard" => "127.0.0.1:9091",
 		"metrics" => "127.0.0.1:9090",
-		_ => return wizard::fields(id, "ru"),
+		_ => return wizard::fields(id, Language::current().code()),
 	};
-	let mut items = wizard::fields("local", "ru");
+	let mut items = wizard::fields("local", Language::current().code());
 	items.retain(|f| matches!(f.id, "listen" | "username" | "password"));
 	for field in &mut items {
 		if field.id == "listen" {
@@ -188,7 +229,16 @@ fn fields(id: &str) -> Vec<Field> {
 }
 
 fn import_host(ui: &mut Ui, values: &mut Values) -> Result<()> {
-	let Some(alias) = ui.input("Host из ~/.ssh/config", &values["host"], false)? else {
+	let Some(alias) = ui.input(
+		t(
+			"Host из ~/.ssh/config",
+			"Host from ~/.ssh/config",
+			"~/.ssh/config 中的 Host",
+		),
+		&values["host"],
+		false,
+	)?
+	else {
 		return Ok(());
 	};
 	let imported = wizard::import(&alias)?;
@@ -212,18 +262,37 @@ fn import_host(ui: &mut Ui, values: &mut Values) -> Result<()> {
 fn inspect_host(ui: &mut Ui, values: &mut Values) -> Result<()> {
 	ensure!(
 		values["serverHostKey"].is_empty() && values["knownHosts"].is_empty(),
-		"Сверка доступна при пустых полях knownHosts и serverHostKey"
+		t(
+			"Сверка доступна при пустых полях knownHosts и serverHostKey",
+			"Clear knownHosts and serverHostKey before verifying",
+			"验证前请清空 knownHosts 和 serverHostKey"
+		)
 	);
 	let host = values["host"].trim().trim_matches(['[', ']']);
-	let port = values["port"]
-		.trim()
-		.parse::<u16>()
-		.context("Проверьте порт SSH")?;
-	ui.status("Запрос ключа SSH-сервера…")?;
+	let port = values["port"].trim().parse::<u16>().context(t(
+		"Проверьте порт SSH",
+		"Check the SSH port",
+		"请检查 SSH 端口",
+	))?;
+	ui.status(t(
+		"Запрос ключа SSH-сервера…",
+		"Requesting the SSH host key…",
+		"正在请求 SSH 主机密钥…",
+	))?;
 	let (digest, key) = ui.block_on(engine::inspect_host(host, port))?;
-	if ui.confirm("Закрепить ключ SSH-сервера?", &format!(
-		"{host}:{port}\n{digest}\nДо подтверждения нужна сверка отпечатка с владельцем сервера по независимому каналу."
-	))? {
+	let warning = tr!(
+		"{host}:{port}\n{digest}\nДо подтверждения нужна сверка отпечатка с владельцем сервера по независимому каналу.",
+		"{host}:{port}\n{digest}\nBefore confirming, verify the fingerprint with the server owner through an independent channel.",
+		"{host}:{port}\n{digest}\n确认前，请通过独立渠道与服务器所有者核对指纹。"
+	);
+	if ui.confirm(
+		t(
+			"Закрепить ключ SSH-сервера?",
+			"Pin the SSH host key?",
+			"固定 SSH 主机密钥？",
+		),
+		&warning,
+	)? {
 		values.insert("serverHostKey".into(), key);
 	}
 	Ok(())
@@ -269,7 +338,11 @@ fn configure(ui: &mut Ui, id: &str, title: &str, existing: &str) -> Result<Optio
 			.map(|f| {
 				let value = &values[f.id];
 				let shown = if f.id == "secret" && value.is_empty() && id == "telegramWeb" {
-					"Создать автоматически"
+					t(
+						"Создать автоматически",
+						"Generate automatically",
+						"自动生成",
+					)
 				} else if value.is_empty() {
 					"—"
 				} else if f.secret {
@@ -277,13 +350,27 @@ fn configure(ui: &mut Ui, id: &str, title: &str, existing: &str) -> Result<Optio
 				} else {
 					value.as_str()
 				};
-				format!("{:<23}  {shown}", f.label)
+				format!("{}  {shown}", column(f.label, 23))
 			})
 			.collect();
-		items.push("Далее".into());
+		items.push(t("Далее", "Next", "下一步").into());
 		if visible.iter().any(|f| f.id == "host") {
-			items.push("Импорт Host из ~/.ssh/config".into());
-			items.push("Сверка отпечатка SSH-сервера".into());
+			items.push(
+				t(
+					"Импорт Host из ~/.ssh/config",
+					"Import Host from ~/.ssh/config",
+					"从 ~/.ssh/config 导入 Host",
+				)
+				.into(),
+			);
+			items.push(
+				t(
+					"Сверка отпечатка SSH-сервера",
+					"Verify SSH host fingerprint",
+					"核对 SSH 主机指纹",
+				)
+				.into(),
+			);
 		}
 		let Some(index) = ui.menu(title, &items, selected.min(items.len() - 1))? else {
 			return Ok(None);
@@ -311,7 +398,7 @@ fn configure(ui: &mut Ui, id: &str, title: &str, existing: &str) -> Result<Optio
 }
 
 pub(super) fn scenario(ui: &mut Ui, existing: &str) -> Result<Option<String>> {
-	let mut presets = wizard::presets("ru");
+	let mut presets = wizard::presets(Language::current().code());
 	presets.retain(|p| p.id != "telegram");
 	presets.sort_by_key(|p| p.id != "local");
 	let mut choices: Vec<_> = presets
@@ -319,10 +406,21 @@ pub(super) fn scenario(ui: &mut Ui, existing: &str) -> Result<Option<String>> {
 		.map(|p| format!("{} · {}", p.title, p.description))
 		.collect();
 	if existing.is_empty() {
-		choices.push("Свой YAML в редакторе".into());
+		choices.push(
+			t(
+				"Свой YAML в редакторе",
+				"Custom YAML in editor",
+				"在编辑器中自定义 YAML",
+			)
+			.into(),
+		);
 	}
 	let mut selected = 0;
-	while let Some(index) = ui.menu("Настройка · сценарий", &choices, selected)? {
+	while let Some(index) = ui.menu(
+		t("Настройка · сценарий", "Setup · scenario", "配置 · 场景"),
+		&choices,
+		selected,
+	)? {
 		selected = index;
 		let Some(preset) = presets.get(index) else {
 			let yaml = ui.edit(retriever_core::SAMPLE)?;
@@ -341,11 +439,29 @@ pub(super) fn scenario(ui: &mut Ui, existing: &str) -> Result<Option<String>> {
 pub(super) fn extras(ui: &mut Ui, yaml: &str) -> Result<Option<String>> {
 	let root = document(yaml)?;
 	let available: Vec<_> = [
-		("dashboard", "Веб-статистика /stats"),
-		("metrics", "Метрики Prometheus"),
+		(
+			"dashboard",
+			t(
+				"Веб-статистика /stats",
+				"Web dashboard /stats",
+				"网页统计面板 /stats",
+			),
+		),
+		(
+			"metrics",
+			t(
+				"Метрики Prometheus",
+				"Prometheus metrics",
+				"Prometheus 指标",
+			),
+		),
 		(
 			"telegram",
-			"Telegram · администраторы получат управление и доступ к секретам",
+			t(
+				"Telegram · администраторы получат управление и доступ к секретам",
+				"Telegram · admins will gain control and access to secrets",
+				"Telegram · 管理员将拥有控制权并能访问机密信息",
+			),
 		),
 	]
 	.into_iter()
@@ -353,8 +469,15 @@ pub(super) fn extras(ui: &mut Ui, yaml: &str) -> Result<Option<String>> {
 	.collect();
 	let labels: Vec<_> = available.iter().map(|(_, label)| *label).collect();
 	let mut selected = vec![false; available.len()];
-	while ui.select("Дополнительные возможности", &labels, &mut selected)?
-	{
+	while ui.select(
+		t(
+			"Дополнительные возможности",
+			"Additional features",
+			"附加功能",
+		),
+		&labels,
+		&mut selected,
+	)? {
 		let mut draft = yaml.to_owned();
 		let mut complete = true;
 		for (&(id, title), &enabled) in available.iter().zip(&selected) {
@@ -380,19 +503,32 @@ pub(super) fn editor(ui: &mut Ui, yaml: &str) -> Result<Option<String>> {
 		let mut items = editor.choices();
 		let count = items.len();
 		if editor.root() {
-			items.push("Перенести изменения в черновик");
+			items.push(t(
+				"Перенести изменения в черновик",
+				"Apply changes to the draft",
+				"将更改应用到草稿",
+			));
 		}
 		let mode = editor.mode();
 		if let Some(mode) = &mode {
 			items.insert(
 				0,
 				match mode {
-					EntryMode::Text(_) => "Ввести текст",
-					EntryMode::Yaml => "Ввести YAML в $EDITOR",
+					EntryMode::Text(_) => t("Ввести текст", "Enter text", "输入文本"),
+					EntryMode::Yaml => t(
+						"Ввести YAML в $EDITOR",
+						"Enter YAML in $EDITOR",
+						"在 $EDITOR 中输入 YAML",
+					),
 				},
 			);
 		}
-		let Some(i) = ui.detail_menu("Редактор полей", editor.title(), &items, 0)?
+		let Some(i) = ui.detail_menu(
+			t("Редактор полей", "Field editor", "字段编辑器"),
+			editor.title(),
+			&items,
+			0,
+		)?
 		else {
 			if !editor.back() {
 				return Ok(None);
@@ -413,8 +549,19 @@ pub(super) fn editor(ui: &mut Ui, yaml: &str) -> Result<Option<String>> {
 		}
 		let index = i - usize::from(mode.is_some());
 		if index == count {
-			let note = "Комментарии и форматирование YAML не сохранятся. Файл останется без изменений до отдельного сохранения.";
-			if ui.confirm("Пересобрать черновик?", note)? {
+			let note = t(
+				"Комментарии и форматирование YAML не сохранятся. Файл останется без изменений до отдельного сохранения.",
+				"YAML comments and formatting will be lost. The file stays unchanged until you save it.",
+				"YAML 注释和格式将丢失。另行保存前不会更改文件。",
+			);
+			if ui.confirm(
+				t(
+					"Пересобрать черновик?",
+					"Rebuild the draft?",
+					"重新生成草稿？",
+				),
+				note,
+			)? {
 				return Ok(Some(editor.yaml()?));
 			}
 		} else {
@@ -426,6 +573,40 @@ pub(super) fn editor(ui: &mut Ui, yaml: &str) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn language_changes_labels_and_errors_without_changing_yaml() -> Result<()> {
+		let mut reference = None;
+		for (lang, address, error) in [
+			(Language::Ru, "Адрес и порт", "Проверьте адрес и порт"),
+			(Language::En, "Listen address", "Check the address and port"),
+			(Language::Zh, "监听地址", "请检查地址和端口"),
+		] {
+			let yaml = lang.sync_scope(|| -> Result<_> {
+				let fields = fields("dashboard");
+				assert!(
+					fields
+						.iter()
+						.any(|f| f.id == "listen" && f.label == address)
+				);
+				let mut values = fields
+					.into_iter()
+					.map(|f| (f.id.into(), f.default))
+					.collect::<Values>();
+				let yaml = build("dashboard", &values, retriever_core::SAMPLE)?;
+				values.insert("listen".into(), "invalid".into());
+				assert_eq!(
+					build("dashboard", &values, retriever_core::SAMPLE)
+						.unwrap_err()
+						.to_string(),
+					error
+				);
+				Ok(yaml)
+			})?;
+			assert_eq!(reference.get_or_insert_with(|| yaml.clone()), &yaml);
+		}
+		Ok(())
+	}
 
 	#[test]
 	fn web_draft_hides_the_generated_key_in_preview() -> Result<()> {

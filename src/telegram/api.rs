@@ -129,7 +129,7 @@ fn multipart(
 		fields.push(("caption_entities", code.to_string()));
 		// CopyTextButton ограничен 256 символами. Длинная ссылка остаётся в подписи.
 		if link.chars().count() <= 256 {
-			let keyboard = json!({"inline_keyboard":[[{"text":"Копировать ссылку","copy_text":{"text":link}}]]});
+			let keyboard = json!({"inline_keyboard":[[{"text":t("Копировать ссылку", "Copy link", "复制链接"),"copy_text":{"text":link}}]]});
 			fields.push(("reply_markup", keyboard.to_string()));
 		}
 	} else {
@@ -275,8 +275,20 @@ impl Bot {
 					self.deliver(&batch, &mut offset, &mut dialogs).await;
 					if recovered && notifications {
 						for id in &self.admins {
-							let _ = self
-								.send(*id, Page::new("Связь с Telegram восстановлена").home())
+							self.language(*id)
+								.scope(async {
+									let _ = self
+										.send(
+											*id,
+											Page::new(t(
+												"Связь с Telegram восстановлена",
+												"Telegram connection restored",
+												"Telegram 连接已恢复",
+											))
+											.home(),
+										)
+										.await;
+								})
 								.await;
 						}
 					}

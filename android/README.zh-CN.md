@@ -4,6 +4,16 @@
 
 支持 Android 10 及以上版本、ARM64 和 x86-64。Kotlin 应用将 Android VpnService 的数据包交给[共享 Rust 核心](../docs/zh-CN/tun.md)。
 
+<details>
+<summary><strong>Android 界面截图 · 本地代理与 VPN 应用选择</strong></summary>
+
+<p align="center">
+	<a href="../assets/screenshots/zh-CN/android-home.webp"><img src="../assets/screenshots/zh-CN/android-home.webp" width="240" alt="Android 本地代理的运行状态与会话流量"></a>
+	<a href="../assets/screenshots/zh-CN/android-apps.webp"><img src="../assets/screenshots/zh-CN/android-apps.webp" width="240" alt="选择使用 VPN 路由的 Android 应用"></a>
+</p>
+
+</details>
+
 ## 安装与更新
 
 在“更新”中可手动检查 GitHub Releases，或在应用打开且未连接时每天检查一次。自动检查可关闭。自动模式优先使用当前配置，无配置时直连。“仅使用配置”禁止直连回退。使用 Retriever 镜像时填写 HTTPS 根地址及可选凭据。检查使用已保存的设置。

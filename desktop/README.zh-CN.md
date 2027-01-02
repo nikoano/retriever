@@ -4,6 +4,28 @@
 
 Retriever Desktop 使用 Rust 与 GPUI Kit 构建。在同一个原生窗口中即可管理本地代理、[DNS](../docs/zh-CN/smart-dns.md)、[软件包和镜像仓库](../docs/zh-CN/routing.md)、TCP 隧道及 SSH 服务器。端口、出口、流量和图表直接显示在应用中，无需开启 Web 面板。
 
+<p align="center">
+	<a href="../assets/screenshots/zh-CN/desktop-home.webp"><img src="../assets/screenshots/zh-CN/desktop-home.webp" width="720" alt="Desktop 概览中的 SOCKS5、HTTP 和镜像入口及所用出口"></a>
+</p>
+
+<details>
+<summary><strong>Desktop 界面截图</strong></summary>
+
+**流量与连接**
+
+<p align="center">
+	<a href="../assets/screenshots/zh-CN/desktop-stats.webp"><img src="../assets/screenshots/zh-CN/desktop-stats.webp" width="720" alt="Linux 上的 Retriever Desktop 显示最近一分钟的流量和各入口的活跃连接"></a>
+</p>
+
+**配置文件与设置向导**
+
+<p align="center">
+	<a href="../assets/screenshots/zh-CN/desktop-profiles.webp"><img src="../assets/screenshots/zh-CN/desktop-profiles.webp" width="48%" alt="Desktop 中保存的配置文件和连接导入选项"></a>
+	<a href="../assets/screenshots/zh-CN/desktop-wizard.webp"><img src="../assets/screenshots/zh-CN/desktop-wizard.webp" width="48%" alt="Desktop 设置向导中的连接模板"></a>
+</p>
+
+</details>
+
 ## 安装
 
 在 [GitHub Releases](https://github.com/nikoano/retriever/releases) 中选择与系统和处理器架构匹配的 `retriever-desktop-` 文件。部分版本不提供 macOS 安装包。使用 Mac 时，请选择包含对应架构 `.dmg` 的最新稳定版（Intel 选 `amd64`，Apple Silicon 选 `arm64`）。运行前请按[签名验证说明](../SECURITY.zh-CN.md)核对版本标签，并将 `asset` 替换为完整的文件名。

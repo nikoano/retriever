@@ -1,5 +1,6 @@
 use super::rules::age;
 use crate::net::{self, Network};
+use crate::{language::t, tr};
 use anyhow::{Context, Result, bail, ensure};
 use axum::body::{Body, to_bytes};
 use flate2::read::MultiGzDecoder;
@@ -414,7 +415,7 @@ impl Database {
 	}
 	fn label(&self) -> &'static str {
 		if self.cfg.file.is_some() {
-			"файл"
+			t("файл", "file", "文件")
 		} else if self.cfg.url.is_some() {
 			"HTTPS"
 		} else {
@@ -423,18 +424,20 @@ impl Database {
 	}
 	pub fn status(&self) -> String {
 		let state = self.snapshot.read().unwrap();
-		format!(
+		tr!(
 			"GeoIP ({}) · {} диапазонов · {} {}{}",
+			"GeoIP ({}) · {} ranges · {} {}{}",
+			"GeoIP ({}) · {} 个范围 · {} {}{}",
 			self.label(),
 			state.table.len(),
 			if state.success.is_some() {
-				"последний успех"
+				t("последний успех", "last success", "上次成功")
 			} else {
-				"кеш"
+				t("кеш", "cache", "缓存")
 			},
 			age(state.success.or(state.cached_at)),
 			if state.failed {
-				" · ошибка обновления"
+				t(" · ошибка обновления", " · update failed", " · 更新失败")
 			} else {
 				""
 			}
@@ -443,21 +446,28 @@ impl Database {
 	pub fn source_status(&self) -> String {
 		let state = self.snapshot.read().unwrap();
 		let status = if state.failed {
-			"ошибка"
+			t("ошибка", "failed", "失败")
 		} else if state.success.is_some() {
 			"OK"
 		} else {
-			"из кеша"
+			t("из кеша", "cached", "来自缓存")
 		};
-		let mut line = format!(
+		let mut line = tr!(
 			"GeoIP · {} · {status}\nПопытка {} · успех {} · изменение {}",
+			"GeoIP · {} · {status}\nAttempt {} · success {} · change {}",
+			"GeoIP · {} · {status}\n尝试 {} · 成功 {} · 变更 {}",
 			self.label(),
 			age(state.attempted),
 			age(state.success),
 			age(state.observed)
 		);
 		if let Some(cached) = state.cached_at {
-			line.push_str(&format!(" · активный кеш {}", age(Some(cached))));
+			line.push_str(&tr!(
+				" · активный кеш {}",
+				" · active cache {}",
+				" · 当前缓存 {}",
+				age(Some(cached))
+			));
 		}
 		if let Some(modified) = state.modified {
 			let kind = if self.cfg.file.is_some() {

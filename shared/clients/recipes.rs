@@ -1,7 +1,11 @@
 use super::*;
 
 fn address(raw: &str) -> Result<Url> {
-	let url = Url::parse(raw).context("Нужен URL с протоколом и адресом")?;
+	let url = Url::parse(raw).context(t(
+		"Нужен URL с протоколом и адресом",
+		"A URL with a scheme and host is required",
+		"需要包含协议和主机的 URL",
+	))?;
 	ensure!(
 		url.has_host()
 			&& url.username().is_empty()
@@ -10,7 +14,11 @@ fn address(raw: &str) -> Result<Url> {
 			&& url.query().is_none()
 			&& url.fragment().is_none()
 			&& !raw.contains(['\n', '\r', '\\', '\'', '"', '`', '$', ';']),
-		"Укажите адрес без пароля, пути и параметров"
+		t(
+			"Укажите адрес без пароля, пути и параметров",
+			"Enter an address without a password, path or parameters",
+			"请输入不含密码、路径和参数的地址"
+		)
 	);
 	Ok(url)
 }
@@ -20,17 +28,29 @@ pub(super) fn validate_exclusions(text: &str, cidr: bool) -> Result<()> {
 		if item.contains('/') {
 			ensure!(
 				cidr,
-				"Для этого клиента Desktop не поддерживает исключения в формате CIDR"
+				t(
+					"Для этого клиента Desktop не поддерживает исключения в формате CIDR",
+					"CIDR exclusions are not supported for this client",
+					"此客户端不支持 CIDR 格式的排除项"
+				)
 			);
 			ensure!(
 				item.parse::<ipnet::IpNet>().is_ok(),
-				"Неверная подсеть CIDR. Пример: 192.168.0.0/16"
+				t(
+					"Неверная подсеть CIDR. Пример: 192.168.0.0/16",
+					"Invalid CIDR subnet. Example: 192.168.0.0/16",
+					"CIDR 子网无效。例如 192.168.0.0/16"
+				)
 			);
 		} else {
 			ensure!(
 				item.chars()
 					.all(|c| c.is_ascii_alphanumeric() || ".*-_:[]".contains(c)),
-				"Недопустимый символ в исключениях. Адреса разделяются запятыми"
+				t(
+					"Недопустимый символ в исключениях. Адреса разделяются запятыми",
+					"Invalid character in exclusions. Separate addresses with commas",
+					"排除项中含有无效字符。请用逗号分隔地址"
+				)
 			);
 		}
 	}
@@ -40,25 +60,44 @@ pub(super) fn validate_exclusions(text: &str, cidr: bool) -> Result<()> {
 impl Form {
 	pub(super) fn mirror_url(&self) -> Result<Option<Url>> {
 		if self.mirror.is_empty() {
-			ensure!(self.password.is_empty(), "Укажите зеркало для пароля");
+			ensure!(
+				self.password.is_empty(),
+				t(
+					"Укажите зеркало для пароля",
+					"Specify a mirror for this password",
+					"请指定使用此密码的镜像"
+				)
+			);
 			return Ok(None);
 		}
 		let url = address(&self.mirror)?;
 		ensure!(
 			matches!(url.scheme(), "http" | "https"),
-			"Зеркало должно использовать HTTP или HTTPS"
+			t(
+				"Зеркало должно использовать HTTP или HTTPS",
+				"Mirror must use HTTP or HTTPS",
+				"镜像必须使用 HTTP 或 HTTPS"
+			)
 		);
 		let local = matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"));
 		ensure!(
 			self.password.is_empty() || local || url.scheme() == "https",
-			"Для передачи пароля зеркала используйте HTTPS"
+			t(
+				"Для передачи пароля зеркала используйте HTTPS",
+				"Use HTTPS to send the mirror password",
+				"请使用 HTTPS 发送镜像密码"
+			)
 		);
 		ensure!(
 			!self
 				.password
 				.chars()
 				.any(|c| c.is_control() || c.is_whitespace()),
-			"Для зеркала используйте пароль без пробельных символов"
+			t(
+				"Для зеркала используйте пароль без пробельных символов",
+				"Mirror password must not contain whitespace",
+				"镜像密码不能包含空白字符"
+			)
 		);
 		Ok(Some(url))
 	}
@@ -68,14 +107,22 @@ impl Form {
 				self.exclude.is_empty()
 					&& self.proxy_user.is_empty()
 					&& self.proxy_password.is_empty(),
-				"Укажите адрес прокси"
+				t(
+					"Укажите адрес прокси",
+					"Enter the proxy address",
+					"请输入代理地址"
+				)
 			);
 			return Ok(None);
 		}
 		let mut url = address(&self.proxy)?;
 		ensure!(
 			self.proxy_user.is_empty() == self.proxy_password.is_empty(),
-			"Нужны логин и пароль прокси"
+			t(
+				"Нужны логин и пароль прокси",
+				"Proxy username and password required",
+				"需要代理用户名和密码"
+			)
 		);
 		if !self.proxy_user.is_empty() {
 			ensure!(
@@ -84,19 +131,29 @@ impl Form {
 						.iter()
 						.all(|v| !v.chars().any(|c| c.is_control() || c.is_whitespace())
 							&& !v.contains("${")),
-				"Проверьте учётные данные прокси"
+				t(
+					"Проверьте учётные данные прокси",
+					"Check proxy credentials",
+					"请检查代理凭据"
+				)
 			);
 			ensure!(
 				tool != Tool::Gradle
 					|| (self.proxy_user.is_ascii()
 						&& self.proxy_password.is_ascii()
 						&& url.scheme() == "http"),
-				"Для Gradle используйте HTTP-прокси с логином и паролем ASCII"
+				t(
+					"Для Gradle используйте HTTP-прокси с логином и паролем ASCII",
+					"For Gradle, use an HTTP proxy with an ASCII username and password",
+					"Gradle 需要使用用户名和密码均为 ASCII 的 HTTP 代理"
+				)
 			);
-			url.set_username(&self.proxy_user)
-				.map_err(|_| anyhow::anyhow!("Проверьте логин"))?;
-			url.set_password(Some(&self.proxy_password))
-				.map_err(|_| anyhow::anyhow!("Проверьте пароль"))?;
+			url.set_username(&self.proxy_user).map_err(|_| {
+				anyhow::anyhow!(t("Проверьте логин", "Check the username", "请检查用户名"))
+			})?;
+			url.set_password(Some(&self.proxy_password)).map_err(|_| {
+				anyhow::anyhow!(t("Проверьте пароль", "Check the password", "请检查密码"))
+			})?;
 		}
 		let allowed = match tool {
 			Tool::Docker | Tool::Git | Tool::Pip => {
@@ -111,7 +168,11 @@ impl Form {
 		};
 		ensure!(
 			allowed && url.port_or_known_default().is_some(),
-			"Этот клиент требует другой протокол прокси или явный порт"
+			t(
+				"Этот клиент требует другой протокол прокси или явный порт",
+				"This client requires another proxy protocol or an explicit port",
+				"此客户端需要其他代理协议或显式端口"
+			)
 		);
 		validate_exclusions(&self.exclude, tool == Tool::Docker)?;
 		Ok(Some(url))
@@ -126,7 +187,11 @@ impl Form {
 		}
 		ensure!(
 			url.scheme() != "https",
-			"Вход mixed принимает HTTP и SOCKS5 без TLS до прокси"
+			t(
+				"Вход mixed принимает HTTP и SOCKS5 без TLS до прокси",
+				"A mixed listener accepts HTTP and SOCKS5 without TLS to the proxy",
+				"mixed 入口接受 HTTP 和 SOCKS5，到代理的连接不使用 TLS"
+			)
 		);
 		let authority = &url[url::Position::BeforeUsername..url::Position::AfterHost];
 		let port = url.port_or_known_default().unwrap();
@@ -145,13 +210,21 @@ impl Form {
 		if self.daemon.is_empty() {
 			return Ok("default");
 		}
-		let d = Url::parse(&self.daemon).context("Нужен адрес Docker daemon")?;
+		let d = Url::parse(&self.daemon).context(t(
+			"Нужен адрес Docker daemon",
+			"Docker daemon address required",
+			"需要 Docker 守护进程地址",
+		))?;
 		ensure!(
 			matches!(d.scheme(), "tcp" | "ssh" | "unix" | "npipe")
 				&& d.password().is_none()
 				&& d.query().is_none()
 				&& d.fragment().is_none(),
-			"Проверьте адрес демона"
+			t(
+				"Проверьте адрес демона",
+				"Check the daemon address",
+				"请检查守护进程地址"
+			)
 		);
 		Ok(&self.daemon)
 	}
@@ -224,11 +297,19 @@ impl Form {
 		let proxies = self.proxies(tool)?;
 		ensure!(
 			mirror.is_some() || !proxies.is_empty(),
-			"Укажите зеркало или прокси"
+			t(
+				"Укажите зеркало или прокси",
+				"Specify a mirror or proxy",
+				"请指定镜像或代理"
+			)
 		);
 		ensure!(
 			mirror.is_none() || tool.mirror(),
-			"У этого клиента нет глобальной настройки зеркала"
+			t(
+				"У этого клиента нет глобальной настройки зеркала",
+				"This client has no global mirror setting",
+				"此客户端没有全局镜像设置"
+			)
 		);
 		let mut files = vec![];
 		if let Some(url) = mirror {
@@ -236,7 +317,11 @@ impl Form {
 			ensure!(
 				host.chars()
 					.all(|c| c.is_ascii_alphanumeric() || ".-_:[]".contains(c)),
-				"Проверьте имя зеркала"
+				t(
+					"Проверьте имя зеркала",
+					"Check mirror name",
+					"请检查镜像名称"
+				)
 			);
 			let base = url.as_str().trim_end_matches('/');
 			let pass = &self.password;
@@ -250,7 +335,11 @@ impl Form {
 							|| s.trim_start_matches('\u{feff}')
 								.starts_with("// Retriever Desktop\n")
 							|| s.starts_with("// Retriever Desktop\r\n")),
-						"Файл retriever.init.gradle занят пользовательским скриптом"
+						t(
+							"Файл retriever.init.gradle занят пользовательским скриптом",
+							"The file retriever.init.gradle already contains a user script",
+							"文件 retriever.init.gradle 已包含用户脚本"
+						)
 					);
 					let prop = format!(
 						"retrieverMirror.{}.{}.password",
@@ -260,7 +349,11 @@ impl Form {
 					if auth {
 						ensure!(
 							pass.is_ascii(),
-							"Для gradle.properties используйте пароль ASCII"
+							t(
+								"Для gradle.properties используйте пароль ASCII",
+								"Use an ASCII password for gradle.properties",
+								"gradle.properties 需要 ASCII 密码"
+							)
 						);
 						main.line("", &prop, &pass.replace('\\', "\\\\"), true)?;
 					}
@@ -278,7 +371,14 @@ impl Form {
 					main.xml(section, &id, "mirrorOf", "central")?;
 					main.xml(section, &id, "url", &format!("{base}/maven/"))?;
 					if auth {
-						ensure!(!pass.contains("${"), "Пароль содержит подстановку Maven");
+						ensure!(
+							!pass.contains("${"),
+							t(
+								"Пароль содержит подстановку Maven",
+								"Password contains a Maven substitution",
+								"密码包含 Maven 替换表达式"
+							)
+						);
 						main.xml("servers", &id, "username", "reader")?;
 						main.xml("servers", &id, "password", pass)?;
 					}
@@ -286,7 +386,14 @@ impl Form {
 				Tool::Npm | Tool::Pnpm => {
 					main.line("", "registry", &format!("{base}/npm/"), false)?;
 					if auth {
-						ensure!(!pass.contains("${"), "Пароль содержит подстановку npm");
+						ensure!(
+							!pass.contains("${"),
+							t(
+								"Пароль содержит подстановку npm",
+								"Password contains an npm substitution",
+								"密码包含 npm 替换表达式"
+							)
+						);
 						let scope = base.split_once("://").unwrap().1;
 						main.line("", &format!("//{scope}/npm/:_authToken"), pass, true)?;
 					}
@@ -302,7 +409,11 @@ impl Form {
 			if auth && matches!(tool, Tool::Pip | Tool::Go | Tool::Uv) {
 				ensure!(
 					!pass.contains(['\\', '\'', '"', '#']),
-					"Пароль не подходит для netrc"
+					t(
+						"Пароль не подходит для netrc",
+						"Password is incompatible with netrc",
+						"此密码不适用于 netrc"
+					)
 				);
 				let home = env::home_dir().context("HOME")?;
 				let path = env::var_os("NETRC").map(PathBuf::from).unwrap_or_else(|| {
@@ -313,7 +424,10 @@ impl Form {
 						dot
 					}
 				});
-				ensure!(path.is_absolute(), "Проверьте NETRC");
+				ensure!(
+					path.is_absolute(),
+					t("Проверьте NETRC", "Check NETRC", "请检查 NETRC")
+				);
 				let mut netrc = FilePlan::new(path)?;
 				netrc.set(
 					Key::Netrc(host.into()),
@@ -431,7 +545,11 @@ impl Form {
 				Tool::Pip => {
 					ensure!(
 						bypass.is_empty(),
-						"Для исключений pip используйте переменную NO_PROXY"
+						t(
+							"Для исключений pip используйте переменную NO_PROXY",
+							"Use NO_PROXY for pip exclusions",
+							"请使用 NO_PROXY 设置 pip 排除项"
+						)
 					);
 					main.line("global", "proxy", proxy, false)?;
 				}
@@ -447,7 +565,11 @@ impl Form {
 		}
 		ensure!(
 			files.iter().all(|f| f.path != main.path),
-			"Совпадают пути разных файлов"
+			t(
+				"Совпадают пути разных файлов",
+				"Multiple files share the same path",
+				"多个文件的路径相同"
+			)
 		);
 		if self.proxy_password.is_empty() {
 			for change in &main.changes {
@@ -467,7 +589,11 @@ impl Form {
 					key.edit(main.body.as_deref().unwrap_or_default(), None)?
 						.0
 						.is_none(),
-					"Задан пароль старого прокси. Укажите реквизиты нового прокси или уберите старые в файле клиента"
+					t(
+						"Задан пароль старого прокси. Укажите реквизиты нового прокси или уберите старые в файле клиента",
+						"A password for the previous proxy is set. Provide new credentials or remove the old ones from the client file",
+						"已设置旧代理的密码。请提供新凭据或从客户端文件中删除旧凭据"
+					)
 				);
 			}
 		}
@@ -556,7 +682,11 @@ impl Form {
 		let proxies = self.proxies(tool)?;
 		ensure!(
 			mirror.is_some() || !proxies.is_empty(),
-			"Укажите адрес для проверки"
+			t(
+				"Укажите адрес для проверки",
+				"Enter an address to check",
+				"请输入待检查的地址"
+			)
 		);
 		let client = || {
 			reqwest::Client::builder()
@@ -579,35 +709,64 @@ impl Form {
 			if !self.password.is_empty() {
 				request = request.basic_auth("reader", Some(&self.password));
 			}
-			let mut response = request.send().await.context("Нет связи с зеркалом")?;
+			let mut response = request.send().await.context(t(
+				"Нет связи с зеркалом",
+				"Cannot connect to the mirror",
+				"无法连接到镜像",
+			))?;
 			ensure!(
 				response.status().is_success(),
-				"Зеркало · HTTP {}",
-				response.status()
+				tr!(
+					"Зеркало · HTTP {}",
+					"Mirror · HTTP {}",
+					"镜像 · HTTP {}",
+					response.status()
+				)
 			);
 			ensure!(
 				response.chunk().await?.is_some(),
-				"Зеркало вернуло пустой ответ"
+				t(
+					"Зеркало вернуло пустой ответ",
+					"Empty response from mirror",
+					"镜像返回空响应"
+				)
 			);
 		}
 		for url in proxies {
-			let proxy = reqwest::Proxy::all(url)
-				.map_err(|_| anyhow::anyhow!("Не удалось настроить прокси"))?;
+			let proxy = reqwest::Proxy::all(url).map_err(|_| {
+				anyhow::anyhow!(t(
+					"Не удалось настроить прокси",
+					"Could not configure the proxy",
+					"无法配置代理"
+				))
+			})?;
 			let mut response = client()
 				.proxy(proxy)
 				.build()?
 				.get("https://repo.maven.apache.org/maven2/junit/junit/4.13.2/junit-4.13.2.pom")
 				.send()
 				.await
-				.context("Ошибка запроса через прокси")?;
+				.context(t(
+					"Ошибка запроса через прокси",
+					"Request through proxy failed",
+					"通过代理的请求失败",
+				))?;
 			ensure!(
 				response.status().is_success(),
-				"Прокси · HTTP {}",
-				response.status()
+				tr!(
+					"Прокси · HTTP {}",
+					"Proxy · HTTP {}",
+					"代理 · HTTP {}",
+					response.status()
+				)
 			);
 			ensure!(
 				response.chunk().await?.is_some(),
-				"Пустой ответ через прокси"
+				t(
+					"Пустой ответ через прокси",
+					"Empty response through proxy",
+					"通过代理收到空响应"
+				)
 			);
 		}
 		Ok(())

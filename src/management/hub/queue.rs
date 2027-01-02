@@ -1,4 +1,5 @@
 use super::*;
+use crate::language::t;
 use anyhow::Context;
 
 const QUEUE_LIMIT: Duration = Duration::from_secs(120);
@@ -10,11 +11,16 @@ struct Permissions {
 	caps: Capabilities,
 }
 
+enum Message {
+	Agent(String),
+	Expired([&'static str; 3]),
+}
+
 struct Pending {
 	job: Job,
 	since: Instant,
 	phase: Phase,
-	message: Option<String>,
+	message: Option<Message>,
 }
 
 impl Pending {
@@ -23,13 +29,16 @@ impl Pending {
 			id: self.job.id.clone(),
 			operation: self.job.operation.clone(),
 			phase: self.phase,
-			message: self.message.clone(),
+			message: self.message.as_ref().map(|message| match message {
+				Message::Agent(text) => text.clone(),
+				Message::Expired([ru, en, zh]) => t(*ru, *en, *zh).to_owned(),
+			}),
 		}
 	}
 
-	fn expire(&mut self, reason: &str) {
+	fn expire(&mut self, reason: [&'static str; 3]) {
 		self.phase = Phase::Expired;
-		self.message = Some(reason.into());
+		self.message = Some(Message::Expired(reason));
 	}
 }
 
@@ -49,13 +58,21 @@ impl Queue {
 		let Some(item) = &mut self.latest else { return };
 		let age = now.duration_since(item.since);
 		match item.phase {
-			Phase::Queued if age >= QUEUE_LIMIT => item.expire("Клиент не забрал команду вовремя."),
-			Phase::Queued if self.permissions.is_none() => {
-				item.expire("Параметры клиента изменились.")
-			}
-			Phase::Sent if age >= RESULT_LIMIT => {
-				item.expire("Нет подтверждения от клиента. Проверьте состояние.")
-			}
+			Phase::Queued if age >= QUEUE_LIMIT => item.expire([
+				"Клиент не забрал команду вовремя.",
+				"Client did not collect the command in time.",
+				"客户端未及时领取命令。",
+			]),
+			Phase::Queued if self.permissions.is_none() => item.expire([
+				"Параметры клиента изменились.",
+				"Client settings changed.",
+				"客户端设置已更改。",
+			]),
+			Phase::Sent if age >= RESULT_LIMIT => item.expire([
+				"Нет подтверждения от клиента. Проверьте состояние.",
+				"No confirmation from the client. Check its status.",
+				"客户端未确认，请检查状态。",
+			]),
 			_ => (),
 		}
 	}
@@ -73,7 +90,7 @@ impl Queue {
 			} else {
 				Phase::Failed
 			};
-			item.message = Some(receipt.message);
+			item.message = Some(Message::Agent(receipt.message));
 		}
 	}
 
@@ -106,7 +123,11 @@ impl Queue {
 				|| item.job.revision != poll.capabilities.revision
 				|| !poll.capabilities.allows(&item.job.operation))
 		{
-			item.expire("Изменились права, конфигурация или состояние клиента.");
+			item.expire([
+				"Изменились права, конфигурация или состояние клиента.",
+				"Client permissions, configuration or status changed.",
+				"客户端权限、配置或状态已更改。",
+			]);
 		}
 		self.permissions = Some(Permissions {
 			boot_id: poll.boot_id,
@@ -194,29 +215,43 @@ impl Hub {
 		revision: u64,
 		operation: Operation,
 	) -> Result<String> {
-		let slot = self
-			.slots
-			.iter()
-			.find(|s| s.name == name)
-			.context("Неизвестный клиент.")?;
+		let slot = self.slots.iter().find(|s| s.name == name).context(t(
+			"Неизвестный клиент.",
+			"Unknown client.",
+			"未知客户端。",
+		))?;
 		slot.locked(|queue, boot, now| {
 			queue.refresh(boot, now);
-			let remote = queue
-				.remote(now)
-				.context("Нет актуальных разрешений клиента.")?;
+			let remote = queue.remote(now).context(t(
+				"Нет актуальных разрешений клиента.",
+				"No current client permissions.",
+				"无有效的客户端权限。",
+			))?;
 			ensure!(
 				remote.boot_id == boot_id && remote.capabilities.revision == revision,
-				"Конфигурация клиента изменилась."
+				t(
+					"Конфигурация клиента изменилась.",
+					"Client configuration changed.",
+					"客户端配置已更改。"
+				)
 			);
 			ensure!(
 				remote.capabilities.allows(&operation),
-				"Операция недоступна на клиенте."
+				t(
+					"Операция недоступна на клиенте.",
+					"Operation unavailable on this client.",
+					"此客户端不支持该操作。"
+				)
 			);
 			ensure!(
 				!remote
 					.latest
 					.is_some_and(|s| matches!(s.phase, Phase::Queued | Phase::Sent)),
-				"Предыдущая команда ещё не завершена."
+				t(
+					"Предыдущая команда ещё не завершена.",
+					"The previous command has not finished.",
+					"上一个命令尚未完成。"
+				)
 			);
 			let job = Job {
 				id: uuid::Uuid::new_v4().to_string(),
@@ -224,7 +259,10 @@ impl Hub {
 				revision,
 				operation,
 			};
-			ensure!(job.valid(), "Недопустимая команда.");
+			ensure!(
+				job.valid(),
+				t("Недопустимая команда.", "Invalid command.", "无效命令。")
+			);
 			let id = job.id.clone();
 			queue.latest = Some(Pending {
 				job,

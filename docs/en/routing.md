@@ -97,7 +97,7 @@ For remote lists, Retriever saves timestamps with the last successfully applied 
 
 ## GeoIP
 
-In the [Telegram bot](telegram.md), **SmartDNS → Источники** (Sources) lists GeoIP separately. A change means that ranges or country codes changed. Recompressing the same CSV or updating the file timestamp does not reset this counter. At restart, a cached database shows the age of the copy until the first network check. GeoIP observations stay in memory.
+In the [Telegram bot](telegram.md), **SmartDNS → Sources** lists GeoIP separately. A change means that ranges or country codes changed. Recompressing the same CSV or updating the file timestamp does not reset this counter. At restart, a cached database shows the age of the copy until the first network check. GeoIP observations stay in memory.
 
 A database is loaded only when `countries` is configured. The default source is the monthly [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite) database by [DB-IP](https://db-ip.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Retriever checks for updates daily. If the current month returns HTTP 404, it requests the previous month.
 

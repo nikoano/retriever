@@ -8,6 +8,7 @@ mod tests;
 
 use anyhow::{Context, Result, ensure};
 use formats::Key;
+use retriever_core::{language::t, tr};
 use serde::{Deserialize, Serialize};
 use std::{
 	collections::BTreeMap,
@@ -168,10 +169,21 @@ impl Tool {
 			commands.iter().find_map(|name| which::which(name).ok())
 		} else {
 			let path = PathBuf::from(&form.executable);
-			ensure!(path.is_absolute(), "Нужен абсолютный путь к программе");
+			ensure!(
+				path.is_absolute(),
+				t(
+					"Нужен абсолютный путь к программе",
+					"Absolute executable path required",
+					"需要可执行文件的绝对路径"
+				)
+			);
 			path.is_file().then_some(path)
 		};
-		let home = env::home_dir().context("Нет домашнего каталога")?;
+		let home = env::home_dir().context(t(
+			"Нет домашнего каталога",
+			"Home directory not found",
+			"找不到主目录",
+		))?;
 		let environment = |key: &str| {
 			env::var_os(key)
 				.filter(|v| !v.is_empty())
@@ -255,11 +267,19 @@ impl Tool {
 		};
 		ensure!(
 			self != Self::Go || config != Path::new("off"),
-			"GOENV=off отключает чтение конфигурации Go"
+			t(
+				"GOENV=off отключает чтение конфигурации Go",
+				"GOENV=off disables Go configuration loading",
+				"GOENV=off 禁止读取 Go 配置"
+			)
 		);
 		ensure!(
 			config.is_absolute(),
-			"Путь к конфигурации должен быть абсолютным"
+			t(
+				"Путь к конфигурации должен быть абсолютным",
+				"Configuration path must be absolute",
+				"配置路径必须是绝对路径"
+			)
 		);
 		Ok(Paths {
 			binary,
@@ -296,22 +316,41 @@ fn read(path: &Path) -> Result<Option<String>> {
 	};
 	ensure!(
 		meta.is_file() && !meta.is_symlink() && !meta.permissions().readonly(),
-		"Нужен обычный файл с правом записи, без ссылок"
+		t(
+			"Нужен обычный файл с правом записи, без ссылок",
+			"Expected a writable regular file without links",
+			"需要无链接的可写普通文件"
+		)
 	);
 	#[cfg(unix)]
 	{
 		use std::os::unix::fs::MetadataExt;
-		ensure!(meta.nlink() == 1, "Файл имеет несколько жёстких ссылок");
+		ensure!(
+			meta.nlink() == 1,
+			t(
+				"Файл имеет несколько жёстких ссылок",
+				"File has multiple hard links",
+				"文件有多个硬链接"
+			)
+		);
 	}
 	const LIMIT: u64 = 2 * 1024 * 1024;
 	let mut body = String::new();
 	fs::File::open(path)?
 		.take(LIMIT + 1)
 		.read_to_string(&mut body)
-		.context("Нужен текстовый файл UTF-8")?;
+		.context(t(
+			"Нужен текстовый файл UTF-8",
+			"Expected a UTF-8 text file",
+			"需要 UTF-8 文本文件",
+		))?;
 	ensure!(
 		body.len() <= LIMIT as usize && !body.contains('\0'),
-		"Некорректный конфиг или размер больше 2 МиБ"
+		t(
+			"Некорректный конфиг или размер больше 2 МиБ",
+			"Invalid configuration or file larger than 2 MiB",
+			"配置无效或文件超过 2 MiB"
+		)
 	);
 	Ok(Some(body))
 }
@@ -320,7 +359,11 @@ impl Snapshot {
 	fn check(&self) -> Result<()> {
 		ensure!(
 			read(&self.path)? == self.before,
-			"Файл изменился после просмотра. Откройте сравнение заново"
+			t(
+				"Файл изменился после просмотра. Откройте сравнение заново",
+				"File changed after preview. Reopen the comparison",
+				"文件在预览后已更改。请重新打开对比"
+			)
 		);
 		Ok(())
 	}
@@ -330,7 +373,10 @@ impl Snapshot {
 			fs::remove_file(&self.path)?;
 			return Ok(());
 		};
-		let parent = self.path.parent().context("Некорректный путь")?;
+		let parent =
+			self.path
+				.parent()
+				.context(t("Некорректный путь", "Invalid path", "路径无效"))?;
 		fs::create_dir_all(parent)?;
 		let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
 		tmp.write_all(content.as_bytes())?;
@@ -364,9 +410,11 @@ impl Approved {
 				for written in self.backup.0[..i].iter().rev() {
 					let mut rollback = written.clone();
 					std::mem::swap(&mut rollback.before, &mut rollback.after);
-					rollback
-						.write()
-						.context("Неполный откат. Проверьте резервную копию")?;
+					rollback.write().context(t(
+						"Неполный откат. Проверьте резервную копию",
+						"Rollback incomplete. Check the backup",
+						"回滚未完成。请检查备份",
+					))?;
 				}
 				return Err(error);
 			}
@@ -525,8 +573,14 @@ pub struct FilePlan {
 
 impl FilePlan {
 	fn new(path: PathBuf) -> Result<Self> {
-		let body =
-			read(&path).with_context(|| format!("Не удалось прочитать {}", path.display()))?;
+		let body = read(&path).with_context(|| {
+			tr!(
+				"Не удалось прочитать {}",
+				"Could not read {}",
+				"无法读取 {}",
+				path.display()
+			)
+		})?;
 		Ok(Self {
 			path,
 			body,
@@ -558,7 +612,11 @@ impl FilePlan {
 			let (current, next) = change.key.edit(&text, change.new.as_deref())?;
 			ensure!(
 				current == change.old,
-				"Зависимые правки. Снова откройте сравнение"
+				t(
+					"Зависимые правки. Снова откройте сравнение",
+					"Dependent changes. Reopen the comparison",
+					"更改存在依赖关系。请重新打开对比"
+				)
 			);
 			text = next;
 			keys.push(change.key.clone());
@@ -568,7 +626,11 @@ impl FilePlan {
 		}
 		ensure!(
 			text.len() <= 2 * 1024 * 1024,
-			"Изменённый файл больше 2 МиБ"
+			t(
+				"Изменённый файл больше 2 МиБ",
+				"Modified file exceeds 2 MiB",
+				"更改后的文件超过 2 MiB"
+			)
 		);
 		let after = if keys.len() == self.changes.len() {
 			self.original.clone().unwrap_or(Some(text))
@@ -605,7 +667,11 @@ impl Review {
 			let group = change.key.group();
 			ensure!(
 				group.is_empty() || !changes().any(|c| !c.selected && c.key.group() == group),
-				"Выберите все связанные поля {group} либо пропустите их вместе"
+				tr!(
+					"Выберите все связанные поля {group} либо пропустите их вместе",
+					"Select all related fields in {group} or skip them together",
+					"请同时选择或跳过 {group} 的所有关联字段"
+				)
 			);
 		}
 		let files = self
@@ -613,7 +679,10 @@ impl Review {
 			.iter()
 			.filter_map(|file| file.snapshot().transpose())
 			.collect::<Result<Vec<_>>>()?;
-		ensure!(!files.is_empty(), "Не выбраны изменения");
+		ensure!(
+			!files.is_empty(),
+			t("Не выбраны изменения", "No changes selected", "未选择更改")
+		);
 		Ok(Approved {
 			tool: self.tool,
 			form: self.form.clone(),

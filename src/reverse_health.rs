@@ -93,21 +93,39 @@ fn uid() -> Result<u32> {
 }
 
 pub async fn check(address: &str) -> Result<bool> {
+	use crate::language::t;
 	timeout(Duration::from_secs(2), async {
-		let mut socket = UnixStream::connect(address)
-			.await
-			.context("SSH reverse status unavailable")?;
+		let mut socket = UnixStream::connect(address).await.context(t(
+			"Нет данных об обратных пробросах SSH",
+			"SSH reverse status unavailable",
+			"无法获取 SSH 反向转发状态",
+		))?;
 		ensure!(
 			socket.peer_cred()?.uid() == uid()?,
-			"run health as the Retriever service user"
+			t(
+				"Запустите health от пользователя службы Retriever",
+				"run health as the Retriever service user",
+				"请以 Retriever 服务用户身份运行 health"
+			)
 		);
 		let status = socket.read_u8().await?;
-		ensure!(matches!(status, 1 | 2), "SSH reverse forwarding not ready");
+		ensure!(
+			matches!(status, 1 | 2),
+			t(
+				"Обратные пробросы SSH не готовы",
+				"SSH reverse forwarding not ready",
+				"SSH 反向转发尚未就绪"
+			)
+		);
 		// Временные службы могут слушать на других портах.
 		Ok::<_, anyhow::Error>(status == 2)
 	})
 	.await
-	.context("SSH reverse status timed out")?
+	.context(t(
+		"Истекло время проверки обратных пробросов SSH",
+		"SSH reverse status timed out",
+		"查询 SSH 反向转发状态超时",
+	))?
 }
 
 pub(crate) fn status(net: &Network, temporary: bool) -> u8 {

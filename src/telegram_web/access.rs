@@ -1,4 +1,5 @@
 use super::{Registry, capability, format_secret, token};
+use crate::tr;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -85,9 +86,14 @@ impl WebKey {
 			.and_then(|s| time::OffsetDateTime::from_unix_timestamp(s as i64).ok())
 			.map(|d| format!("{} {:02}:{:02} UTC", d.date(), d.hour(), d.minute()))
 			.unwrap_or_else(|| "—".into());
-		format!(
+		tr!(
 			"Сеансы {} · IP {} · ↑ {} Б · ↓ {} Б · Последний доступ {used}",
-			self.sessions, self.ips, self.upload, self.download
+			"Sessions {} · IPs {} · ↑ {} B · ↓ {} B · Last access {used}",
+			"会话 {} · IP {} · ↑ {} B · ↓ {} B · 上次访问 {used}",
+			self.sessions,
+			self.ips,
+			self.upload,
+			self.download
 		)
 	}
 }

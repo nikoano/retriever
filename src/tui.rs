@@ -6,6 +6,7 @@ mod ui;
 
 use anyhow::{Context, Result, ensure};
 use nix::unistd::Uid;
+use retriever_core::{language::t, tr};
 use std::{
 	env, fs,
 	io::ErrorKind,
@@ -19,10 +20,10 @@ const REGISTRY: &str = "/etc/retriever/.instances";
 
 #[derive(clap::Args)]
 pub struct Target {
-	/// Local Retriever YAML instead of the service configuration
+	#[arg(help = t("Локальный YAML вместо конфигурации службы", "Local Retriever YAML instead of the service configuration", "用本地 YAML 代替服务配置"))]
 	#[arg(short, long, conflicts_with = "instance")]
 	config: Option<PathBuf>,
-	/// Named Linux service instance
+	#[arg(help = t("Именованный экземпляр службы Linux", "Named Linux service instance", "指定 Linux 服务实例名称"))]
 	#[arg(long, value_parser = instance)]
 	instance: Option<String>,
 }
@@ -45,7 +46,12 @@ fn instance(name: &str) -> Result<String, String> {
 	{
 		Ok(name.to_owned())
 	} else {
-		Err("Недопустимое имя экземпляра".into())
+		Err(t(
+			"Недопустимое имя экземпляра",
+			"Invalid instance name",
+			"实例名称无效",
+		)
+		.into())
 	}
 }
 
@@ -96,7 +102,11 @@ fn retr(command: &str, name: &str, sudo: bool) -> Result<Command> {
 }
 
 fn control(ui: &mut Ui, path: &Path, action: &str, label: &str) -> Result<bool> {
-	let name = service_name(path).context("Сначала нужен выбор службы в разделе «Экземпляры»")?;
+	let name = service_name(path).context(t(
+		"Сначала нужен выбор службы в разделе «Экземпляры»",
+		"Select a service under Instances first",
+		"请先在“实例”中选择服务",
+	))?;
 	let sudo = !Uid::effective().is_root();
 	let read = matches!(action, "status" | "logs");
 	let mut cmd = retr(action, name, sudo)?;
@@ -106,14 +116,29 @@ fn control(ui: &mut Ui, path: &Path, action: &str, label: &str) -> Result<bool> 
 	if (!read || sudo)
 		&& !ui.confirm(
 			&format!("{label}?"),
-			&format!("Экземпляр · {name}\n{}\n{cmd:?}", path.display()),
+			&tr!(
+				"Экземпляр · {name}\n{}\n{cmd:?}",
+				"Instance · {name}\n{}\n{cmd:?}",
+				"实例 · {name}\n{}\n{cmd:?}",
+				path.display()
+			),
 		)? {
 		return Ok(false);
 	}
 	if action == "install" {
 		let result = ui.outside(|| Ok(cmd.status()?))?;
-		ensure!(result.success(), "Установка не завершена · {result}");
-		ui.show(label, "Экземпляр установлен")?;
+		ensure!(
+			result.success(),
+			tr!(
+				"Установка не завершена · {result}",
+				"Installation did not finish · {result}",
+				"安装未完成 · {result}"
+			)
+		);
+		ui.show(
+			label,
+			t("Экземпляр установлен", "Instance installed", "实例已安装"),
+		)?;
 		return Ok(true);
 	}
 	let output = if sudo {
@@ -127,7 +152,7 @@ fn control(ui: &mut Ui, path: &Path, action: &str, label: &str) -> Result<bool> 
 		String::from_utf8_lossy(&output.stderr)
 	);
 	let status = if output.status.success() {
-		"Готово".to_owned()
+		t("Готово", "Done", "完成").to_owned()
 	} else {
 		output.status.to_string()
 	};
@@ -142,7 +167,11 @@ fn configure(ui: &mut Ui, path: &Path, install: bool) -> Result<()> {
 		&& let Some(name) = name
 	{
 		if ui.confirm(
-			"Открыть конфигурацию службы через sudo?",
+			t(
+				"Открыть конфигурацию службы через sudo?",
+				"Open service configuration with sudo?",
+				"使用 sudo 打开服务配置？",
+			),
 			&path.display().to_string(),
 		)? {
 			let mut cmd = retr("setup", name, true)?;
@@ -150,20 +179,46 @@ fn configure(ui: &mut Ui, path: &Path, install: bool) -> Result<()> {
 				cmd.arg("-c").arg(path);
 			}
 			let result = ui.outside(|| Ok(cmd.status()?))?;
-			ensure!(result.success(), "Мастер завершился с ошибкой · {result}");
+			ensure!(
+				result.success(),
+				tr!(
+					"Мастер завершился с ошибкой · {result}",
+					"Setup failed · {result}",
+					"配置向导出错 · {result}"
+				)
+			);
 		}
 		return Ok(());
 	}
 	let saved = setup::run(ui, path, install)?;
 	if install {
-		ensure!(saved, "Установка отменена");
+		ensure!(
+			saved,
+			t("Установка отменена", "Installation cancelled", "已取消安装")
+		);
 	} else if saved {
 		if let Some(name) = name
 			&& fs::read_to_string(REGISTRY).is_ok_and(|list| list.lines().any(|id| id == name))
 		{
-			control(ui, path, "restart", "YAML сохранён. Перезапустить службу")?;
+			control(
+				ui,
+				path,
+				"restart",
+				t(
+					"YAML сохранён. Перезапустить службу",
+					"YAML saved. Restart the service",
+					"YAML 已保存。重启服务",
+				),
+			)?;
 		} else {
-			ui.show("Конфигурация сохранена", &path.display().to_string())?;
+			ui.show(
+				t(
+					"Конфигурация сохранена",
+					"Configuration saved",
+					"配置已保存",
+				),
+				&path.display().to_string(),
+			)?;
 		}
 	}
 	Ok(())
@@ -174,8 +229,14 @@ fn instances(ui: &mut Ui, config: &mut PathBuf) -> Result<()> {
 		Ok(text) => text,
 		Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
 		Err(e) if e.kind() == ErrorKind::PermissionDenied && !Uid::effective().is_root() => {
-			if !ui.confirm("Прочитать список экземпляров через sudo?", REGISTRY)?
-			{
+			if !ui.confirm(
+				t(
+					"Прочитать список экземпляров через sudo?",
+					"Read the instance list with sudo?",
+					"使用 sudo 读取实例列表？",
+				),
+				REGISTRY,
+			)? {
 				return Ok(());
 			}
 			let output = ui.outside(|| {
@@ -200,31 +261,71 @@ fn instances(ui: &mut Ui, config: &mut PathBuf) -> Result<()> {
 		.iter()
 		.map(|name| format!("{name}  ·  {}", system_config(name).display()))
 		.collect::<Vec<_>>();
-	rows.push("Установить именованный экземпляр…".to_owned());
-	rows.push("Открыть другой YAML…".to_owned());
+	rows.push(
+		t(
+			"Установить именованный экземпляр…",
+			"Install a named instance…",
+			"安装命名实例…",
+		)
+		.to_owned(),
+	);
+	rows.push(
+		t(
+			"Открыть другой YAML…",
+			"Open another YAML file…",
+			"打开其他 YAML 文件…",
+		)
+		.to_owned(),
+	);
 	let current = names
 		.iter()
 		.position(|name| system_config(name) == *config)
 		.unwrap_or(0);
-	if let Some(i) = ui.menu("Экземпляры · выбор для всех разделов", &rows, current)?
-	{
+	if let Some(i) = ui.menu(
+		t(
+			"Экземпляры · выбор для всех разделов",
+			"Instances · selection applies to all sections",
+			"实例 · 所选实例适用于所有页面",
+		),
+		&rows,
+		current,
+	)? {
 		if let Some(name) = names.get(i) {
 			*config = system_config(name);
 		} else if i == names.len() {
 			if let Some(input) = ui.input(
-				"Имя экземпляра · латиница, цифры, дефис, подчёркивание",
+				t(
+					"Имя экземпляра · латиница, цифры, дефис, подчёркивание",
+					"Instance name · Latin letters, digits, hyphens and underscores",
+					"实例名称 · 英文字母、数字、连字符和下划线",
+				),
 				"",
 				false,
 			)? {
 				let name = instance(&input).map_err(anyhow::Error::msg)?;
-				ensure!(!names.contains(&name), "Экземпляр уже в списке");
+				ensure!(
+					!names.contains(&name),
+					t(
+						"Экземпляр уже в списке",
+						"Instance already listed",
+						"实例已在列表中"
+					)
+				);
 				let target = system_config(&name);
-				if control(ui, &target, "install", "Установить службу")? {
+				if control(
+					ui,
+					&target,
+					"install",
+					t("Установить службу", "Install service", "安装服务"),
+				)? {
 					*config = target;
 				}
 			}
-		} else if let Some(input) = ui.input("Путь к YAML", &config.to_string_lossy(), false)?
-			&& !input.is_empty()
+		} else if let Some(input) = ui.input(
+			t("Путь к YAML", "YAML path", "YAML 路径"),
+			&config.to_string_lossy(),
+			false,
+		)? && !input.is_empty()
 		{
 			*config = input.into();
 		}
@@ -240,21 +341,47 @@ fn services(ui: &mut Ui, path: &mut PathBuf, logs: bool) -> Result<()> {
 		}
 	}
 	if logs {
-		control(ui, path, "logs", "Журнал службы")?;
+		control(
+			ui,
+			path,
+			"logs",
+			t("Журнал службы", "Service logs", "服务日志"),
+		)?;
 		return Ok(());
 	}
 	let actions = [
-		("status", "Состояние"),
-		("start", "Запустить"),
-		("stop", "Остановить"),
-		("restart", "Перезапустить"),
-		("enable", "Включить автозапуск"),
-		("disable", "Отключить автозапуск"),
-		("install", "Установить с мастером"),
+		("status", t("Состояние", "Status", "状态")),
+		("start", t("Запустить", "Start", "启动")),
+		("stop", t("Остановить", "Stop", "停止")),
+		("restart", t("Перезапустить", "Restart", "重启")),
+		(
+			"enable",
+			t(
+				"Включить автозапуск",
+				"Enable automatic startup",
+				"启用开机自启",
+			),
+		),
+		(
+			"disable",
+			t(
+				"Отключить автозапуск",
+				"Disable automatic startup",
+				"禁用开机自启",
+			),
+		),
+		(
+			"install",
+			t(
+				"Установить с мастером",
+				"Install with the wizard",
+				"使用向导安装",
+			),
+		),
 	];
 	let mut selected = 0;
 	while let Some(i) = ui.menu(
-		&format!("Служба · {}", path.display()),
+		&tr!("Служба · {}", "Service · {}", "服务 · {}", path.display()),
 		&actions.map(|(_, label)| label),
 		selected,
 	)? {
@@ -269,11 +396,23 @@ fn services(ui: &mut Ui, path: &mut PathBuf, logs: bool) -> Result<()> {
 
 fn diagnostics(ui: &mut Ui, path: &Path) -> Result<()> {
 	let items = [
-		"Проверить YAML и ключи",
-		"Проверить работающие входы · health",
-		"Doctor · проверить выходы через сеть",
+		t(
+			"Проверить YAML и ключи",
+			"Check YAML and keys",
+			"检查 YAML 和密钥",
+		),
+		t(
+			"Проверить работающие входы · health",
+			"Check active listeners · health",
+			"检查运行中的入口 · health",
+		),
+		t(
+			"Doctor · проверить выходы через сеть",
+			"Doctor · test upstream connections",
+			"Doctor · 测试出口连接",
+		),
 	];
-	let Some(i) = ui.menu("Диагностика", &items, 0)? else {
+	let Some(i) = ui.menu(t("Диагностика", "Diagnostics", "诊断"), &items, 0)? else {
 		return Ok(());
 	};
 	let action = ["check", "health", "doctor"][i];
@@ -282,8 +421,15 @@ fn diagnostics(ui: &mut Ui, path: &Path) -> Result<()> {
 		&& fs::File::open(path).is_err_and(|e| e.kind() == ErrorKind::PermissionDenied);
 	let mut cmd = retr(action, "config", sudo)?;
 	cmd.arg("-c").arg(path);
-	if sudo && !ui.confirm("Запустить диагностику через sudo?", &format!("{cmd:?}"))?
-	{
+	if sudo
+		&& !ui.confirm(
+			t(
+				"Запустить диагностику через sudo?",
+				"Run diagnostics with sudo?",
+				"使用 sudo 运行诊断？",
+			),
+			&format!("{cmd:?}"),
+		)? {
 		return Ok(());
 	}
 	ui.status(items[i])?;
@@ -294,9 +440,9 @@ fn diagnostics(ui: &mut Ui, path: &Path) -> Result<()> {
 		cmd.output()?
 	};
 	let title = if output.status.success() {
-		"Проверка пройдена"
+		t("Проверка пройдена", "Check passed", "检查通过")
 	} else {
-		"Ошибка проверки"
+		t("Ошибка проверки", "Check failed", "检查失败")
 	};
 	ui.show(
 		title,
@@ -309,14 +455,18 @@ fn diagnostics(ui: &mut Ui, path: &Path) -> Result<()> {
 }
 
 fn update(ui: &mut Ui, path: &Path) -> Result<()> {
-	let title = "Обновление Retriever";
+	let title = t("Обновление Retriever", "Update Retriever", "更新 Retriever");
 	let config = if let Some(name) = service_name(path) {
 		if !Uid::effective().is_root()
 			&& fs::File::open(path).is_err_and(|e| e.kind() == ErrorKind::PermissionDenied)
 		{
 			if ui.confirm(
-				"Открыть управление обновлениями через sudo?",
-				&format!("Экземпляр · {name}"),
+				t(
+					"Открыть управление обновлениями через sudo?",
+					"Manage updates with sudo?",
+					"使用 sudo 管理更新？",
+				),
+				&tr!("Экземпляр · {name}", "Instance · {name}", "实例 · {name}"),
 			)? {
 				let mut cmd = retr("tui", name, true)?;
 				ui.outside(|| Ok(cmd.status()?))?;
@@ -327,15 +477,23 @@ fn update(ui: &mut Ui, path: &Path) -> Result<()> {
 	} else {
 		path.try_exists()?.then_some(path)
 	};
-	ui.status("Проверяю наличие обновлений…")?;
+	ui.status(t(
+		"Проверяю наличие обновлений…",
+		"Checking for updates…",
+		"正在检查更新…",
+	))?;
 	let client = crate::service::update_client(config)?;
 	let Some(version) = ui.block_on(client.available())? else {
 		return ui.show(
 			title,
-			concat!(
-				"Retriever ",
+			&format!(
+				"Retriever {}{}",
 				env!("CARGO_PKG_VERSION"),
-				" · новых стабильных версий нет"
+				t(
+					" · новых стабильных версий нет",
+					" · no newer stable release",
+					" · 已是最新稳定版"
+				)
 			),
 		);
 	};
@@ -344,10 +502,21 @@ fn update(ui: &mut Ui, path: &Path) -> Result<()> {
 	if !Path::new(REGISTRY).try_exists()? {
 		return ui.show(
 			title,
-			&format!("{info}\nДля замены общего бинарника нужна установленная служба."),
+			&tr!(
+				"{info}\nДля замены общего бинарника нужна установленная служба.",
+				"{info}\nReplacing the shared binary requires an installed service.",
+				"{info}\n需先安装服务才能替换共享的可执行文件。"
+			),
 		);
 	}
-	if !ui.confirm(&info,"Обновить все экземпляры? Активные службы перезапустятся. Соединения и временные настройки будут потеряны.")? {
+	if !ui.confirm(
+		&info,
+		t(
+			"Обновить все экземпляры? Активные службы перезапустятся. Соединения и временные настройки будут потеряны.",
+			"Update all instances? Running services will restart. Connections and temporary settings will be lost.",
+			"更新所有实例？正在运行的服务将重启，连接和临时设置将丢失。",
+		),
+	)? {
 		return Ok(());
 	}
 	let mut cmd = retr("update", "config", !Uid::effective().is_root())?;
@@ -358,27 +527,55 @@ fn update(ui: &mut Ui, path: &Path) -> Result<()> {
 	let status = ui.outside(|| Ok(cmd.status()?))?;
 	ensure!(
 		status.success(),
-		"Обновление не завершено. Проверьте состояние службы."
+		t(
+			"Обновление не завершено. Проверьте состояние службы.",
+			"Update did not finish. Check the service status.",
+			"更新未完成。请检查服务状态。"
+		)
 	);
 	ui.show(
 		title,
-		&format!("Установлена версия {version}. Заново откройте TUI."),
+		&tr!(
+			"Установлена версия {version}. Заново откройте TUI.",
+			"Version {version} installed. Reopen the TUI.",
+			"已安装版本 {version}。请重新打开 TUI。"
+		),
 	)
 }
 
 fn home(ui: &mut Ui, mut path: PathBuf) -> Result<()> {
 	let items = [
-		"Обзор и статистика",
-		"Экземпляры и файлы",
-		"Конфигурация Retriever",
-		"Окружение",
-		"Hub и агенты · отчёты",
-		"Диагностика",
-		"Управление службой",
-		"Журнал службы",
-		"Обновление Retriever",
-		"Управление процессом и агентами",
-		"Создать UUID и ключи REALITY",
+		t(
+			"Обзор и статистика",
+			"Overview and statistics",
+			"概览与统计",
+		),
+		t("Экземпляры и файлы", "Instances and files", "实例与文件"),
+		t(
+			"Конфигурация Retriever",
+			"Retriever configuration",
+			"Retriever 配置",
+		),
+		t("Окружение", "Environment", "环境"),
+		t(
+			"Hub и агенты · отчёты",
+			"Hub and agents · reports",
+			"Hub 与 Agent · 报告",
+		),
+		t("Диагностика", "Diagnostics", "诊断"),
+		t("Управление службой", "Service management", "服务管理"),
+		t("Журнал службы", "Service logs", "服务日志"),
+		t("Обновление Retriever", "Update Retriever", "更新 Retriever"),
+		t(
+			"Управление процессом и агентами",
+			"Process and agent management",
+			"进程与 Agent 管理",
+		),
+		t(
+			"Создать UUID и ключи REALITY",
+			"Generate a UUID and REALITY keys",
+			"生成 UUID 和 REALITY 密钥",
+		),
 	];
 	let mut selected = 0;
 	while let Some(i) = ui.menu(&path.display().to_string(), &items, selected)? {

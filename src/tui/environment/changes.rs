@@ -15,7 +15,11 @@ impl Store {
 			.map(PathBuf::from)
 			.filter(|p| p.is_absolute())
 			.or_else(|| env::home_dir().map(|p| p.join(".config")))
-			.context("Не определён домашний каталог")?;
+			.context(t(
+				"Не определён домашний каталог",
+				"Cannot determine the home directory",
+				"无法确定主目录",
+			))?;
 		Self::load(dir.join("retriever/environment.json"))
 	}
 
@@ -23,11 +27,21 @@ impl Store {
 		let (saved, revision) = if path.try_exists()? {
 			ensure!(
 				path.symlink_metadata()?.is_file(),
-				"Нужен обычный файл настроек"
+				t(
+					"Нужен обычный файл настроек",
+					"Settings must be in a regular file",
+					"设置文件必须是普通文件"
+				)
 			);
 			let contents = fs::read(&path)?;
-			let saved = serde_json::from_slice(&contents)
-				.with_context(|| format!("Некорректный файл {}", path.display()))?;
+			let saved = serde_json::from_slice(&contents).with_context(|| {
+				tr!(
+					"Некорректный файл {}",
+					"Invalid file {}",
+					"文件无效 {}",
+					path.display()
+				)
+			})?;
 			(saved, Some(Sha256::digest(contents).into()))
 		} else {
 			(Saved::default(), None)
@@ -40,7 +54,10 @@ impl Store {
 	}
 
 	pub fn save(&mut self, next: Saved) -> Result<Saved> {
-		let dir = self.path.parent().context("Некорректный путь")?;
+		let dir = self
+			.path
+			.parent()
+			.context(t("Некорректный путь", "Invalid path", "路径无效"))?;
 		let mut builder = fs::DirBuilder::new();
 		#[cfg(unix)]
 		{
@@ -53,14 +70,23 @@ impl Store {
 		tmp.write_all(&contents)?;
 		tmp.as_file().sync_all()?;
 		if let Some(revision) = self.revision {
-			let previous = fs::File::open(&self.path)
-				.context("Не удалось открыть сохранённые настройки окружения")?;
-			previous
-				.try_lock()
-				.context("Настройки заняты другим процессом")?;
+			let previous = fs::File::open(&self.path).context(t(
+				"Не удалось открыть сохранённые настройки окружения",
+				"Could not open saved environment settings",
+				"无法打开已保存的环境设置",
+			))?;
+			previous.try_lock().context(t(
+				"Настройки заняты другим процессом",
+				"Another process is using the settings",
+				"其他进程正在使用这些设置",
+			))?;
 			ensure!(
 				revision == <[u8; 32]>::from(Sha256::digest(fs::read(&self.path)?)),
-				"Настройки окружения изменились. Откройте раздел заново"
+				t(
+					"Настройки окружения изменились. Откройте раздел заново",
+					"Environment settings changed. Reopen this section",
+					"环境设置已更改。请重新打开此页"
+				)
 			);
 			tmp.persist(&self.path)?;
 		} else {
@@ -76,7 +102,11 @@ impl Store {
 		for review in changes {
 			ensure!(
 				review.files.iter().all(|f| f.path != self.path),
-				"Файл настроек Окружения нельзя использовать как конфигурацию клиента"
+				t(
+					"Файл настроек Окружения нельзя использовать как конфигурацию клиента",
+					"The environment settings file cannot be used as a client configuration",
+					"不能将环境设置文件用作客户端配置"
+				)
 			);
 			if review.count() == 0 {
 				continue;
@@ -93,12 +123,18 @@ impl Store {
 		for (i, plan) in plans.iter().enumerate() {
 			if let Err(error) = plan.write() {
 				for done in plans[..i].iter().rev() {
-					restore(done).context("Откат выполнен частично. Копии сохранены")?;
+					restore(done).context(t(
+						"Откат выполнен частично. Копии сохранены",
+						"Rollback incomplete. Backups retained",
+						"回滚未完成。已保留备份",
+					))?;
 				}
 				if plan.check().is_ok() {
-					self.save(previous).context(
+					self.save(previous).context(t(
 						"Настройки клиентов возвращены, старые копии восстановить не удалось",
-					)?;
+						"Client settings restored, but previous backups could not be restored",
+						"已还原客户端设置，但无法还原之前的备份",
+					))?;
 				}
 				return Err(error).context(plan.tool.name());
 			}
@@ -109,10 +145,25 @@ impl Store {
 	pub fn undo(&mut self, ui: &mut Ui) -> Result<()> {
 		let tools = self.saved.backups.keys().copied().collect::<Vec<_>>();
 		if tools.is_empty() {
-			return ui.show("Откат", "Нет сохранённых копий");
+			return ui.show(
+				t("Откат", "Rollback", "回滚"),
+				t(
+					"Нет сохранённых копий",
+					"No saved backups",
+					"没有已保存的备份",
+				),
+			);
 		}
 		let items = tools.iter().map(|t| t.name()).collect::<Vec<_>>();
-		if let Some(i) = ui.menu("Откат · последняя запись", &items, 0)? {
+		if let Some(i) = ui.menu(
+			t(
+				"Откат · последняя запись",
+				"Rollback · last save",
+				"回滚 · 上次保存",
+			),
+			&items,
+			0,
+		)? {
 			let tool = tools[i];
 			let review = Review::undo(tool, &self.saved.backups[&tool])?;
 			self.review(ui, vec![review], true)?;
@@ -124,8 +175,10 @@ impl Store {
 		let mut notes = Vec::new();
 		for r in &reviews {
 			if r.skipped > 0 {
-				notes.push(format!(
+				notes.push(tr!(
 					"{} · пропущено последующих правок и связанных полей: {}",
+					"{} · skipped later edits and related fields · {}",
+					"{} · 已跳过后续更改和关联字段 · {}",
 					r.tool.name(),
 					r.skipped
 				));
@@ -139,7 +192,7 @@ impl Store {
 				for change in &file.changes {
 					selected.push(change.selected);
 					let action = if change.conflict() && !undo {
-						"замена · "
+						t("замена · ", "replace · ", "替换 · ")
 					} else {
 						""
 					};
@@ -154,14 +207,24 @@ impl Store {
 			}
 		}
 		if !notes.is_empty() {
-			ui.show("Проверка изменений", &notes.join("\n"))?;
+			ui.show(
+				t("Проверка изменений", "Review changes", "检查更改"),
+				&notes.join("\n"),
+			)?;
 		}
 		if rows.is_empty() {
-			ui.show("Просмотр", "Нет изменений")?;
+			ui.show(
+				t("Просмотр", "Preview", "预览"),
+				t("Нет изменений", "No changes", "没有更改"),
+			)?;
 			return Ok(false);
 		}
 		while ui.select(
-			"Изменения · связанные поля выбираются вместе",
+			t(
+				"Изменения · связанные поля выбираются вместе",
+				"Changes · select related fields together",
+				"更改 · 一起选择关联字段",
+			),
 			&rows,
 			&mut selected,
 		)? {
@@ -179,7 +242,7 @@ impl Store {
 					}
 					if !diff.is_empty() {
 						let note = if file.removes_file() {
-							" · удаление файла"
+							t(" · удаление файла", " · delete file", " · 删除文件")
 						} else {
 							""
 						};
@@ -202,21 +265,37 @@ impl Store {
 				continue;
 			}
 			if summary.is_empty() {
-				ui.show("Просмотр", "Нет выбранных изменений")?;
+				ui.show(
+					t("Просмотр", "Preview", "预览"),
+					t(
+						"Нет выбранных изменений",
+						"No changes selected",
+						"未选择更改",
+					),
+				)?;
 				continue;
 			}
 			summary.insert_str(
 				0,
-				&format!(
+				&tr!(
 					"Формы и последняя копия сохраняются без шифрования в {}. Файлы могут содержать пароли.\n\n",
+					"Forms and the latest backup are saved without encryption in {}. Files may contain passwords.\n\n",
+					"表单和最新备份将以明文保存到 {}。文件可能包含密码。\n\n",
 					self.path.display()
 				),
 			);
-			if ui.confirm("Записать изменения?", &summary)? {
+			if ui.confirm(
+				t("Записать изменения?", "Save changes?", "保存更改？"),
+				&summary,
+			)? {
 				self.apply(reviews)?;
 				ui.show(
-					"Окружение",
-					"Изменения записаны. Предыдущее состояние доступно в разделе «Откат».",
+					t("Окружение", "Environment", "环境"),
+					t(
+						"Изменения записаны. Предыдущее состояние доступно в разделе «Откат».",
+						"Changes saved. Restore the previous state under Rollback.",
+						"更改已保存。可在“回滚”中恢复之前的状态。",
+					),
 				)?;
 				return Ok(true);
 			}
@@ -227,7 +306,14 @@ impl Store {
 
 fn restore(plan: &Approved) -> Result<()> {
 	let review = Review::undo(plan.tool, &plan.backup)?;
-	ensure!(review.skipped == 0, "После записи файлы изменились");
+	ensure!(
+		review.skipped == 0,
+		t(
+			"После записи файлы изменились",
+			"Files changed after saving",
+			"文件在保存后已更改"
+		)
+	);
 	review.approve()?.write()
 }
 
@@ -246,13 +332,19 @@ fn combine(reviews: &mut [Review], notes: &mut Vec<String>) -> Result<()> {
 			}) {
 				ensure!(
 					original == &file,
-					"Разные правки {} у {} и {}. Настройте их по отдельности",
-					file.path.display(),
-					owner.name(),
-					review.tool.name()
+					tr!(
+						"Разные правки {} у {} и {}. Настройте их по отдельности",
+						"Conflicting edits to {} for {} and {}. Configure them separately",
+						"{} 的更改在 {} 和 {} 中存在冲突。请分别配置",
+						file.path.display(),
+						owner.name(),
+						review.tool.name()
+					)
 				);
-				notes.push(format!(
+				notes.push(tr!(
 					"{} и {} · общий файл {}. Изменения и откат доступны у {}",
+					"{} and {} share {}. Manage changes and rollback under {}",
+					"{} 和 {} 共用文件 {}。请在 {} 中管理更改和回滚",
 					owner.name(),
 					review.tool.name(),
 					file.path.display(),
@@ -270,6 +362,38 @@ fn combine(reviews: &mut [Review], notes: &mut Vec<String>) -> Result<()> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use retriever_core::language::Language;
+
+	#[test]
+	fn invalid_environment_and_client_path_collision_are_localized() -> Result<()> {
+		let dir = tempfile::tempdir()?;
+		let path = dir.path().join("environment.json");
+		let form = Form {
+			config: path.display().to_string(),
+			mirror: "https://mirror.example.org".into(),
+			..Default::default()
+		};
+		for (lang, invalid, collision) in [
+			(Language::Ru, "Некорректный файл", "нельзя использовать"),
+			(Language::En, "Invalid file", "cannot be used"),
+			(Language::Zh, "文件无效", "不能将环境设置文件"),
+		] {
+			lang.sync_scope(|| -> Result<()> {
+				let mut store = Store::load(path.clone())?;
+				let error = store.apply(vec![form.preview(Tool::Npm)?]).unwrap_err();
+				assert!(error.to_string().contains(collision));
+				assert!(!path.exists());
+				fs::write(&path, "broken")?;
+				let Err(error) = Store::load(path.clone()) else {
+					panic!("Повреждённые настройки приняты");
+				};
+				assert_eq!(error.to_string(), format!("{invalid} {}", path.display()));
+				fs::remove_file(&path)?;
+				Ok(())
+			})?;
+		}
+		Ok(())
+	}
 
 	#[test]
 	fn shared_config_is_written_once_and_can_be_reverted() -> Result<()> {

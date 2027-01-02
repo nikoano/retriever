@@ -1,4 +1,5 @@
 use crate::config::fields::{Kind, SOURCE_ADDRESS, SSH_KEYS, kind};
+use crate::language::t;
 use noyalib::Value;
 
 pub(super) fn profile_path<'a>(path: &'a [&'a str]) -> &'a [&'a str] {
@@ -11,16 +12,30 @@ pub(super) fn profile_path<'a>(path: &'a [&'a str]) -> &'a [&'a str] {
 pub(super) fn ssh_conflict(node: &Value, key: &str) -> Option<&'static str> {
 	let has = |field: &str| node.get(field).is_some();
 	match key {
-		"agent" if SSH_KEYS.iter().any(|key| has(key)) => Some(
+		"agent" if SSH_KEYS.iter().any(|key| has(key)) => Some(t(
 			"Для agent: true сначала удалите privateKey, privateKeyContent и privateKeyPassphrase.",
-		),
+			"To set agent: true, first remove privateKey, privateKeyContent and privateKeyPassphrase.",
+			"要设置 agent: true，请先删除 privateKey、privateKeyContent 和 privateKeyPassphrase。",
+		)),
 		"privateKey" | "privateKeyContent" | "privateKeyPassphrase"
 			if node.get("agent").and_then(Value::as_bool) == Some(true) =>
 		{
-			Some("Для работы с закрытым ключом сначала отключите agent.")
+			Some(t(
+				"Для работы с закрытым ключом сначала отключите agent.",
+				"Disable agent before using a private key.",
+				"请先禁用 agent，再使用私钥。",
+			))
 		}
-		"privateKey" if has("privateKeyContent") => Some("Сначала удалите privateKeyContent."),
-		"privateKeyContent" if has("privateKey") => Some("Сначала удалите privateKey."),
+		"privateKey" if has("privateKeyContent") => Some(t(
+			"Сначала удалите privateKeyContent.",
+			"Remove privateKeyContent first.",
+			"请先删除 privateKeyContent。",
+		)),
+		"privateKeyContent" if has("privateKey") => Some(t(
+			"Сначала удалите privateKey.",
+			"Remove privateKey first.",
+			"请先删除 privateKey。",
+		)),
 		_ => None,
 	}
 }

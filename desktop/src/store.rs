@@ -1,6 +1,7 @@
 use crate::controller::Options;
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use retriever_core::language::t;
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::PathBuf};
 use zeroize::Zeroizing;
@@ -71,14 +72,22 @@ impl Settings {
 		let name = name.trim();
 		ensure!(
 			!name.is_empty() && name.chars().count() <= 64 && !name.chars().any(char::is_control),
-			"Введите имя профиля (1–64 символа)"
+			t(
+				"Введите имя профиля (1–64 символа)",
+				"Enter a profile name (1–64 characters)",
+				"请输入配置文件名称（1 至 64 个字符）"
+			)
 		);
 		ensure!(
 			!self
 				.profiles
 				.iter()
 				.any(|p| p.name.eq_ignore_ascii_case(name)),
-			"Это имя уже занято"
+			t(
+				"Это имя уже занято",
+				"This name is already in use",
+				"此名称已被使用"
+			)
 		);
 		let mut profile = if duplicate {
 			self.profile().clone()
@@ -129,9 +138,11 @@ pub struct Pending {
 
 impl Pending {
 	pub fn commit(self) -> Result<()> {
-		self.file
-			.persist(self.path)
-			.context("Не удалось заменить файл настроек")?;
+		self.file.persist(self.path).context(t(
+			"Не удалось заменить файл настроек",
+			"Could not replace the settings file",
+			"无法替换设置文件",
+		))?;
 		Ok(())
 	}
 }
@@ -165,7 +176,11 @@ impl Store {
 		let settings: Settings = serde_json::from_slice(&plain)?;
 		ensure!(
 			settings.active < settings.profiles.len(),
-			"Нет активного профиля"
+			t(
+				"Нет активного профиля",
+				"No active profile",
+				"没有活动配置文件"
+			)
 		);
 		Ok(settings)
 	}
@@ -179,7 +194,11 @@ impl Store {
 		if path.try_exists()? {
 			ensure!(
 				path.symlink_metadata()?.file_type().is_file(),
-				"Путь к настройкам занят другим объектом"
+				t(
+					"Путь к настройкам занят другим объектом",
+					"Another item already occupies the settings path",
+					"设置路径已被其他对象占用"
+				)
 			);
 		}
 		let cipher = self.crypt(serde_json::to_vec(settings)?, true).await?;
@@ -219,9 +238,11 @@ impl Store {
 			// После удаления файла состояние интерфейса тоже нужно сбросить,
 			// даже если хранилище ключей уже недоступно.
 			if vault::delete(&key).await.is_err() {
-				return Ok(Some(
+				return Ok(Some(t(
 					"Настройки сброшены. Не удалось удалить ключ из системного хранилища",
-				));
+					"Settings reset. Could not remove the key from the system keychain.",
+					"设置已重置。无法从系统密钥库中移除密钥。",
+				)));
 			}
 		}
 		Ok(None)
@@ -238,9 +259,11 @@ impl Store {
 			self.key = Some(
 				vault::get(&self.key_name()?, encrypt && !self.path().try_exists()?)
 					.await
-					.context(
+					.context(t(
 						"Не удалось открыть хранилище ключей системы. Разблокируйте его и повторите сохранение",
-					)?,
+						"Could not open the system keychain. Unlock it and try saving again.",
+						"无法打开系统密钥库。请解锁后重新保存。",
+					))?,
 			);
 		}
 		let key = LessSafeKey::new(

@@ -15,6 +15,7 @@ use ratatui::{
 	style::Stylize,
 	widgets::{Cell, Row, Table, TableState},
 };
+use retriever_core::{language::t, tr};
 use sources::Sources;
 use std::{
 	env, fs,
@@ -85,10 +86,12 @@ impl Selection {
 pub(super) fn run(ui: &mut Ui, config: &Path) -> Result<()> {
 	let elevated = nix::unistd::Uid::effective().is_root() && env::var_os("SUDO_USER").is_some();
 	if elevated && !ui.confirm(
-		"Открыть окружение с правами root?",
-		&format!(
+		t("Открыть окружение с правами root?", "Open the environment as root?", "以 root 身份打开环境？"),
+		&tr!(
 			"Домашний каталог процесса · {}\nДля личных инструментов нужен запуск retr env от обычного пользователя.",
-			env::home_dir().context("Нет домашнего каталога")?.display()
+			"Process home directory · {}\nFor personal tools, run retr env as a regular user.",
+			"进程主目录 · {}\n如要配置个人工具，请以普通用户身份运行 retr env。",
+			env::home_dir().context(t("Нет домашнего каталога", "Home directory not found", "找不到主目录"))?.display()
 		),
 	)? {
 		return Ok(());
@@ -110,14 +113,22 @@ pub(super) fn run(ui: &mut Ui, config: &Path) -> Result<()> {
 		common: Form::default(),
 	};
 	let rows = [
-		"Клиенты · выбор зеркала и прокси",
-		"Шаблоны · подготовка файлов",
-		"Каталог Hub",
-		"Обнаружить инструменты",
-		"Откат",
+		t(
+			"Клиенты · выбор зеркала и прокси",
+			"Clients · select mirror and proxy",
+			"客户端 · 选择镜像和代理",
+		),
+		t(
+			"Шаблоны · подготовка файлов",
+			"Templates · prepare files",
+			"模板 · 准备文件",
+		),
+		t("Каталог Hub", "Hub catalog", "Hub 目录"),
+		t("Обнаружить инструменты", "Detect tools", "检测工具"),
+		t("Откат", "Rollback", "回滚"),
 	];
 	let mut index = 0;
-	while let Some(i) = ui.menu("Окружение", &rows, index)? {
+	while let Some(i) = ui.menu(t("Окружение", "Environment", "环境"), &rows, index)? {
 		index = i;
 		let result = match i {
 			0 => session.clients(ui),
@@ -149,8 +160,16 @@ fn table(ui: &mut Ui, picks: &mut [Selection]) -> Result<bool> {
 		ui.draw(|frame| {
 			let area = super::ui::page(
 				frame,
-				"Окружение · клиенты",
-				"↑↓ клиент   ←→ / Tab столбец   Пробел выбор   Enter далее   Esc назад",
+				t(
+					"Окружение · клиенты",
+					"Environment · clients",
+					"环境 · 客户端",
+				),
+				t(
+					"↑↓ клиент   ←→ / Tab столбец   Пробел выбор   Enter далее   Esc назад",
+					"↑↓ client   ←→ / Tab column   Space select   Enter next   Esc back",
+					"↑↓ 客户端   ←→ / Tab 列   空格 选择   Enter 下一步   Esc 返回",
+				),
 			);
 			let rows = TOOLS
 				.iter()
@@ -185,7 +204,15 @@ fn table(ui: &mut Ui, picks: &mut [Selection]) -> Result<bool> {
 					Constraint::Length(9),
 				],
 			)
-			.header(Row::new(["Клиенты", "Зеркало", "Прокси"]).cyan().bold())
+			.header(
+				Row::new([
+					t("Клиенты", "Clients", "客户端"),
+					t("Зеркало", "Mirror", "镜像"),
+					t("Прокси", "Proxy", "代理"),
+				])
+				.cyan()
+				.bold(),
+			)
 			.row_highlight_style(ratatui::style::Style::new().bold())
 			.highlight_symbol("› ");
 			state.select(Some(index));
@@ -207,8 +234,12 @@ fn table(ui: &mut Ui, picks: &mut [Selection]) -> Result<bool> {
 			KeyCode::Char(' ') if column == 1 && TOOLS[index].proxy() => picks[index].proxy ^= true,
 			KeyCode::Enter if picks.iter().any(|s| s.selected()) => return Ok(true),
 			KeyCode::Enter => ui.show(
-				"Клиенты",
-				"Пробел выбирает зеркало или прокси для клиента. Прочерк означает, что вариант недоступен.",
+				t("Клиенты", "Clients", "客户端"),
+				t(
+					"Пробел выбирает зеркало или прокси для клиента. Прочерк означает, что вариант недоступен.",
+					"Press Space to select a mirror or proxy for a client. A dash means the option is unavailable.",
+					"按空格为客户端选择镜像或代理。短横线表示该选项不可用。",
+				),
 			)?,
 			_ => continue,
 		}
@@ -237,7 +268,7 @@ impl Session<'_> {
 					let binary = p
 						.binary
 						.map(|p| p.display().to_string())
-						.unwrap_or_else(|| "не найден".into());
+						.unwrap_or_else(|| t("не найден", "not found", "未找到").into());
 					lines.push(format!(
 						"{} · {binary}\n  {}  {}",
 						tool.name(),
@@ -248,7 +279,14 @@ impl Session<'_> {
 				Err(e) => lines.push(format!("{} · {e}", tool.name())),
 			}
 		}
-		ui.show("Пути к программам и настройкам", &lines.join("\n"))
+		ui.show(
+			t(
+				"Пути к программам и настройкам",
+				"Executable and configuration paths",
+				"程序和配置路径",
+			),
+			&lines.join("\n"),
+		)
 	}
 
 	fn clients(&mut self, ui: &mut Ui) -> Result<()> {
@@ -267,14 +305,21 @@ impl Session<'_> {
 			loop {
 				let mut rows = vec![];
 				if batch {
-					rows.push("Задать общие адреса и реквизиты".to_owned());
+					rows.push(
+						t(
+							"Задать общие адреса и реквизиты",
+							"Set shared addresses and credentials",
+							"设置共用地址和凭据",
+						)
+						.to_owned(),
+					);
 				}
 				for c in &clients {
 					let label = |chosen: bool, value: &str| {
 						if !chosen {
 							"—".to_owned()
 						} else if value.is_empty() {
-							"не задано".to_owned()
+							t("не задано", "not set", "未设置").to_owned()
 						} else {
 							value.to_owned()
 						}
@@ -288,11 +333,29 @@ impl Session<'_> {
 				}
 				let actions = rows.len();
 				rows.extend([
-					"Текущие и предлагаемые настройки".into(),
-					"Проверить адреса".into(),
-					"Просмотр изменений и запись".into(),
+					t(
+						"Текущие и предлагаемые настройки",
+						"Current and proposed settings",
+						"当前设置与建议设置",
+					)
+					.into(),
+					t("Проверить адреса", "Check addresses", "检查地址").into(),
+					t(
+						"Просмотр изменений и запись",
+						"Review and save changes",
+						"预览并保存更改",
+					)
+					.into(),
 				]);
-				let Some(i) = ui.menu("Клиенты · зеркало / прокси", &rows, index)?
+				let Some(i) = ui.menu(
+					t(
+						"Клиенты · зеркало / прокси",
+						"Clients · mirror / proxy",
+						"客户端 · 镜像 / 代理",
+					),
+					&rows,
+					index,
+				)?
 				else {
 					break;
 				};
@@ -342,8 +405,15 @@ impl Session<'_> {
 	fn templates(&mut self, ui: &mut Ui) -> Result<()> {
 		let targets = TARGETS.map(|(_, label)| label);
 		let mut index = 0;
-		while let Some(i) = ui.menu("Шаблоны · без применения на хосте", &targets, index)?
-		{
+		while let Some(i) = ui.menu(
+			t(
+				"Шаблоны · без применения на хосте",
+				"Templates · no changes to the host",
+				"模板 · 不更改主机配置",
+			),
+			&targets,
+			index,
+		)? {
 			index = i;
 			let (target, title) = TARGETS[i];
 			let pick = Selection {
@@ -353,9 +423,19 @@ impl Session<'_> {
 			let mut form = self.common.clone();
 			while self.fields(ui, Scope::Template(target), pick, &mut form)? {
 				let label = match target {
-					Target::Helm | Target::Argo => "Имя источника mirror.sources.helm",
-					Target::Debian | Target::Ubuntu => "Кодовое имя выпуска",
-					Target::Apk => "Версия Alpine · например 3.24",
+					Target::Helm | Target::Argo => t(
+						"Имя источника mirror.sources.helm",
+						"Source name in mirror.sources.helm",
+						"mirror.sources.helm 中的来源名称",
+					),
+					Target::Debian | Target::Ubuntu => {
+						t("Кодовое имя выпуска", "Release codename", "发行版代号")
+					}
+					Target::Apk => t(
+						"Версия Alpine · например 3.24",
+						"Alpine version · e.g. 3.24",
+						"Alpine 版本 · 例如 3.24",
+					),
 					_ => "",
 				};
 				let param = if !label.is_empty() {
@@ -377,20 +457,36 @@ impl Session<'_> {
 				while let Some(j) = ui.menu(title, &items, 0)? {
 					let output = &outputs[j];
 					let message = if output.private() {
-						"Сохранить полный текст с секретами в новый файл?"
+						t(
+							"Сохранить полный текст с секретами в новый файл?",
+							"Save full text including secrets to a new file?",
+							"将包含机密信息的完整内容保存到新文件？",
+						)
 					} else {
-						"Сохранить в новый файл?"
+						t(
+							"Сохранить в новый файл?",
+							"Save to a new file?",
+							"保存到新文件？",
+						)
 					};
 					if ui.confirm(
 						message,
-						&format!(
+						&tr!(
 							"{}\n\n{}\nКоманды не выполняются. Файлы не заменяются.",
-							output.path, output.preview
+							"{}\n\n{}\nNo commands will run or files be replaced.",
+							"{}\n\n{}\n不会执行命令或替换文件。",
+							output.path,
+							output.preview
 						),
-					)? && let Some(path) = ui.input("Путь к новому файлу", "", false)?
-					{
+					)? && let Some(path) = ui.input(
+						t("Путь к новому файлу", "New file path", "新文件路径"),
+						"",
+						false,
+					)? {
 						match output.save(&env::current_dir()?.join(path)) {
-							Ok(()) => ui.show(title, "Файл сохранён")?,
+							Ok(()) => {
+								ui.show(title, t("Файл сохранён", "File saved", "文件已保存"))?
+							}
 							Err(e) => ui.error(e)?,
 						}
 					}
@@ -426,11 +522,18 @@ fn settings(ui: &mut Ui, clients: &[Client]) -> Result<()> {
 		}
 		lines.push(String::new());
 	}
-	ui.show("Сейчас → предлагается", &lines.join("\n"))
+	ui.show(
+		t("Сейчас → предлагается", "Current → proposed", "当前 → 建议"),
+		&lines.join("\n"),
+	)
 }
 
 fn probe(ui: &mut Ui, clients: &[Client]) -> Result<()> {
-	ui.status("Проверка выбранных адресов…")?;
+	ui.status(t(
+		"Проверка выбранных адресов…",
+		"Checking selected addresses…",
+		"正在检查所选地址…",
+	))?;
 	let checks = clients.iter().map(|c| async move {
 		let result = match c.form.probe(c.tool).await {
 			Ok(()) => "OK".to_owned(),
@@ -439,5 +542,8 @@ fn probe(ui: &mut Ui, clients: &[Client]) -> Result<()> {
 		format!("{} · {result}", c.tool.name())
 	});
 	let lines = ui.block_on(futures_util::future::join_all(checks));
-	ui.show("Проверка адресов", &lines.join("\n"))
+	ui.show(
+		t("Проверка адресов", "Address check", "地址检查"),
+		&lines.join("\n"),
+	)
 }

@@ -4,6 +4,28 @@
 
 Retriever Desktop is a native Rust application built with GPUI Kit. One window manages local proxies, [DNS](../docs/en/smart-dns.md), a [package and image mirror](../docs/en/routing.md), TCP tunnels and an SSH server. It displays ports, upstreams, traffic and charts without opening a web dashboard.
 
+<p align="center">
+	<a href="../assets/screenshots/en/desktop-home.webp"><img src="../assets/screenshots/en/desktop-home.webp" width="720" alt="Desktop overview with SOCKS5, HTTP and mirror listeners and their upstream"></a>
+</p>
+
+<details>
+<summary><strong>Desktop screenshots</strong></summary>
+
+**Traffic and connections**
+
+<p align="center">
+	<a href="../assets/screenshots/en/desktop-stats.webp"><img src="../assets/screenshots/en/desktop-stats.webp" width="720" alt="Retriever Desktop on Linux showing traffic over the last minute and active connections by listener"></a>
+</p>
+
+**Profiles and setup wizard**
+
+<p align="center">
+	<a href="../assets/screenshots/en/desktop-profiles.webp"><img src="../assets/screenshots/en/desktop-profiles.webp" width="48%" alt="Saved Desktop profiles and connection import"></a>
+	<a href="../assets/screenshots/en/desktop-wizard.webp"><img src="../assets/screenshots/en/desktop-wizard.webp" width="48%" alt="Desktop setup wizard with connection templates"></a>
+</p>
+
+</details>
+
 ## Installation
 
 Choose a `retriever-desktop-` file for your platform in [GitHub Releases](https://github.com/nikoano/retriever/releases). Some releases omit macOS packages. On a Mac, choose the latest stable release with a `.dmg` for your processor (`amd64` for Intel, `arm64` for Apple Silicon). Before starting it, [verify its signature](../SECURITY.en.md) with the selected release tag and the exact file name as `asset`.

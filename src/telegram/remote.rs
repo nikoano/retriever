@@ -1,5 +1,6 @@
 use super::{Action, Bot, Dialog, Page, nonce};
 use crate::management::{Capabilities, Hub, Operation, Phase, RemoteState, Role, valid_domain};
+use crate::{language::t, tr};
 use anyhow::Result;
 use std::{
 	sync::Arc,
@@ -40,16 +41,26 @@ impl Target {
 
 	pub(super) fn confirm(&self, operation: &Operation) -> String {
 		let warning = match operation {
-			Operation::Apply { .. } => {
-				"Перед пробой клиент проверит профиль. Чтобы отменить автооткат, выберите «Оставить пробный профиль» после запуска."
-			}
-			Operation::Keep { .. } => {
-				"Таймер возврата будет отменён. Изменения останутся в памяти до перезапуска или ручного возврата."
-			}
-			_ => "Активные соединения могут прерваться.",
+			Operation::Apply { .. } => t(
+				"Перед пробой клиент проверит профиль. Чтобы отменить автооткат, выберите «Оставить пробный профиль» после запуска.",
+				"The client will check the profile before the trial. Select “Keep trial profile” after startup to cancel automatic rollback.",
+				"客户端将在试运行前检查配置。启动后选择“保留试运行配置”可取消自动回滚。",
+			),
+			Operation::Keep { .. } => t(
+				"Таймер возврата будет отменён. Изменения останутся в памяти до перезапуска или ручного возврата.",
+				"The rollback timer will be canceled. Changes stay in memory until a restart or manual rollback.",
+				"回滚计时器将取消。更改将保留在内存中，直到重启或手动回滚。",
+			),
+			_ => t(
+				"Активные соединения могут прерваться.",
+				"Active connections may be interrupted.",
+				"当前连接可能中断。",
+			),
 		};
-		format!(
+		tr!(
 			"Клиент «{}»\n{}?\n{warning}",
+			"Client “{}”\n{}?\n{warning}",
+			"客户端“{}”\n{}？\n{warning}",
 			self.name,
 			description(operation)
 		)
@@ -61,40 +72,86 @@ impl Target {
 		};
 		let label = description(&operation);
 		let result = match hub.enqueue(&self.name, &self.boot_id, self.revision, operation) {
-			Ok(id) => format!(
+			Ok(id) => tr!(
 				"{label}\n\nЗадание {} в очереди. Клиент получит его при следующем опросе Hub. Нажмите «Обновить», чтобы увидеть результат.",
+				"{label}\n\nJob {} queued. The client will receive it when it next polls the Hub. Tap “Refresh” to see the result.",
+				"{label}\n\n任务 {} 已排队。客户端将在下次轮询 Hub 时收到任务。点击“刷新”可查看结果。",
 				short(&id)
 			),
-			Err(_) => String::from(
+			Err(_) => String::from(t(
 				"Задание не принято. Проверьте состояние клиента, его права и наличие других заданий.",
-			),
+				"Job rejected. Check the client status, permissions and other pending jobs.",
+				"任务未被接受。请检查客户端状态、权限及其他待处理任务。",
+			)),
 		};
-		Page::new(format!("Клиент «{}»\n{result}", self.name))
-			.row([
-				("Обновить", &self.refresh()),
-				("Сводка клиента", &self.card()),
-			])
-			.back(&self.refresh())
+		Page::new(tr!(
+			"Клиент «{}»\n{result}",
+			"Client “{}”\n{result}",
+			"客户端“{}”\n{result}",
+			self.name
+		))
+		.row([
+			(t("Обновить", "Refresh", "刷新"), &self.refresh()),
+			(
+				t("Сводка клиента", "Client summary", "客户端概览"),
+				&self.card(),
+			),
+		])
+		.back(&self.refresh())
 	}
 }
 
 pub(crate) fn description(operation: &Operation) -> String {
 	match operation {
-		Operation::Doctor => "Проверить выходы · Doctor".into(),
-		Operation::Route { domain } => format!("Проверить маршрут до {domain}"),
-		Operation::Reconnect { upstream } => format!("Переподключить SSH-выход «{upstream}»"),
-		Operation::Listener { name, enabled } => format!(
+		Operation::Doctor => t(
+			"Проверить выходы · Doctor",
+			"Check upstreams · Doctor",
+			"检查出口 · Doctor",
+		)
+		.into(),
+		Operation::Route { domain } => tr!(
+			"Проверить маршрут до {domain}",
+			"Check route to {domain}",
+			"检查到 {domain} 的路由"
+		),
+		Operation::Reconnect { upstream } => tr!(
+			"Переподключить SSH-выход «{upstream}»",
+			"Reconnect SSH upstream “{upstream}”",
+			"重新连接 SSH 出口“{upstream}”"
+		),
+		Operation::Listener { name, enabled } => tr!(
 			"{} вход «{name}»",
+			"{} listener “{name}”",
+			"{}监听器“{name}”",
 			if *enabled {
-				"Включить"
+				t("Включить", "Enable", "启用")
 			} else {
-				"Выключить"
+				t("Выключить", "Disable", "禁用")
 			}
 		),
-		Operation::Apply { profile } => format!("Запустить пробный профиль «{profile}»"),
-		Operation::Keep { .. } => "Оставить пробный профиль".into(),
-		Operation::Undo { .. } => "Откатить пробный профиль".into(),
-		Operation::Restore => "Вернуть стартовую конфигурацию".into(),
+		Operation::Apply { profile } => tr!(
+			"Запустить пробный профиль «{profile}»",
+			"Start trial profile “{profile}”",
+			"试运行配置“{profile}”"
+		),
+		Operation::Keep { .. } => t(
+			"Оставить пробный профиль",
+			"Keep trial profile",
+			"保留试运行配置",
+		)
+		.into(),
+		Operation::Undo { .. } => t(
+			"Откатить пробный профиль",
+			"Roll back trial profile",
+			"回滚试运行配置",
+		)
+		.into(),
+		Operation::Restore => t(
+			"Вернуть стартовую конфигурацию",
+			"Restore startup configuration",
+			"恢复启动配置",
+		)
+		.into(),
 	}
 }
 
@@ -103,7 +160,12 @@ fn short(id: &str) -> String {
 }
 
 fn stale() -> Page {
-	Page::new("Запрос устарел или клиент недоступен. Выберите его заново.").back("instances")
+	Page::new(t(
+		"Запрос устарел или клиент недоступен. Выберите его заново.",
+		"Request expired or client unavailable. Select the client again.",
+		"请求已过期或客户端不可用。请重新选择客户端。",
+	))
+	.back("instances")
 }
 
 #[derive(Clone, Copy)]
@@ -168,12 +230,16 @@ impl Menu {
 		if start > 0 {
 			self.add(
 				page,
-				"← Предыдущие",
+				t("← Предыдущие", "← Previous", "← 上一页"),
 				Choice::Open(section, start.saturating_sub(PER_PAGE)),
 			);
 		}
 		if start + PER_PAGE < n {
-			self.add(page, "Далее →", Choice::Open(section, start + PER_PAGE));
+			self.add(
+				page,
+				t("Далее →", "Next →", "下一页 →"),
+				Choice::Open(section, start + PER_PAGE),
+			);
 		}
 	}
 }
@@ -193,7 +259,13 @@ fn controls(
 	start: usize,
 ) -> Result<Page> {
 	let caps = &state.capabilities;
-	let mut page = Page::new(format!("Клиент «{}» · {}", target.name, caps.role.as_str()));
+	let mut page = Page::new(tr!(
+		"Клиент «{}» · {}",
+		"Client “{}” · {}",
+		"客户端“{}” · {}",
+		target.name,
+		caps.role.as_str()
+	));
 	let mut menu = Menu {
 		key: format!("r-{}", nonce()?),
 		at: Instant::now(),
@@ -201,34 +273,42 @@ fn controls(
 		choices: Vec::new(),
 	};
 	if let Some(trial) = &caps.trial {
-		page.text.push_str(&format!(
+		page.text.push_str(&tr!(
 			"\nПробный профиль. До автоотката примерно {} с.",
+			"\nTrial profile. Automatic rollback in about {} s.",
+			"\n配置试运行中。约 {} 秒后自动回滚。",
 			trial.remaining_secs
 		));
 	} else if caps.temporary {
-		page.text.push_str("\nДействуют временные настройки.");
+		page.text.push_str(t(
+			"\nДействуют временные настройки.",
+			"\nTemporary settings active.",
+			"\n正在使用临时设置。",
+		));
 	}
 	if matches!(section, Section::Main) {
 		let mut busy = false;
 		if let Some(job) = &state.latest {
 			let phase = match job.phase {
-				Phase::Queued => "в очереди",
-				Phase::Sent => "передано клиенту",
-				Phase::Succeeded => "выполнено",
-				Phase::Failed => "ошибка",
-				Phase::Expired => "время ожидания истекло",
+				Phase::Queued => t("в очереди", "queued", "已排队"),
+				Phase::Sent => t("передано клиенту", "sent to client", "已发送给客户端"),
+				Phase::Succeeded => t("выполнено", "completed", "已完成"),
+				Phase::Failed => t("ошибка", "error", "错误"),
+				Phase::Expired => t("время ожидания истекло", "timed out", "已超时"),
 			};
 			busy = matches!(job.phase, Phase::Queued | Phase::Sent);
-			page.text.push_str(&format!(
+			page.text.push_str(&tr!(
 				"\n\nЗадание {} · {phase}\n{}",
+				"\n\nJob {} · {phase}\n{}",
+				"\n\n任务 {} · {phase}\n{}",
 				short(&job.id),
 				description(&job.operation)
 			));
 			if let Some(message) = &job.message {
 				let heading = if job.phase == Phase::Expired {
-					"Причина"
+					t("Причина", "Reason", "原因")
 				} else {
-					"Ответ клиента"
+					t("Ответ клиента", "Client response", "客户端回复")
 				};
 				page.text.push_str(&format!("\n\n{heading}\n{message}"));
 			}
@@ -236,12 +316,16 @@ fn controls(
 		if !busy {
 			menu.action(&mut page, caps, Operation::Doctor);
 			if caps.role >= Role::Diagnostics {
-				menu.add(&mut page, "Проверить маршрут", Choice::Domain);
+				menu.add(
+					&mut page,
+					t("Проверить маршрут", "Check route", "检查路由"),
+					Choice::Domain,
+				);
 			}
 			if caps.trial.is_none() && caps.role >= Role::Control && !caps.ssh.is_empty() {
 				menu.add(
 					&mut page,
-					"Переподключить SSH",
+					t("Переподключить SSH", "Reconnect SSH", "重新连接 SSH"),
 					Choice::Open(Section::Ssh, 0),
 				);
 			}
@@ -249,14 +333,14 @@ fn controls(
 				if caps.role >= Role::Control && !caps.listeners.is_empty() {
 					menu.add(
 						&mut page,
-						"Управление входами",
+						t("Управление входами", "Manage listeners", "管理监听器"),
 						Choice::Open(Section::Listeners, 0),
 					);
 				}
 				if caps.role == Role::Admin && !caps.profiles.is_empty() {
 					menu.add(
 						&mut page,
-						"Пробные профили",
+						t("Пробные профили", "Trial profiles", "试运行配置"),
 						Choice::Open(Section::Profiles, 0),
 					);
 				}
@@ -271,10 +355,13 @@ fn controls(
 	}
 	page = match section {
 		Section::Main => page
-			.row([("Обновить", &menu.target.refresh())])
+			.row([(t("Обновить", "Refresh", "刷新"), &menu.target.refresh())])
 			.back(&menu.target.card()),
 		_ => page
-			.row([("Сводка клиента", &menu.target.card())])
+			.row([(
+				t("Сводка клиента", "Client summary", "客户端概览"),
+				&menu.target.card(),
+			)])
 			.back(&menu.target.refresh()),
 	};
 	dialog.remote = Some(Interaction::Menu(menu));
@@ -337,10 +424,12 @@ impl Bot {
 		match menu.choices.swap_remove(i) {
 			Choice::Open(section, start) => controls(dialog, target, &state, section, start),
 			Choice::Domain => {
-				let page = Page::new(format!(
+				let page = Page::new(tr!(
 					"Клиент «{}»\nОтправьте домен без пути и учётных данных. Проверка будет выполнена на этом клиенте.",
+					"Client “{}”\nSend a domain without a path or credentials. The check will run on this client.",
+					"客户端“{}”\n请发送不含路径和凭据的域名。检查将在此客户端上执行。",
 					target.name
-				)).row([("Отмена",&target.refresh())]).back(&target.refresh());
+				)).row([(t("Отмена", "Cancel", "取消"),&target.refresh())]).back(&target.refresh());
 				dialog.remote = Some(Interaction::Domain(target, Instant::now()));
 				Ok(page)
 			}
@@ -362,8 +451,10 @@ impl Bot {
 		let Some(domain) =
 			crate::smart_dns::rules::normalize(text.trim()).filter(|domain| valid_domain(domain))
 		else {
-			return Page::new(format!(
+			return Page::new(tr!(
 				"Клиент «{}»\nДомен не принят. Откройте проверку маршрута заново.",
+				"Client “{}”\nDomain rejected. Reopen the route check.",
+				"客户端“{}”\n域名无效。请重新打开路由检查。",
 				target.name
 			))
 			.back(&target.refresh());

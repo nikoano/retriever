@@ -23,18 +23,20 @@ impl Network {
 		};
 		let layout = engine::describe(doc)?;
 		let proxy = if options.system_proxy {
-			Some(
-				layout
-					.http
-					.context("Нужен локальный HTTP-прокси без авторизации")?,
-			)
+			Some(layout.http.context(t(
+				"Нужен локальный HTTP-прокси без авторизации",
+				"A local HTTP proxy without authentication is required",
+				"需要无需身份验证的本地 HTTP 代理",
+			))?)
 		} else {
 			None
 		};
 		let dns = if options.system_dns {
-			Some(layout.dns.context(
+			Some(layout.dns.context(t(
 				"Нужен локальный DNS на 53, DoH и IP-адреса выходов для исключения цикла DNS",
-			)?)
+				"Local DNS on port 53, DoH and upstream IP addresses are required to prevent DNS loops",
+				"为防止 DNS 循环，需要 53 端口上的本地 DNS、DoH 和出口 IP 地址",
+			))?)
 		} else {
 			None
 		};
@@ -62,9 +64,11 @@ impl Worker {
 	pub(super) fn restore_network(&mut self) -> Result<()> {
 		let result = system::restore(&self.store.dir);
 		self.state.recovery_pending = result.is_err();
-		result.context(
+		result.context(t(
 			"Не удалось восстановить параметры сети. Журнал сохранён для повторной попытки",
-		)?;
+			"Could not restore network settings. The recovery log was kept for another attempt.",
+			"无法恢复网络设置。恢复日志已保留，可再次尝试。",
+		))?;
 		self.network = Network::default();
 		Ok(())
 	}
@@ -168,9 +172,17 @@ impl Worker {
 		if let Err(rollback) = self.rollback(changed_base).await {
 			let stopped = self.stop().await;
 			if let Err(stop) = stopped {
-				bail!("{error}. Ошибка отката: {rollback}. Ошибка остановки: {stop}");
+				bail!(tr!(
+					"{error}. Ошибка отката: {rollback}. Ошибка остановки: {stop}",
+					"{error}. Rollback failed: {rollback}. Could not stop services: {stop}",
+					"{error}。回滚失败：{rollback}。无法停止服务：{stop}"
+				));
 			}
-			bail!("{error}. Ошибка отката: {rollback}. Службы остановлены");
+			bail!(tr!(
+				"{error}. Ошибка отката: {rollback}. Службы остановлены",
+				"{error}. Rollback failed: {rollback}. Services stopped.",
+				"{error}。回滚失败：{rollback}。服务已停止。"
+			));
 		}
 		Err(error)
 	}
@@ -255,7 +267,14 @@ impl Worker {
 			yaml: None,
 		}));
 		if temporary {
-			self.state.log("Активна временная конфигурация", false);
+			self.state.log(
+				t(
+					"Активна временная конфигурация",
+					"Temporary configuration active",
+					"正在使用临时配置",
+				),
+				false,
+			);
 		}
 		Ok(())
 	}
