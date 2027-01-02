@@ -49,6 +49,8 @@ Run install, update, and uninstall operations one at a time.
 
 Interactive installation requires a terminal. In an SSH session with a TTY, the installer reads input from `/dev/tty` even when the script is piped to the shell.
 
+The installer checks terminal access before downloading Retriever. If the wizard cannot take control of the terminal, installation stops before any system changes. In a root shell, the command also works without `sudo`.
+
 ```sh
 curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- install -i
 ```

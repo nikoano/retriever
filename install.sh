@@ -356,14 +356,30 @@ cleanup() {
 	rm -rf "$tmp"
 }
 
+prepare_terminal() {
+	[ -t 0 ] && [ -t 1 ] || return 1
+	# При curl | sudo sh терминалом PTY сначала может управлять монитор sudo.
+	# Запрашиваем его для самой оболочки, пока у неё ещё нет дочернего мастера.
+	[ -r /proc/$$/stat ] || return 0
+	read -r _ _ _ parent group session _ foreground _ </proc/$$/stat || return 1
+	[ "$group" = "$foreground" ] && return 0
+	[ -n "${SUDO_COMMAND:-}" ] && [ "$group" = "$$" ] &&
+		[ "$parent" = "$session" ] && [ "$foreground" = "$parent" ] &&
+		[ "$(cat "/proc/$parent/comm")" = sudo ] || return 1
+	kill -TTIN "$$" || return 1
+	read -r _ _ _ _ group _ _ foreground _ </proc/$$/stat && [ "$group" = "$foreground" ]
+}
+
 interactive_setup() {
-	# При установке через curl | sh стандартный ввод занят скриптом.
 	if [ -f "$conf" ]; then
 		cp -p "$conf" "$tmp/original"
 		if [ -f "$conf.retr.bak" ] && [ ! -L "$conf.retr.bak" ]; then
 			cp -p "$conf.retr.bak" "$tmp/backup"
 		fi
 	fi
+	message 'Открывается мастер настройки. Для отмены нажмите Esc.' \
+		'Opening the setup wizard. Press Esc to cancel.' \
+		'正在打开配置向导。按 Esc 取消安装。' >&2
 	"$candidate" setup --for-install -c "$conf" </dev/tty >/dev/tty
 	[ -f "$conf" ] || fail 'мастер не создал конфигурацию' 'the wizard did not create a configuration' '向导未创建配置'
 	if [ ! -f "$tmp/original" ] || ! cmp -s "$tmp/original" "$conf"; then
@@ -386,6 +402,7 @@ install_service() {
 		if [ -n "$local_bin" ]; then
 			cp "$local_bin" "$tmp/new"
 		else
+			message 'Загрузка и проверка Retriever…' 'Downloading and verifying Retriever…' '正在下载并验证 Retriever…' >&2
 			fetch_binary
 		fi
 	fi
@@ -430,6 +447,7 @@ EOF
 	mkdir -p "$work"
 	chown retriever:retriever "$work"
 	chmod 700 "$work"
+	message 'Проверка конфигурации…' 'Checking configuration…' '正在检查配置…' >&2
 	check_config "$candidate"
 	rm "$tmp/preflight"
 	if [ "$candidate" != "$bin" ]; then mv "$candidate" "$bin"; fi
@@ -440,6 +458,7 @@ EOF
 	elif [ "$(readlink "$link" || true)" != retriever ]; then
 		message "$link уже занят, используй $bin" "$link is already in use, use $bin instead" "$link 已被占用，请使用 $bin" >&2
 	fi
+	message "Запуск службы $unit…" "Starting service $unit…" "正在启动服务 $unit…" >&2
 	write_service
 	control enable
 	restart_service || fail "служба $unit не запустилась, см. журнал" \
@@ -637,6 +656,12 @@ main() {
 		*) fail "неизвестная команда $command" "unknown command $command" "未知命令 $command" ;;
 	esac
 	[ "$(id -u)" = 0 ] || fail 'требуются права root' 'root privileges required' '需要 root 权限'
+	if [ "$interactive" = yes ]; then
+		prepare_terminal 2>/dev/null </dev/tty >/dev/tty ||
+			fail 'мастеру нужен доступ к терминалу. Повторите команду в интерактивном сеансе (ssh -t)' \
+				'the wizard needs terminal access. Run the command in an interactive session (ssh -t)' \
+				'配置向导需要访问终端。请在交互式会话（ssh -t）中重新运行命令'
+	fi
 	for path in "$etc" "$list" "$data" "$bin" "$marker"; do
 		[ ! -L "$path" ] || fail "$path — символическая ссылка" "$path is a symbolic link" "$path 是符号链接"
 	done

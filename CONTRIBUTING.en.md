@@ -156,7 +156,7 @@ Run ShellCheck on the following scripts.
 shellcheck install.sh tests/install.sh .github/release.sh desktop/packaging/*.sh
 ```
 
-The [installer test](tests/install.sh) runs separately from Cargo. It requires root privileges, `chroot`, and a statically linked BusyBox (`busybox-static`). It exits with code 77 when run without root privileges. Use a disposable virtual machine for the privileged test.
+The [installer test](tests/install.sh) runs separately from Cargo. It requires root privileges, `chroot`, `sudo`, `script` and `setsid` from util-linux, and a statically linked BusyBox (`busybox-static`). It exits with code 77 when run without root privileges. Use a disposable virtual machine for the privileged test.
 
 ```sh
 sudo sh tests/install.sh

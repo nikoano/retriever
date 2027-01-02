@@ -49,6 +49,8 @@ sudo ./retriever-linux-amd64 install
 
 交互式安装需要终端。在分配了 TTY 的 SSH 会话中，即使通过管道传入脚本，安装程序也从 `/dev/tty` 读取输入。
 
+安装程序在下载 Retriever 前检查终端访问权限。如果向导无法控制终端，安装程序会在更改系统前退出。在 root 终端中也可省略 `sudo`。
+
 ```sh
 curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- install -i
 ```

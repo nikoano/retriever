@@ -7,7 +7,8 @@ trap 'rm -rf "$root"' EXIT
 umask 022
 chmod 755 "$root"
 mkdir -p "$root/var/lib" "$root/usr/local/bin" "$root/bin" "$root/etc" "$root/var" "$root/run" "$root/dev"
-touch "$root/dev/null" "$root/dev/tty"
+touch "$root/dev/null"
+mknod "$root/dev/tty" c 5 0
 cp "$(command -v busybox)" "$root/bin/busybox"
 cp install.sh "$root/"
 printf 'root:x:0:0::/:/bin/sh\n' > "$root/etc/passwd"
@@ -111,7 +112,23 @@ esac
 STUB
 chmod 755 "$root/bin/fake"
 
-chroot "$root" /bin/sh -eu <<'TEST'
+# Без терминала установка останавливается до загрузки и создания пользователя.
+mkdir -p "$root/run/systemd/system"
+if setsid -w chroot "$root" /bin/sh /install.sh install -i 2>"$root/error"; then exit 1; fi
+grep -Fq 'ssh -t' "$root/error"
+test ! -e "$root/log"
+
+# У sudo собственный PTY. Проверяем группу до первого обращения мастера к терминалу.
+sed -n '/^prepare_terminal() {$/,/^}$/p' install.sh > "$root/terminal"
+cat >> "$root/terminal" <<'EOF'
+prepare_terminal </dev/tty >/dev/tty
+read -r _ _ _ _ group _ _ foreground _ </proc/$$/stat
+test "$group" = "$foreground"
+EOF
+cd "$root"
+timeout 10 script -qec 'cat terminal | sudo -n sh -es -- install -i' /dev/null </dev/null
+
+cat > "$root/test" <<'TEST'
 export LC_ALL=C
 cd /bin
 for app in sleep curl systemctl useradd userdel addgroup adduser deluser rc-service rc-update; do
@@ -134,6 +151,7 @@ cat > /artifact <<'EOF'
 #!/bin/sh
 set -eu
 if [ "$1" = setup ]; then
+	[ -t 0 ] && [ -t 1 ] || exit 1
 	[ "$(id -u)" = 0 ]
 	[ "$2 $3" = "--for-install -c" ]
 	[ ! -f /cancel ] || exit 1
@@ -322,7 +340,11 @@ for init in systemd openrc; do
 	if sh /install.sh install -i; then exit 1; fi
 	test ! -e /etc/retriever/config.yaml
 	echo main > /draft
-	sh /install.sh install -i
+	cat /install.sh | sh -s -- install -i 2>/progress
+	grep -Fq 'Загрузка и проверка Retriever' /progress
+	grep -Fq 'Esc' /progress
+	grep -Fq 'Проверка конфигурации' /progress
+	grep -Fq 'Запуск службы' /progress
 	grep -qx 'wizard /etc/retriever/config.yaml' /log
 	grep -qx main /etc/retriever/config.yaml
 	test "$(stat -c '%u:%g %a' /etc/retriever/config.yaml)" = '0:381 640'
@@ -505,3 +527,4 @@ for init in systemd openrc; do
 	echo "$init OK"
 done
 TEST
+script -qec 'chroot . /bin/sh -eu /test' /dev/null </dev/null

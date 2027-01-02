@@ -156,7 +156,7 @@ python3 tests/release.py
 shellcheck install.sh tests/install.sh .github/release.sh desktop/packaging/*.sh
 ```
 
-[Тест установщика](tests/install.sh) запускается отдельно от Cargo. Ему нужны права root, `chroot` и статически собранный BusyBox (`busybox-static`). Без прав root скрипт завершается с кодом 77. Для запуска с повышенными правами подходит одноразовая виртуальная машина.
+[Тест установщика](tests/install.sh) запускается отдельно от Cargo. Ему нужны права root, `chroot`, `sudo`, `script` и `setsid` из util-linux, а также статически собранный BusyBox (`busybox-static`). Без прав root скрипт завершается с кодом 77. Для запуска с повышенными правами подходит одноразовая виртуальная машина.
 
 ```sh
 sudo sh tests/install.sh

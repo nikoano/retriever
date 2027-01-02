@@ -156,7 +156,7 @@ python3 tests/release.py
 shellcheck install.sh tests/install.sh .github/release.sh desktop/packaging/*.sh
 ```
 
-[安装脚本测试](tests/install.sh)独立于 Cargo 运行。它需要 root 权限、`chroot` 和静态编译的 BusyBox（`busybox-static`）。没有 root 权限时，脚本会以状态码 77 退出。建议在一次性虚拟机中运行需要提权的测试。
+[安装脚本测试](tests/install.sh)独立于 Cargo 运行。它需要 root 权限、`chroot`、`sudo`、util-linux 提供的 `script` 和 `setsid`，以及静态编译的 BusyBox（`busybox-static`）。没有 root 权限时，脚本会以状态码 77 退出。建议在一次性虚拟机中运行需要提权的测试。
 
 ```sh
 sudo sh tests/install.sh

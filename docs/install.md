@@ -49,6 +49,8 @@ sudo ./retriever-linux-amd64 install
 
 Для интерактивной установки нужен терминал. В SSH-сеансе с TTY установщик читает ввод из `/dev/tty`, даже если скрипт поступает через канал.
 
+До загрузки Retriever установщик проверяет доступ к терминалу. Если мастер не может получить управление, установка прерывается до изменения системы. В открытом от имени root терминале команду можно выполнить без `sudo`.
+
 ```sh
 curl -fsSL https://github.com/nikoano/retriever/releases/latest/download/install.sh | sudo sh -s -- install -i
 ```
